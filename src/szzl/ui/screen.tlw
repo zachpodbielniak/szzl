@@ -80,8 +80,8 @@ pure new :: i64 -> i64 -> own Screen
 new(w, h) = Screen { w = w, h = h, shown = unknown(w, h, true), full = true, unicode = true }
 
 /* new dimensions: the next show repaints everything */
-resize :: Screen -> i64 -> i64 -> ()
-resize(s, w, h) {
+@changes(s)
+pure fn resize(s: Screen, w: i64, h: i64) {
 	s.w = w;
 	s.h = h;
 	s.shown = unknown(w, h, s.unicode);
@@ -245,8 +245,8 @@ diff(old, f, full) {
 }
 
 /* show frame f: the escape sequences to write, and f is what the terminal shows from now on */
-show :: Screen -> own Frame -> own str
-show(s, f) {
+@changes(s)
+pure fn show(s: Screen, f: own Frame) -> own str {
 	let out = diff(s.shown, f, s.full);
 	s.shown = f;
 	s.full = false;

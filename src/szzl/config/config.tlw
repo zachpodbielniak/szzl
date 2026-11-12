@@ -108,8 +108,8 @@ apply(cfg, flat) {
 }
 
 /* set one key at run time; the problem, or "" */
-set :: Config -> str -> str -> own str
-set(cfg, name, value) {
+@changes(cfg)
+pure fn set(cfg: Config, name: str, value: str) -> own str {
 	let v = verdict(S.keys(), name, value);
 	if v.store {
 		cfg.values[name] = v.value.dup();

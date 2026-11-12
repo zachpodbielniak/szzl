@@ -41,7 +41,7 @@ host_call(plugin, symbol, json) {
 }
 
 /* the playing track's fields as a Track, or none */
-fn track_reply(app: A.App) -> own str {
+pure fn track_reply(app: A.App) -> own str {
 	let m = API.track(app);
 	if m.len() == 0 {
 		return CD.reply_unit();
