@@ -16,6 +16,19 @@ $(GENDIR)/szzl/core/build_info.tlw: src/szzl/core/build_info.tlw.in config.mk FO
 		$< > $@.tmp
 	$(Q)if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
+# the plugin API module of Tallow plugins (data/plugin-api/szzl.tlw) as a
+# string szzl registers with libtallow-suet: one Tallow string literal
+# with \ " $ escaped and tabs and newlines as escapes
+$(GENDIR)/szzl/plugin/suet/api_source.tlw: $(PLUGIN_API_TLW) rules.mk
+	@mkdir -p $(dir $@)
+	$(Q){ printf '/* SPDX-License-Identifier: AGPL-3.0-or-later */\n'; \
+		printf '/* generated from %s by rules.mk: the module Tallow plugins import */\n' '$<'; \
+		printf 'module szzl.plugin.suet.api_source;\n\n'; \
+		printf '/* the source of the szzl module */\npure source :: () -> own str\nsource() = "'; \
+		awk '{ gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\$$/, "\\$$"); gsub(/\t/, "\\t"); printf "%s\\n", $$0 }' $<; \
+		printf '".dup()\n'; } > $@.tmp
+	$(Q)if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
 # the YamlGlib GIR, from the submodule (its library build is a side effect;
 # szzl links the system yaml-glib-1.0)
 $(YAMLGLIB_GIR): | $(YAMLGLIB_DIR)/Makefile
@@ -71,6 +84,7 @@ install: $(OUTDIR)/szzl
 	install -d $(DESTDIR)$(PKGDATADIR)/themes $(DESTDIR)$(PKGDATADIR)/plugins
 	install -m644 $(THEMES) $(DESTDIR)$(PKGDATADIR)/themes/
 	install -m644 $(EX_PLUGINS) $(DESTDIR)$(PKGDATADIR)/plugins/
+	install -Dm644 $(PLUGIN_API_TLW) $(DESTDIR)$(PKGDATADIR)/plugin-api/szzl.tlw
 	install -Dm644 data/config.example.yaml $(DESTDIR)$(PKGDATADIR)/config.example.yaml
 	install -Dm644 data/szzl.desktop $(DESTDIR)$(APPSDIR)/szzl.desktop
 
@@ -78,8 +92,9 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/szzl $(DESTDIR)$(APPSDIR)/szzl.desktop
 	rm -f $(addprefix $(DESTDIR)$(PKGDATADIR)/themes/,$(notdir $(THEMES)))
 	rm -f $(addprefix $(DESTDIR)$(PKGDATADIR)/plugins/,$(notdir $(EX_PLUGINS)))
-	rm -f $(DESTDIR)$(PKGDATADIR)/config.example.yaml
-	-rmdir $(DESTDIR)$(PKGDATADIR)/themes $(DESTDIR)$(PKGDATADIR)/plugins $(DESTDIR)$(PKGDATADIR)
+	rm -f $(DESTDIR)$(PKGDATADIR)/config.example.yaml $(DESTDIR)$(PKGDATADIR)/plugin-api/szzl.tlw
+	-rmdir $(DESTDIR)$(PKGDATADIR)/themes $(DESTDIR)$(PKGDATADIR)/plugins $(DESTDIR)$(PKGDATADIR)/plugin-api \
+		$(DESTDIR)$(PKGDATADIR)
 
 # clean removes this build type's outputs; clean-all every build type and
 # the generated GIR

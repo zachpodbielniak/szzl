@@ -7,14 +7,14 @@
 #+version: 0.1.0
 
 * What szzl is
-szzl, the Sound-Zone Zen Loader, is a terminal music player written in [[https://git.podbielniak.com/zachpodbielniak/tallow][Tallow]] (rendered to gnu89 C on GLib/GObject). It plays local files, directories and playlists, streams and internet radio from the Radio Browser directory with live ICY titles, through one GStreamer playbin3 with a ten-band equalizer and a spectrum visualizer. Everything it does is a named command, so keys, the =:= command line, the control socket (=szzl ctl=), MPRIS (media keys, playerctl) and Lua plugins all drive it the same way. It is themed with Catppuccin Mocha by default, configured in YAML at =~/.config/szzl/config.yaml=, and extended with sandboxed LuaJIT plugins.
+szzl, the Sound-Zone Zen Loader, is a terminal music player written in [[https://git.podbielniak.com/zachpodbielniak/tallow][Tallow]] (rendered to gnu89 C on GLib/GObject). It plays local files, directories and playlists, streams and internet radio from the Radio Browser directory with live ICY titles, through one GStreamer playbin3 with a ten-band equalizer and a spectrum visualizer. Everything it does is a named command, so keys, the =:= command line, the control socket (=szzl ctl=), MPRIS (media keys, playerctl) and plugins all drive it the same way. It is themed with Catppuccin Mocha by default, configured in YAML at =~/.config/szzl/config.yaml=, and extended with sandboxed plugins in LuaJIT or Tallow (on suet, Tallow's bytecode VM).
 
 * Map
 - [[file:getting-started/00_index.org][Getting started]] :: installing (Fedora packages, tallow), the first run, a quick tour.
 - [[file:configuration/00_index.org][Configuration]] :: how config.yaml, the command line and run-time changes layer; the [[file:configuration/reference.org][full key reference]]; per-section guides; the [[file:configuration/cli.org][command line]].
 - [[file:usage/00_index.org][Usage]] :: [[file:usage/keybindings.org][keys]], [[file:usage/commands.org][every command]], playlists, the queue, radio, the visualizer, the equalizer.
 - [[file:themes/00_index.org][Themes]] :: the theme format, the bundled themes, writing your own.
-- [[file:plugins/00_index.org][Plugins]] :: writing Lua plugins, the [[file:plugins/api.org][szzl API]], sandbox and trust, sources, visualizers, the examples.
+- [[file:plugins/00_index.org][Plugins]] :: writing Lua and Tallow plugins, the [[file:plugins/api.org][szzl API]] and [[file:plugins/tallow-api.org][szzl module]], sandbox and trust, sources, visualizers, the examples.
 - [[file:ipc/00_index.org][IPC]] :: the control socket protocol, the =szzl ctl= client, MPRIS, driving szzl from Emacs.
 - [[file:architecture/00_index.org][Architecture]] :: modules, the command/event core, the player pipeline, rendering, the plugin host, design decisions.
 - [[file:development/00_index.org][Development]] :: building, testing, releasing and versioning, and the places szzl drops to C because of Tallow gaps.

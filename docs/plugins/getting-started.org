@@ -4,7 +4,10 @@
 #+categories: szzl docs plugins
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
+
+* Lua or Tallow
+This page starts with Lua. The same plugin in Tallow, with its state threaded through pure functions and run sandboxed on suet, is in [[file:tallow.org][Tallow plugins]]; both kinds sit in the same directories and are trusted, reloaded and listed the same way.
 
 * A first plugin
 =~/.config/szzl/plugins/hello.lua=:

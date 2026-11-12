@@ -3,18 +3,18 @@ name: szzl
 description: >
   Drive, configure and extend szzl (Sound-Zone Zen Loader), the terminal music and internet radio
   player: control a running szzl (szzl ctl/status/subscribe, the JSON socket, MPRIS), edit
-  ~/.config/szzl/config.yaml, write themes and Lua plugins, build and test the source tree.
+  ~/.config/szzl/config.yaml, write themes and Lua or Tallow plugins, build and test the source tree.
   Use for "szzl", "play music", "internet radio", "szzl plugin", "szzl theme".
 ---
 
 # Skill: szzl
 
-szzl is a terminal music player written in Tallow: local files, playlists, internet radio (Radio Browser, ICY titles), a visualizer, an equalizer, YAML themes, Lua plugins, a control socket and MPRIS. Every action is a named command; keys, `szzl ctl`, MPRIS and plugins all run the same commands.
+szzl is a terminal music player written in Tallow: local files, playlists, internet radio (Radio Browser, ICY titles), a visualizer, an equalizer, YAML themes, Lua and Tallow plugins, a control socket and MPRIS. Every action is a named command; keys, `szzl ctl`, MPRIS and plugins all run the same commands.
 
 ## When to Use
 
 - The user wants music or radio played, skipped, searched, queued or saved, from a script or from this session.
-- Writing or fixing `~/.config/szzl/config.yaml`, a theme (`~/.config/szzl/themes/NAME.yaml`) or a plugin (`~/.config/szzl/plugins/NAME.lua`).
+- Writing or fixing `~/.config/szzl/config.yaml`, a theme (`~/.config/szzl/themes/NAME.yaml`) or a plugin (`~/.config/szzl/plugins/NAME.lua` or `NAME.tlw`).
 - Working on the szzl source tree (read its `AGENTS.md` first).
 
 ## Instructions
@@ -66,24 +66,49 @@ szzl.bind("H", "hello.say there")
 ```
 API: `szzl.on/command/bind/run/notify/log/track/status/config/enqueue/emit/visualizer/source/http_get`, `szzl.settings`, `szzl.name`, `szzl.api_version` (1). A plugin loads only after `szzl plugins trust NAME` (SHA-256 of the exact file); `szzl plugins list` shows status and permissions; `szzl ctl plugins.reload` reloads (also safe from inside a plugin: it runs once the plugin's call returns). szzl itself runs sandboxed (Landlock): even a plugin with `io` can write only under the home directory, `/tmp`, `/run/user`, `/run/media`, `/media`, `/mnt` and `/dev`. Full API: `docs/plugins/api.org`.
 
+A plugin may also be Tallow (`NAME.tlw`, szzl >= 0.2.0), run on a sandboxed suet VM per plugin. It is functions szzl calls, not callbacks: a pure `manifest` registers, `init` makes the state, `on_event` is a reducer, commands return `(State, str)`:
+```tallow
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* szzl: permissions = net        (optional: io, exec, net; io also takes `szzl: paths = ~/x`) */
+import szzl;
+
+struct State { seen: i64 }
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.key(szzl.command(szzl.on(szzl.manifest(), "track.change"), "hello.say", "say hi", "WHO"), "H", "hello.say there");
+}
+pure fn init(info: szzl.Info) -> own State { return State { seen = 0 }; }
+fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	st.seen += 1;
+	szzl.notify("now: ${szzl.field(ev, "track.display")}");
+	return st;
+}
+pure fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	let text = "hi ${args.join(" ")} (${s.seen} tracks)";
+	return (s, text);
+}
+```
+Stateless plugins drop `init` and the `s` parameter; `visualize(name, w, h, bands) -> own [str]` and `search(source, query) -> own [szzl.Item]` draw and search. Effects are the module's host functions (`szzl.run/notify/log/bind/track/status/config/enqueue/emit/http_get/now/date`; an HTTP reply is an `HttpReply` event). Check with `tallow check -I <szzl>/data/plugin-api NAME.tlw` (installed: `$PREFIX/share/szzl/plugin-api`). Same trust, `plugins.disabled`, reload. Each call is limited (`plugins.tallow.max_steps`, `max_memory`); a panic, limit or denial fails only that call, and `plugins.max_failures` (5) failures in a row unload the plugin. No GIR unless `plugins.tallow.gir` lists it. Guide: `docs/plugins/tallow.org`; module reference: `docs/plugins/tallow-api.org`; examples `plugins/examples/*-tlw.tlw`.
+
 ### 6. The source tree
 
 ```bash
-make check-deps && make && make tests      # zero warnings, all tests (tallow >= 0.22.0)
+make check-deps && make && make tests      # zero warnings, all tests (tallow >= 0.23.0 with libtallow-suet)
 make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests   # memory and UB checks
 make DEBUG=1 && gdb --args build/debug/szzl --daemon --sink "fakesink sync=true" DIR   # .tlw lines
 tallow check --caps -I src -I build/release/gen src/main.tlw   # what each function needs
 ```
 - Pure first: new functions are `pure`; rules (parsing, queue navigation, layout and widgets, keys, plugin bookkeeping) stay pure over values, effects go in thin shells. Rendering is `R.frame(app, inputs) -> Frame` (pure) inside `R.draw`; keys are `CTL.next_ui` + `CTL.action` (pure) inside `CTL.key`; the queue's rules are pure on its `Nav`.
 - `src/main.tlw` declares the capabilities (`uses`) and main runs sandboxed; needing more is a compile error (E1002) — widen only with a reason in `docs/development/capabilities.org`.
-- Plugins: the host is language-neutral (`plugin/host`, `registry`, `permissions`, `trust`, `api`); `plugin/runtime.tlw` switches over languages; Lua lives in `plugin/lua/`. A new plugin language is a `Runtime` variant plus its own directory (`docs/architecture/plugin-host.org`).
+- Plugins: the host is language-neutral (`plugin/host`, `registry`, `permissions`, `trust`, `api`); `plugin/runtime.tlw` switches over languages; Lua lives in `plugin/lua/`, Tallow-on-suet in `plugin/suet/` (`host`, pure `sandbox` and `codec`, `bindings`; the C glue `src/c/szzl-suet.h`; the module plugins import `data/plugin-api/szzl.tlw`). A new plugin language is a `Runtime` variant plus its own directory (`docs/architecture/plugin-host.org`).
 - Debugging with gdb or `tallow dap` (Emacs dape): `docs/development/debugging.org`.
 Follow `AGENTS.md`: worktrees in `trees/`, Conventional Commits, docs in the same commit (a config key needs its `*** key` heading in `docs/configuration/reference.org` — `make tests` checks), versioning by annotated tags with the bump in the `--no-ff` merge commit. Never install host packages; report Fedora package names (`make print-deps`).
 
 ## Output Format
 
 - Commands run and their JSON replies, summarised (what plays now, what changed).
-- For config, themes and plugins: the YAML or Lua written, where it went, and the command that applies it.
+- For config, themes and plugins: the YAML, Lua or Tallow written, where it went, and the command that applies it.
 
 ## Constraints
 

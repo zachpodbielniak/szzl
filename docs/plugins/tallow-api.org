@@ -1,0 +1,110 @@
+#+title: Tallow plugin API
+#+description: The szzl module Tallow plugins import: the functions szzl calls, every type, the pure helpers and the host functions, with their Lua equivalents (plugin API 1)
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins tallow api reference
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.2.0
+
+* Overview
+A Tallow plugin says =import szzl;=. The module is =data/plugin-api/szzl.tlw= (installed as =$(PREFIX)/share/szzl/plugin-api/szzl.tlw=); szzl registers it with libtallow-suet (=tallow_suet_add_module_source=) and binds its =extern fn=s to its own functions (=tallow_suet_add_host_function=), implemented in =src/szzl/plugin/suet/bindings.tlw= over the language-neutral =src/szzl/plugin/api.tlw= that the Lua bindings use too. The guide is [[file:tallow.org][Tallow plugins]]. Plugin API version 1 (=info.api_version=, the same number as Lua's =szzl.api_version=).
+
+Values cross by their Tallow types (libtallow-suet's marshalling: structs as =a{sv}=, sums as =(sv)=, =i64= as =x=); what szzl hands in is written by the pure =src/szzl/plugin/suet/codec.tlw=.
+
+* Functions szzl calls
+All optional; a plugin with =init= is stateful and every other function takes its =State= first (=s: own State= where it returns a new one, =s: State= otherwise). Stateless forms are in the second column.
+| Stateful | Stateless | When |
+|----------+-----------+------|
+| =manifest(info: szzl.Info) -> own szzl.Manifest= | the same | once, at load, before =init= |
+| =init(info: szzl.Info) -> own State= | (none) | once, after the manifest |
+| =on_event(s: own State, ev: szzl.Event) -> own State= | =on_event(ev: szzl.Event)= | each event the manifest names, each HTTP reply |
+| =on_command(s: own State, name: str, args: [str]) -> own (State, str)= | =on_command(name: str, args: [str]) -> own str= | each of its commands |
+| =visualize(s: State, name: str, w: i64, h: i64, bands: [f64]) -> own [str]= | =visualize(name, w, h, bands)= | each frame of one of its visualizers |
+| =search(s: State, source: str, query: str) -> own [szzl.Item]= | =search(source, query)= | each search of one of its sources |
+=State= is any type the plugin defines (a struct, usually); its name is not fixed. Make the functions =pure= wherever they need no host function: =manifest=, =visualize= and =search= nearly always can, a reducer that only computes can too.
+
+* Types
+** szzl.Info
+| Field | Type | Value |
+|-------+------+-------|
+| =name= | =str= | the plugin's name (Lua: =szzl.name=) |
+| =version= | =str= | szzl's version (=szzl.version=) |
+| =api_version= | =i64= | 1 (=szzl.api_version=) |
+| =permissions= | =[str]= | the granted permissions (=szzl.permissions=) |
+| =settings= | ={str: str}= | =plugins.settings.NAME.*= (=szzl.settings=) |
+| =dir= | =str= | the directory of the plugin's file |
+| =data_dir= | =str= | its data directory, =$XDG_DATA_HOME/szzl/plugins/NAME= with =io= (created), else ="" |
+| =paths= | =[str]= | every path it may read and write with =io=: =data_dir= and its =szzl: paths= header, absolute |
+| =home= | =str= | the user's home directory, for expanding =~= |
+
+** szzl.Event
+| Field | Type | Value |
+|-------+------+-------|
+| =name= | =str= | the event's name: =track.change=, =plugin.NAME=, =http.reply=, ... |
+| =kind= | =szzl.Kind= | the event with its own typed fields (below) |
+| =track= | =?szzl.Track= | the playing track, =none= when nothing is current |
+| =state= | =str= | =playing=, =paused=, =stopped= |
+| =volume= | =i64= | 0-100 |
+| =fields= | ={str: str}= | the flat fields a Lua handler gets (=track.title=, =state=, =index=, ...) |
+
+** szzl.Kind
+| Variant | Event | Lua's own fields |
+|---------+-------+------------------|
+| =AppStart=, =AppQuit= | =app.start=, =app.quit= | |
+| =TrackChange { index: i64 }= | =track.change= | =index= |
+| =StateChange { state: own str }= | =playback.state= | =state= |
+| =StreamTitle { title: own str }= | =track.title= | =title= |
+| =VolumeChange= | =volume.change= | |
+| =Seek { ms: i64 }= | =playback.seek= | =position_ms= |
+| =QueueChange=, =QueueEnd= | =queue.change=, =queue.end= | |
+| =ThemeChange { id: own str }= | =theme.change= | =theme= |
+| =ConfigChange { key: own str }= | =config.change= | =key= |
+| =Notify { message: own str }=, =Failure { message: own str }= | =notify=, =error= | =message= |
+| =Custom { name: own str, from: own str, data: own {str: str} }= | =plugin.NAME= (=name= without =plugin.=) | =data=, =from= |
+| =HttpReply { id: i64, status: i64, body: own str }= | =http.reply=: the reply to this plugin's =http_get= | (Lua: the callback) |
+| =Other= | an event this module does not know by name (=name= has it) | |
+
+** szzl.Track
+=uri=, =title=, =artist=, =album=, =kind= (=local=, =stream=, =radio=), =station=, =now= (the stream's current song), =display= (what the now-playing line shows): =own str=; =duration_ms: i64=; =extra: own {str: str}= (=codec=, =bitrate=, =genre=, =homepage=, =country=, =tags=, =source=). Lua: =szzl.track()=.
+
+** szzl.Status
+=state: str=, =volume: i64=, =muted: bool=, =position_ms: i64= (-1 when stopped), =duration_ms: i64=, =shuffle: bool=, =repeat: str= (=off=, =all=, =one=), =theme: str=, =eq: str=, =visualizer: str=, =queue_length: i64=, =queue_position: i64= (-1 before anything played). Lua: =szzl.status()=, where everything is a string.
+
+** szzl.Manifest, szzl.Command, szzl.Item
+=Manifest { events: [str], commands: [Command], keys: {str: str}, visualizers: [str], sources: [str] }=, =Command { name, args, help }=, =Item { uri, title, artist }=.
+
+* Pure helpers
+| Helper | Does | Lua |
+|--------+------+-----|
+| =manifest() -> own Manifest= | registers nothing | |
+| =on(m, event) -> own Manifest= | listen to an event (="*"= for all) | =szzl.on= |
+| =command(m, name, help, args) -> own Manifest= | add a command | =szzl.command= |
+| =key(m, key, line) -> own Manifest= | bind a key at load | =szzl.bind= |
+| =visualizer(m, name) -> own Manifest= | add a visualizer | =szzl.visualizer= |
+| =source(m, name) -> own Manifest= | add a source | =szzl.source= |
+| =item(uri, title, artist) -> own Item= | a search result | ={ uri = ..., ... }= |
+| =field(ev, key) -> own str= | an event field by its Lua name, =""= when absent | =e[key]= |
+| =setting(info, key, default) -> own str= | a setting | =szzl.settings[key] or default= |
+| =expand(info, path) -> own str= | =~= and =~/x= against =info.home= | |
+| =track_field(t, key) -> own str= | a track field by its Lua name (=title=, =extra.genre=) | =szzl.track()[key]= |
+
+* Host functions
+Effects, implemented by szzl; none needs a capability (the sandbox lets a host's functions through), =http_get= checks =net= itself.
+| Function | Does | Lua |
+|----------+------+-----|
+| =notify(msg: str)= | ="NAME: msg"= on the status line, logged | =szzl.notify= |
+| =log(msg: str)= | ="plugin NAME: msg"= in the log (info) | =szzl.log= |
+| =run(line: str) -> own str= | run a command line; its result, ="error: ..."= on failure | =szzl.run= |
+| =bind(key: str, line: str)= | bind a key now | =szzl.bind= |
+| =track() -> own ?Track= | the playing track | =szzl.track= |
+| =status() -> own Status= | the player's state | =szzl.status= |
+| =config(key: str) -> own str= | a configuration value (=""= when unset) | =szzl.config= |
+| =enqueue(location: str, title: str, play: bool) -> i64= | add to the queue; its index | =szzl.enqueue= |
+| =emit(name: str, data: {str: str})= | send =plugin.NAME= to the other plugins (=from= is added) | =szzl.emit= |
+| =http_get(url: str) -> i64 ! GError= | start a GET (=net=); its id, the reply comes as =HttpReply= | =szzl.http_get(url, fn)= |
+| =now() -> i64= | seconds since 1970 | =os.time()= |
+| =date(format: str) -> own str= | the local time, =GLib.DateTime.format= | =os.date= |
+
+A host function that calls back into the plugin that called it (=run("myplugin.cmd")= from its own =on_command=) gets an error: the VM is busy. Events it causes are delivered after the call ([[file:tallow.org][guide]]).
+
+Back to [[file:00_index.org][Plugins]].

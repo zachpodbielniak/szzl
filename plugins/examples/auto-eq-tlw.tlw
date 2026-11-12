@@ -1,0 +1,57 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * auto-eq: pick an equalizer preset from the genre tag (or a radio
+ * station's tags) whenever the track changes (the twin of auto-eq.lua).
+ * No permissions. The choice is a pure function of the track; the state
+ * remembers the preset so eq.set runs only on a change, and the
+ * auto-eq-tlw.show command reads it.
+ *
+ * settings: plugins.settings.auto-eq-tlw.default: flat
+ */
+import szzl;
+
+struct State {
+	fallback: own str,
+	current: own str,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.command(szzl.on(szzl.manifest(), "track.change"), "auto-eq-tlw.show", "the preset auto-eq-tlw chose", "");
+}
+
+fn init(info: szzl.Info) -> own State {
+	return State { fallback = szzl.setting(info, "default", "flat"), current = "" };
+}
+
+/* the preset for a genre/tags text: the first rule whose word it contains */
+pure fn preset_for(text: str, fallback: str) -> own str {
+	let rules = [("rock", "rock"), ("metal", "rock"), ("punk", "rock"), ("pop", "pop"), ("jazz", "jazz"), ("blues", "jazz"),
+		("classical", "classical"), ("orchestra", "classical"), ("electronic", "electronic"), ("techno", "electronic"),
+		("house", "electronic"), ("trance", "electronic"), ("dnb", "bass"), ("hip", "bass"), ("rap", "bass"),
+		("podcast", "podcast"), ("talk", "podcast"), ("news", "podcast")];
+	let t = text.lower();
+	for r in rules {
+		if t.contains(r.0) {
+			return r.1.dup();
+		}
+	}
+	return fallback.dup();
+}
+
+fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	let p = preset_for("${szzl.field(ev, "track.extra.genre")} ${szzl.field(ev, "track.extra.tags")}", st.fallback);
+	if p != st.current {
+		szzl.run("eq.set ${p}");
+		st.current = p;
+	}
+	return st;
+}
+
+fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	var cur = s.current.dup();
+	if cur.len() == 0 {
+		cur = "none".dup();
+	}
+	return (s, "auto-eq-tlw: ${cur}");
+}

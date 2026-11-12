@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.suet.bindings - the host functions of the `szzl` module
+ * Tallow plugins import (data/plugin-api/szzl.tlw), and the registration
+ * of a plugin's manifest.
+ *
+ * Every extern fn of the module is bound to one C trampoline
+ * (src/c/szzl-suet.h) that calls host_call() with the plugin's name, the
+ * extern's symbol and its arguments as a JSON array. Each arm below is
+ * thin, as the Lua bindings are: read the arguments (pure, codec), call
+ * the language-neutral API (szzl.plugin.api) or the host's registration
+ * (szzl.plugin.host) with the plugin's name, and write the reply as
+ * GVariant text (pure, codec). docs/plugins/tallow-api.org is the
+ * reference.
+ */
+module szzl.plugin.suet.bindings;
+
+import GLib from gir;
+import szzl.core.app as A;
+import szzl.core.json as J;
+import szzl.plugin.api as API;
+import szzl.plugin.host as PH;
+import szzl.plugin.permissions as PM;
+import szzl.plugin.registry as RG;
+import szzl.plugin.runtime as RT;
+import szzl.plugin.runtime;
+import szzl.plugin.suet.codec as CD;
+import szzl.plugin.suet.host as SH;
+
+/* a host function call from plugin `plugin`: the reply for szzl-suet.h */
+host_call :: str -> str -> str -> own str
+host_call(plugin, symbol, json) {
+	let args = match J.parse(json) {
+		ok j => j,
+		err e => return CD.reply_error("szzl: unreadable arguments of ${symbol}: ${e.message}"),
+	};
+	match A.instance() {
+		some app => return call(app, plugin, symbol, args),
+		none => return CD.reply_error("szzl is not running"),
+	}
+}
+
+/* the playing track's fields as a Track, or none */
+fn track_reply(app: A.App) -> own str {
+	let m = API.track(app);
+	if m.len() == 0 {
+		return CD.reply_unit();
+	}
+	return CD.reply_value(CD.track(m, ""));
+}
+
+/* the local time formatted with GLib.DateTime */
+fn date(format: str) -> own str {
+	match GLib.DateTime.new_now_local() {
+		some now => return now.format(format) ?? "".dup(),
+		none => return "".dup(),
+	}
+}
+
+/* an http_get for the plugin: its id, or the error */
+fn http_get(app: A.App, plugin: str, url: str) -> own str {
+	let i = RG.index_of(app.plugins, plugin);
+	if i < 0 {
+		return CD.reply_error("plugin ${plugin} is not loaded");
+	}
+	if !PM.may_net(app.plugins[i].perms) {
+		return CD.reply_error("http_get needs the net permission");
+	}
+	var id: i64 = 0;
+	match app.plugins[i].rt {
+		SuetRuntime { vm, .. } => {
+			id = SH.next_id(vm);
+		}
+		_ => return CD.reply_error("plugin ${plugin} is not a Tallow plugin"),
+	}
+	PH.http_get(app, plugin, url, id);
+	return CD.reply_value(CD.int(id));
+}
+
+/* the host function `symbol` */
+fn call(app: A.App, plugin: str, symbol: str, args: J.Json) -> own str {
+	if symbol == "szzl_notify" {
+		API.notify(app, plugin, CD.arg(args, 0));
+		return CD.reply_unit();
+	}
+	if symbol == "szzl_log" {
+		API.log(plugin, CD.arg(args, 0));
+		return CD.reply_unit();
+	}
+	if symbol == "szzl_run" {
+		return CD.reply_value(CD.quote(API.run(app, CD.arg(args, 0))));
+	}
+	if symbol == "szzl_bind" {
+		API.bind(app, CD.arg(args, 0), CD.arg(args, 1));
+		return CD.reply_unit();
+	}
+	if symbol == "szzl_track" {
+		return track_reply(app);
+	}
+	if symbol == "szzl_status" {
+		return CD.reply_value(CD.status(API.status(app)));
+	}
+	if symbol == "szzl_config" {
+		return CD.reply_value(CD.quote(API.config(app, CD.arg(args, 0))));
+	}
+	if symbol == "szzl_enqueue" {
+		return CD.reply_value(CD.int(API.enqueue(app, CD.arg(args, 0), CD.arg(args, 1), CD.arg_bool(args, 2))));
+	}
+	if symbol == "szzl_emit" {
+		API.emit(app, plugin, CD.arg(args, 0), CD.arg_map(args, 1));
+		return CD.reply_unit();
+	}
+	if symbol == "szzl_http_get" {
+		return http_get(app, plugin, CD.arg(args, 0));
+	}
+	if symbol == "szzl_now" {
+		return CD.reply_value(CD.int(GLib.get_real_time() / 1000000));
+	}
+	if symbol == "szzl_date" {
+		return CD.reply_value(CD.quote(date(CD.arg(args, 0))));
+	}
+	return CD.reply_error("szzl has no host function ${symbol}");
+}
+
+/* register what a plugin's manifest names, as the Lua bindings do for szzl.on, szzl.command, ... */
+register :: str -> CD.Manifest -> ()
+register(plugin, m) {
+	match A.instance() {
+		some app => {
+			for e in m.events {
+				PH.listen(app, plugin, e);
+			}
+			for c in m.commands {
+				PH.add_command(app, plugin, c.name, c.args, c.help);
+			}
+			for k in m.keys.keys() {
+				API.bind(app, k, m.keys[k] ?? "");
+			}
+			for v in m.visualizers {
+				PH.add_visualizer(app, plugin, v);
+			}
+			for s in m.sources {
+				PH.add_source(app, plugin, s);
+			}
+		}
+		none => {}
+	}
+}

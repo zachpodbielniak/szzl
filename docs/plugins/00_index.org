@@ -1,20 +1,22 @@
 #+title: Plugins
-#+description: Extending szzl with Lua (LuaJIT) plugins: getting started, the API, sandbox and trust, sources, visualizers, examples
+#+description: Extending szzl with plugins in Lua (LuaJIT) or Tallow (on suet): getting started, the APIs, sandbox and trust, sources, visualizers, examples
 #+authors: Zach Podbielniak
 #+categories: szzl docs plugins
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
-A plugin is a Lua file. Each one runs in its own LuaJIT state (through Tallow's =tallow.lua= host, tallow 0.16), sandboxed to what its header asks for, and talks to szzl through the =szzl= table: it reacts to events, adds commands any front end can run, binds keys, draws visualizers, provides searchable sources, runs commands and reads state. Nothing runs until you approve the file's exact text. Plugin API version: 1.
+A plugin is a Lua file or a Tallow file. A Lua plugin runs in its own LuaJIT state (through Tallow's =tallow.lua= host, tallow 0.16) and talks to szzl through the =szzl= table; a Tallow plugin (szzl 0.2.0) runs in its own suet VM (libtallow-suet, tallow 0.23) and imports the =szzl= module, as pure functions and a reducer over its state. Either way it is sandboxed to what its header asks for, reacts to events, adds commands any front end can run, binds keys, draws visualizers, provides searchable sources, runs commands and reads state, and nothing runs until you approve the file's exact text. Plugin API version: 1, for both languages.
 
 * Pages
 - [[file:getting-started.org][Getting started]] :: a first plugin, installing, trusting, reloading, debugging.
-- [[file:api.org][API]] :: every =szzl.*= function and field, every event and its fields.
+- [[file:api.org][API]] :: every =szzl.*= function and field of Lua plugins, every event and its fields, and the two languages side by side.
+- [[file:tallow.org][Tallow plugins]] :: writing a plugin in Tallow: manifest, state, reducers, sandbox, limits.
+- [[file:tallow-api.org][Tallow plugin API]] :: the =szzl= module Tallow plugins import.
 - [[file:sandbox-and-trust.org][Sandbox and trust]] :: permissions and approval.
 - [[file:sources.org][Sources]] :: adding a searchable music source.
-- [[file:visualizers.org][Visualizers]] :: drawing in Lua.
+- [[file:visualizers.org][Visualizers]] :: drawing in Lua or Tallow.
 - [[file:examples.org][Examples]] :: the plugins in =plugins/examples/=.
 
 Configuration keys: [[file:../configuration/plugins.org][plugin configuration]]. How it works inside: [[file:../architecture/plugin-host.org][plugin host]].

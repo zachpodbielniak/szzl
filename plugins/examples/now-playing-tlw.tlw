@@ -1,0 +1,103 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* szzl: permissions = io */
+/* szzl: paths = ~/.cache/szzl */
+/*
+ * now-playing: keep a file holding what plays, for status bars (gowlbar,
+ * waybar, tmux) that read a file (the twin of now-playing.lua).
+ *
+ * The io permission lets it write its data directory and the paths of
+ * its `szzl: paths` header, nothing else; the file must be under one of
+ * them. Its state is the line last written, so it writes only on change.
+ *
+ * settings (config.yaml):
+ *   plugins:
+ *     settings:
+ *       now-playing-tlw:
+ *         file: ~/.cache/szzl/now-playing.txt
+ *         format: "{artist} - {title}"
+ */
+import szzl;
+
+struct State {
+	file: own str,
+	format: own str,
+	last: own str,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	var m = szzl.manifest();
+	for e in ["track.change", "track.title", "playback.state", "app.quit"] {
+		m = szzl.on(m, e);
+	}
+	return m;
+}
+
+fn init(info: szzl.Info) -> own State {
+	let file = szzl.expand(info, szzl.setting(info, "file", "~/.cache/szzl/now-playing.txt"));
+	match mkdir_p(file.dirname()) {
+		ok _ => {}
+		err e => szzl.log("cannot make ${file.dirname()}: ${e.message}"),
+	}
+	return State { file = file, format = szzl.setting(info, "format", "{display}"), last = "" };
+}
+
+/* the format with {key} replaced by the track's field (or the event's) */
+pure fn render(format: str, ev: szzl.Event) -> own str {
+	var out: [str] = [];
+	var rest = format.dup();
+	while rest.len() > 0 {
+		let open = rest.find("{") ?? -1;
+		if open < 0 {
+			out.push(rest.dup());
+			break;
+		}
+		let close = rest.find("}") ?? -1;
+		if close < open {
+			out.push(rest.dup());
+			break;
+		}
+		out.push(rest[0..open]);
+		let key = rest[open + 1..close];
+		var v = "".dup();
+		match ev.track {
+			some t => {
+				v = szzl.track_field(t, key);
+			}
+			none => {}
+		}
+		if v.len() == 0 {
+			v = szzl.field(ev, key);
+		}
+		out.push(v);
+		rest = rest[close + 1..];
+	}
+	return out.join("");
+}
+
+/* what the file should say after this event */
+pure fn line_for(s: State, ev: szzl.Event) -> own str {
+	match ev.kind {
+		AppQuit => return "".dup(),
+		StateChange { state } => {
+			if state == "stopped" {
+				return "".dup();
+			}
+			return s.last.dup();
+		}
+		_ => return render(s.format, ev),
+	}
+}
+
+fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	let line = line_for(st, ev);
+	if line == st.last {
+		return st;
+	}
+	match write_file(st.file, "${line}\n") {
+		ok _ => {}
+		err e => szzl.log("cannot write ${st.file}: ${e.message}"),
+	}
+	st.last = line;
+	return st;
+}

@@ -1,13 +1,13 @@
 #+title: Plugin host
-#+description: How szzl loads plugins and calls into them: the language-neutral host, the runtime switch, and the Lua runtime (states, sandbox, prelude, @lua bindings)
+#+description: How szzl loads plugins and calls into them: the language-neutral host, the runtime switch, the Lua runtime (states, sandbox, prelude, @lua bindings) and the Tallow runtime (suet VMs, host functions, state threading)
 #+authors: Zach Podbielniak
 #+categories: szzl docs architecture plugins
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
-The plugin host is split along one line: what is true of every plugin language, and what is Lua. A second language (Tallow plugins on suet, say) adds a runtime next to Lua's and leaves everything else alone.
+The plugin host is split along one line: what is true of every plugin language, and what is the language's. Two languages exist: Lua (=lua/=) and Tallow on suet (=suet/=, szzl 0.2.0), which was added as a runtime next to Lua's without changing the neutral modules' roles.
 
 #+begin_example
 src/szzl/plugin/
@@ -21,7 +21,7 @@ src/szzl/plugin/
   trust.tlw         neutral: SHA-256 approvals (trust.yaml)
   api.tlw           neutral: what a plugin may ask (notify, run, bind, track, status,
                     config, enqueue, emit), taking the App and the plugin's name
-  runtime.tlw       the switch: type Runtime = LuaRuntime { st } (| next language);
+  runtime.tlw       the switch: type Runtime = LuaRuntime { st } | SuetRuntime { vm, info };
                     language_of, extensions, entry_of, comment_of, start, run_file,
                     dispatch, run_command, visualize, search, http_done
   lua/host.tlw      Lua: the prelude, start (state + sandbox + head + prelude),
@@ -29,6 +29,16 @@ src/szzl/plugin/
   lua/sandbox.tlw   Lua: what each permission removes or keeps
   lua/bindings.tlw  Lua: the @lua functions (the szzl table), thin wrappers over
                     api.tlw and host.tlw's registration
+  suet/host.tlw     Tallow: one TallowSuet per plugin (src/c/szzl-suet.h), start
+                    (limits, capabilities, the szzl module, host functions),
+                    run_file (load, manifest, init), the calls, the busy queue
+  suet/sandbox.tlw  Tallow, pure: permissions -> capabilities, the paths header,
+                    the GIR allowlist
+  suet/codec.tlw    Tallow, pure: Info/Event/Track/Status as GVariant text in,
+                    Manifest/rows/items as JSON out, the host-reply protocol
+  suet/bindings.tlw Tallow: the host functions (one dispatcher over api.tlw and
+                    host.tlw) and the manifest's registration
+  suet/api_source   generated from data/plugin-api/szzl.tlw: the module's source
 #+end_example
 
 The neutral modules never import =tallow.lua=; only =runtime.tlw= and =lua/= do. The Lua runtime is built on tallow 0.16's Lua host: =tallow.lua='s =LuaState= (one LuaJIT state per plugin), =inline lua in st (…) -> T { … }= (run Lua in a given state with typed values crossing by copy) and =@lua("szzl.name")= functions (Tallow functions installed in every state). Lua functions never cross into C: callbacks stay in the plugin's own state, kept by a Lua prelude, and szzl calls well-known entry points.
@@ -39,8 +49,8 @@ The neutral modules never import =tallow.lua=; only =runtime.tlw= and =lua/= do.
 3. Nothing in =host.tlw=, =registry.tlw=, =permissions.tlw=, =trust.tlw=, the command registry or the keymap changes: trust is by the file's exact text, permissions come from its header, and commands, keys, visualizers, sources and events are registered by plugin name.
 
 * Loading (load_all)
-1. =survey= finds =NAME.EXT= and =NAME/ENTRY= (=NAME.lua=, =NAME/init.lua=) in the plugin directories, reads each file, its permissions header (in its language's comment) and SHA-256, and marks it =ok=, =disabled= or =untrusted= (=RG.status_of=).
-2. For each =ok= plugin =load_one=: =RT.start= (for Lua: =Lua.new(name)= with every =@lua= export → the sandbox removes globals ([[file:../plugins/sandbox-and-trust.org][sandbox]]), =szzl._http_get= too without =net= → a head chunk sets =szzl.name=, =api_version=, =version=, =permissions=, =settings= → the prelude) → the =Plugin= record (name, path, language, permissions, runtime, registered visualizers, sources, listened events) is added to =app.plugins= → =RT.run_file=. A failure unloads it and is reported.
+1. =survey= finds =NAME.EXT= and =NAME/ENTRY= (=NAME.lua=, =NAME/init.lua=, =NAME.tlw=, =NAME/init.tlw=) in the plugin directories, reads each file, its permissions header (in its language's comment) and SHA-256, and marks it =ok=, =disabled= or =untrusted= (=RG.status_of=).
+2. For each =ok= plugin =load_one=: =RT.start= (for Lua: =Lua.new(name)= with every =@lua= export → the sandbox removes globals ([[file:../plugins/sandbox-and-trust.org][sandbox]]), =szzl._http_get= too without =net= → a head chunk sets =szzl.name=, =api_version=, =version=, =permissions=, =settings= → the prelude; for Tallow: a sandboxed VM, [[#tallow][below]]) → the =Plugin= record (name, path, language, permissions, runtime, registered visualizers, sources, listened events, failures) is added to =app.plugins= → =RT.run_file=. A failure unloads it and is reported.
 3. Untrusted plugins are named on the status line.
 
 * The Lua prelude
@@ -62,5 +72,37 @@ Every call is bracketed by =enter=/=leave= (=app.plugin_depth=). A plugin may ru
 * Calling out
 The =@lua= functions in =src/szzl/plugin/lua/bindings.tlw= (=szzl.notify=, =run=, =bind=, =track=, =status=, =config=, =enqueue=, =emit= and the registration entry points) reach the App through =A.instance()=, learn which plugin calls through =Lua.current_name()= (the state's name), and call the neutral =szzl.plugin.api= or the host's registration functions. Arguments are type-checked by the generated wrappers; a wrong type or a Tallow =GError= becomes a Lua error.
 
+* The Tallow runtime
+:PROPERTIES:
+:CUSTOM_ID: tallow
+:END:
+A Tallow plugin is a program on suet, Tallow's bytecode VM, run in szzl's process through libtallow-suet (tallow 0.23). szzl stays a native binary; plugins need no C compiler.
+
+#+begin_example
+RT.start ──> SH.start: szzl_suet_new (sandbox on, output -> log)
+               max-steps, max-memory (plugins.tallow.*), module "szzl" (api_source)
+               szzl_suet_bind(symbol) for each extern fn  ──> one C trampoline
+               allow_capability(SSB.caps(perms, dir, data_dir, paths header))
+               allow_gir(SSB.gir(plugins.tallow.gir))
+RT.run_file ──> SH.run_file: load_file (compile, run nothing)
+               manifest(info)  -> JSON -> CD.manifest -> SBI.register (PH.listen, add_command, ...)
+               init(info)      -> State kept in the C struct (a TallowSuetValue)
+PH.dispatch ──> SH.dispatch: CD.event(name, fields) GVariant text
+               busy? queue it : on_event(state, ev) -> State replaces state; drain the queue
+plugin calls szzl.run(...) ──> trampoline: GValue args -> GVariant tuple -> JSON
+               SBI.host_call(plugin, symbol, json) -> "u" | "v<GVariant text>" | "e<error>"
+#+end_example
+
+- *One VM per plugin.* A =TallowSuet= holds one loaded program, so each plugin has its own: isolation, its own limits, its own capabilities. =src/c/szzl-suet.h= keeps the VM, the plugin's state (a =GValue=), the busy count, the queue of events that arrived while busy and the two Tallow closures (host calls, output).
+- *State threading.* =init= returns the state; =on_event= returns the next one, which replaces it; libtallow-suet keeps it a root of its collector, so nothing is copied between calls. A command returns =(State, str)=: the pair goes out through its GVariant form (=tallow_suet_value_to_variant=), the text is the result and the first half, a GVariant of =State='s form, is the state passed to the next call (which returns a =TallowSuetValue= again). A failed call leaves the state untouched.
+- *Values.* Into the VM szzl writes GVariant text with every type spelled (=int64 3=, =@a{ss} {}=), with pure functions (=suet/codec.tlw=); =g_variant_parse= in C reads it. Out of the VM, results and host-function arguments are serialized to JSON by json-glib in C and read by szzl's pure JSON parser. The C moves values and never decides anything.
+- *Host functions.* All twelve =extern fn=s of the module go to one trampoline with the symbol as user data, and from there to =SBI.host_call=, which finds the App (=A.instance()=, as the Lua bindings do) and calls =szzl.plugin.api=. The reply is a one-letter protocol: =u= (no value, or =none=), =v= and a GVariant, =e= and an error (an error value for =http_get= (=! GError=), the call's error for the others).
+- *Reentrancy.* libtallow-suet refuses a call into a VM that is running (=BUSY=). An event dispatched to a plugin whose own call is running (its =szzl.run("player.next")= emits =track.change=) is queued in the C struct and delivered when the call returns (=drain=, at most 64 rounds); a command, visualizer or source of a busy plugin fails with an error.
+- *Errors.* =szzl_suet_call= returns ="-" + message= for any =GError= (=COMPILE=, =PANIC=, =LIMIT=, =DENIED=, =ARGS=, ...); the runtime turns it into a =GError=, and the neutral host logs it with the plugin's name and counts it (=plugins.max_failures=).
+- *Output.* The =output= signal goes to the log: =plugin NAME: text= at info (=print=) or warning (=printerr=).
+
+* Failures
+The neutral host counts calls that failed in a row per plugin (=RG.Plugin.failures=, any language): a successful call resets the count, and at =plugins.max_failures= (=RG.too_many=) the plugin is unloaded with a warning. Unloading waits for running plugin calls like any unload, and the command registry holds its own reference to a command's closure while it runs, so a plugin command that ends up unloading its own plugin returns safely.
+
 * Unloading
-=PH.unload= removes the plugin's commands (=CM.remove_owner=) and its record; dropping the record closes its runtime (the Lua state). =plugins.reload= unloads all and runs =load_all= again. Both wait for a running plugin call to finish (above).
+=PH.unload= removes the plugin's commands (=CM.remove_owner=) and its record; dropping the record closes its runtime (the Lua state, or the Tallow plugin's VM, its program and state: =szzl_suet_free=). =plugins.reload= unloads all and runs =load_all= again. Both wait for a running plugin call to finish (above).

@@ -65,10 +65,14 @@ keys() {
 	ks.push(k("radio.country", "str", "", "ISO 3166 country code that narrows every search (empty: worldwide)"));
 	ks.push(k("radio.user_agent", "str", "szzl", "User-Agent sent to Radio Browser"));
 	/* plugins */
-	ks.push(k("plugins.enabled", "bool", "true", "load Lua plugins"));
+	ks.push(k("plugins.enabled", "bool", "true", "load plugins (Lua and Tallow)"));
 	ks.push(k("plugins.dirs", "list", "", "extra plugin directories (the config directory's plugins/ is always searched)"));
 	ks.push(k("plugins.disabled", "list", "", "plugin names never loaded"));
 	ks.push(k("plugins.require_trust", "bool", "true", "load only plugins whose SHA-256 was approved with `szzl plugins trust`"));
+	ks.push(k("plugins.max_failures", "int", "5", "unload a plugin whose calls fail this many times in a row (0: never)"));
+	ks.push(k("plugins.tallow.max_steps", "int", "10000000", "instructions a Tallow plugin may run per call (0: no limit)"));
+	ks.push(k("plugins.tallow.max_memory", "int", "67108864", "bytes a Tallow plugin's heap may grow to (0: no limit)"));
+	ks.push(k("plugins.tallow.gir", "list", "", "GIR functions Tallow plugins may call: Ns, Ns.* or Ns.function (empty: none)"));
 	/* ipc and desktop integration */
 	ks.push(k("ipc.enabled", "bool", "true", "listen on the control socket"));
 	ks.push(k("ipc.socket", "str", "", "socket path (empty: $XDG_RUNTIME_DIR/szzl.sock)"));

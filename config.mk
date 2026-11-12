@@ -7,10 +7,11 @@
 # ── Project ──────────────────────────────────────────────────────────
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
-VERSION_MINOR := 1
-VERSION_MICRO := 1
+VERSION_MINOR := 2
+VERSION_MICRO := 0
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
-# the Lua plugin contract; bumped only by an incompatible plugin API change
+# the plugin contract (Lua and Tallow plugins alike); bumped only by an
+# incompatible plugin API change
 PLUGIN_API_VERSION := 1
 
 GIT_SHA   := $(shell git rev-parse --short HEAD 2>/dev/null || echo "unknown")
@@ -49,22 +50,33 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.22: pure fn types, own params in pure
-# code, the borrow checker, capabilities, `build -g`; 0.16: tallow.lua).
-# An installed tallow is used when present; otherwise the source tree at
-# TALLOW_DIR (built with `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.22.0
+# szzl needs tallow >= TALLOW_MIN (0.23: libtallow-suet host bindings for
+# Tallow plugins; 0.22: pure fn types, own params in pure code, the borrow
+# checker, capabilities, `build -g`; 0.16: tallow.lua). An installed tallow
+# is used when present; otherwise the source tree at TALLOW_DIR (built with
+# `make -C $(TALLOW_DIR)`).
+TALLOW_MIN := 0.23.0
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
 
-# the runtime: pkg-config when installed, the source tree otherwise
-ifeq ($(shell pkg-config --exists tallow-rt-1.0 && echo yes),yes)
-TALLOW_RT_CFLAGS := $(shell pkg-config --cflags tallow-rt-1.0)
-TALLOW_RT_LIBS   := $(shell pkg-config --libs tallow-rt-1.0)
+# the runtime and libtallow-suet (the VM Tallow plugins run on):
+# pkg-config when both are installed, the source tree otherwise. The
+# build tree's tallow-suet-1.0.pc names the install prefix, not the tree,
+# so an uninstalled tallow is used by path: headers from its sources, the
+# shared libraries from build/release, found at run time through an rpath
+# (szzl, its tests and the smoke runs work from the tree without
+# LD_LIBRARY_PATH). Both link the shared libtallow-rt, so one copy of the
+# runtime is in the process.
+TALLOW_LIBDIR := $(abspath $(TALLOW_DIR)/build/release)
+ifeq ($(shell pkg-config --exists tallow-rt-1.0 tallow-suet-1.0 && echo yes),yes)
+TALLOW_INSTALLED := yes
+TALLOW_RT_CFLAGS := $(shell pkg-config --cflags tallow-rt-1.0 tallow-suet-1.0)
+TALLOW_RT_LIBS   := $(shell pkg-config --libs tallow-rt-1.0 tallow-suet-1.0)
 else
-TALLOW_RT_CFLAGS := -I$(TALLOW_DIR)/src/runtime
-TALLOW_RT_LIBS   := $(TALLOW_DIR)/build/release/libtallow-rt-1.0.a -lm
+TALLOW_INSTALLED := no
+TALLOW_RT_CFLAGS := -I$(TALLOW_DIR)/src/runtime -I$(TALLOW_DIR)/src/libtallow-suet
+TALLOW_RT_LIBS   := -L$(TALLOW_LIBDIR) -ltallow-suet-1.0 -ltallow-rt-1.0 -Wl,-rpath,$(TALLOW_LIBDIR) -lm
 endif
 
 # yaml-glib ships no GIR, so build/gir/YamlGlib-1.0.gir is generated from
@@ -109,18 +121,22 @@ LDFLAGS := $(SAN)
 LDLIBS  := $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) -lm
 
 # ── Sources ──────────────────────────────────────────────────────────
-TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/build_info.tlw
-TEST_SRCS   := $(shell find tests -name '*.tlw' -not -path 'tests/live/*' 2>/dev/null)
+TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/build_info.tlw \
+	$(GENDIR)/szzl/plugin/suet/api_source.tlw
+TEST_SRCS   := $(shell find tests -name '*.tlw' -not -path 'tests/live/*' -not -path 'tests/fixtures/*' 2>/dev/null)
 LIVE_SRCS   := $(shell find tests/live -name '*.tlw' 2>/dev/null)
 TEST_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(TEST_SRCS))
 LIVE_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(LIVE_SRCS))
 THEMES      := $(wildcard data/themes/*.yaml)
-EX_PLUGINS  := $(wildcard plugins/examples/*.lua)
+EX_PLUGINS  := $(wildcard plugins/examples/*.lua plugins/examples/*.tlw)
+# the `szzl` module Tallow plugins import (registered with libtallow-suet)
+PLUGIN_API_TLW := data/plugin-api/szzl.tlw
 
 # ── Fedora packages (reported, never installed by the build) ─────────
 FEDORA_DEPS_TOOLS    := gcc make pkgconf-pkg-config git gobject-introspection-devel ShellCheck
 FEDORA_DEPS_REQUIRED := glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel \
-	gstreamer1-plugins-base-devel luajit-devel libyaml-devel
+	gstreamer1-plugins-base-devel luajit-devel libyaml-devel libffi-devel \
+	gobject-introspection-devel
 FEDORA_DEPS_RUNTIME  := gstreamer1-plugins-base gstreamer1-plugins-good \
 	gstreamer1-plugins-bad-free gstreamer1-plugin-libav
 
@@ -131,7 +147,7 @@ show-config:
 	@echo "OUTDIR:      $(OUTDIR)"
 	@echo "PREFIX:      $(PREFIX)"
 	@echo "TALLOW:      $(TALLOW) ($(TALLOW_VERSION), need >= $(TALLOW_MIN))"
-	@echo "TALLOW_RT:   $(TALLOW_RT_LIBS)"
+	@echo "TALLOW_RT:   $(TALLOW_RT_LIBS) (installed: $(TALLOW_INSTALLED))"
 	@echo "GIR path:    $(TALLOW_GIR_PATH)"
 	@echo "DEPS:        $(DEPS_REQUIRED)"
 

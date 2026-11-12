@@ -69,7 +69,14 @@ run :: Registry -> A.App -> str -> [str] -> own str
 run(r, app, name, args) {
 	match r.cmds[name] {
 		some c => {
-			let f = c.run;
+			/*
+			 * hold a reference of our own: a plugin command may unload its
+			 * plugin (plugins.reload, too many failures), which removes the
+			 * command and drops the registry's closure while it runs
+			 */
+			let f: fn(A.App, [str]) -> own str = \[g = c.run](a, xs) {
+				return g(a, xs);
+			};
 			return f(app, args);
 		}
 		none => return "error: unknown command ${name} (see :help)",

@@ -1,0 +1,184 @@
+#+title: Tallow plugins
+#+description: Writing szzl plugins in Tallow: a plugin as pure functions and a reducer over its state, run sandboxed on libtallow-suet; manifest, events, commands, keys, visualizers, sources, HTTP, permissions, limits, trust and debugging
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins tallow
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.2.0
+
+* Overview
+Since szzl 0.2.0 a plugin can be written in Tallow, szzl's own language, next to Lua. A Tallow plugin is a =.tlw= file (=NAME.tlw=, or =NAME/init.tlw= with sibling modules) in a plugin directory. szzl itself stays a native program; each Tallow plugin runs on *suet*, Tallow's bytecode VM, inside szzl through libtallow-suet (tallow 0.23): no C compiler is involved, every call is limited in instructions and memory, and the plugin reaches nothing but szzl's own functions unless its header asks for more.
+
+A Tallow plugin has the same abilities as a Lua plugin (events, commands, keys, sources, visualizers, HTTP, logging, configuration, the same permission names, the same trust, reload and unload) but a different shape. Where a Lua plugin registers callbacks at load time, a Tallow plugin is a handful of functions szzl calls by name, most of them pure:
+
+| Function | szzl calls it | Shape |
+|----------+---------------+-------|
+| =manifest(info)= | once, at load | what the plugin registers, built with pure helpers |
+| =init(info)= | once, after the manifest | the first =State=; makes the plugin stateful |
+| =on_event(s, ev)= | for each event it listens to, and for each of its HTTP replies | a reducer: =own State= in, =own State= out |
+| =on_command(s, name, args)= | for each of its commands | =own (State, str)=: the new state and the result |
+| =visualize(s, name, w, h, bands)= | each frame of one of its visualizers | =own [str]=: =h= rows |
+| =search(s, source, query)= | for each search of one of its sources | =own [szzl.Item]= |
+
+All are optional. szzl keeps the =State= between calls (it never leaves the VM: libtallow-suet holds it as a =TallowSuetValue=) and passes it first to every call; a plugin without =init= is stateless and leaves the =s= parameter out everywhere. Effects (a status message, running a command, an HTTP request, a log line) go through the =extern fn=s of the =szzl= module, which szzl implements. The module's reference is [[file:tallow-api.org][Tallow plugin API]]; the Lua equivalents are in [[file:api.org][the plugin API]].
+
+* A first plugin
+=~/.config/szzl/plugins/counter.tlw=:
+#+begin_src tallow
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* counter: count the tracks played this session */
+import szzl;
+
+struct State {
+	played: i64,
+	last: own str,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	var m = szzl.manifest();
+	m = szzl.on(m, "track.change");
+	m = szzl.command(m, "counter.show", "tracks played this session", "");
+	m = szzl.key(m, "F8", "counter.show");
+	return m;
+}
+
+pure fn init(info: szzl.Info) -> own State {
+	return State { played = 0, last = "" };
+}
+
+/* the reducer: a new state per event */
+pure fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	match ev.kind {
+		TrackChange { .. } => {
+			st.played += 1;
+			match ev.track {
+				some t => {
+					st.last = t.display.dup();
+				}
+				none => {}
+			}
+		}
+		_ => {}
+	}
+	return st;
+}
+
+pure fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	let text = "${s.played} tracks, last: ${s.last}";
+	return (s, text);
+}
+#+end_src
+#+begin_src sh
+szzl plugins list            # counter (tallow): untrusted
+szzl plugins trust counter   # approve this exact text
+szzl ctl plugins.reload      # or restart szzl
+szzl ctl counter.show        # 3 tracks, last: Miles Davis - So What
+#+end_src
+
+Check it before loading, with the module szzl installs:
+#+begin_src sh
+tallow check -I /usr/local/share/szzl/plugin-api counter.tlw
+tallow check -I ~/src/szzl/data/plugin-api counter.tlw       # from a szzl checkout
+#+end_src
+
+* The manifest
+=manifest(info)= returns a =szzl.Manifest=: the events =on_event= gets, the commands, key bindings, visualizers and sources the plugin adds. Build it with the pure helpers =szzl.manifest()=, =szzl.on(m, event)=, =szzl.command(m, name, help, args)=, =szzl.key(m, key, line)=, =szzl.visualizer(m, name)=, =szzl.source(m, name)=. It may depend on =info= (its settings, its permissions). It is registered exactly as Lua's =szzl.on=, =szzl.command=, ... register: commands land in the command registry owned by the plugin (reachable from keys, the palette, IPC, MPRIS and other plugins), and everything is removed when the plugin is unloaded.
+
+* Events
+=on_event= gets each event named in the manifest (="*"= for all) as a =szzl.Event=: its =name=, a =kind= (a sum with one variant per event, carrying its own typed fields: =TrackChange { index }=, =StateChange { state }=, =Custom { name, from, data }=, =HttpReply { id, status, body }=, ...), the playing =track= (=?szzl.Track=), =state=, =volume=, and =fields=, the flat string map a Lua handler gets (=szzl.field(ev, "track.title")=). The events and their fields are those of [[file:api.org::#events][the plugin API]].
+
+A stateful plugin's =on_event= takes the state and returns the next one. A failing call (a panic, a limit) leaves the state as it was before the call.
+
+Events that happen because of the plugin's own call (it ran =player.next= from a command, which changes the track) are delivered right after that call returns, in order: a VM cannot be entered while it runs.
+
+* Commands and keys
+=on_command(s, name, args)= runs every command of the plugin (=name= says which). A stateful plugin returns =(State, str)=: the new state and the command's result (="error: ..."= marks a failure, as for any command). A stateless one returns =own str=. For the =(State, str)= split the state crosses once through its GVariant form, so a stateful plugin with commands keeps a =State= of plain data (numbers, strings, lists, maps, structs, sums) — which a plugin state is anyway.
+
+Keys are bound by the manifest (=szzl.key(m, "F8", "counter.show")=) or at run time with =szzl.bind(key, line)=.
+
+* Visualizers
+#+begin_src tallow
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.visualizer(szzl.manifest(), "bars-tlw");
+}
+
+pure fn visualize(name: str, w: i64, h: i64, bands: [f64]) -> own [str] {
+	var rows: [str] = [];
+	for y in 0..h {
+		var line: [str] = [];
+		for x in 0..w {
+			let b = bands[(x * bands.len()) / w];
+			line.push(match b * (h as f64) > ((h - y) as f64) {
+				true => "█".dup(),
+				false => " ".dup(),
+			});
+		}
+		rows.push(line.join(""));
+	}
+	return rows;
+}
+#+end_src
+=bands= are the spectrum bands in 0..1; szzl pads or cuts the result to =h= rows. A visualizer runs every frame, so keep it within =plugins.tallow.max_steps=; a failing frame shows the error as its only row. See [[file:visualizers.org][visualizers]].
+
+* Sources
+=search(source, query)= returns =szzl.Item=s (=szzl.item(uri, title, artist)=); items without a =uri= are dropped. =:source.search NAME query= lists them, enter plays one. See [[file:sources.org][sources]].
+
+* HTTP
+With the =net= permission =szzl.http_get(url)= starts a GET and returns its id at once (an error value without =net=). The reply arrives later as an event, =HttpReply { id, status, body }= (=status= -1 and the error as =body= when it failed), to =on_event= whether or not the manifest lists it:
+#+begin_src tallow
+/* szzl: permissions = net */
+fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	match szzl.http_get("https://example.com/now.json") {
+		ok id => return (s, "request ${id}"),
+		err e => return (s, "error: ${e.message}"),
+	}
+}
+
+fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	match ev.kind {
+		HttpReply { id, status, body } => {
+			st.reply = "${status}: ${body.len()} bytes";
+		}
+		_ => {}
+	}
+	return st;
+}
+#+end_src
+
+* Settings, configuration and time
+=info.settings= holds =plugins.settings.NAME.*= (=szzl.setting(info, "file", "~/x")=, =szzl.expand(info, path)= for a leading =~=); =szzl.config(key)= reads any configuration value; =szzl.status()= and =szzl.track()= the player; =szzl.now()= and =szzl.date(format)= the time. None of these needs a permission.
+
+* Output and the log
+=print= and =printerr= of a plugin go to szzl's log (=plugin NAME: text=, at info and warning level; =szzl.log(msg)= is the same at info). =szzl.notify(msg)= shows a message on the status line.
+
+* The sandbox
+:PROPERTIES:
+:CUSTOM_ID: sandbox
+:END:
+The VM runs with libtallow-suet's sandbox on. A plugin's permission header (a comment line within the first 20 lines, the same names as Lua's) grants it capabilities:
+#+begin_src tallow
+/* szzl: permissions = io, exec, net */
+/* szzl: paths = ~/.cache/szzl, /srv/music/lists */
+#+end_src
+| Permission | Capabilities (=uses= spelling) | What the plugin can do |
+|------------+--------------------------------+------------------------|
+| (none) | none | the language, the prelude's pure parts, the =szzl= module |
+| =io= | =fs.read:DIR= (the plugin's directory), =fs:DATA= (=$XDG_DATA_HOME/szzl/plugins/NAME=, created), =fs:P= for each entry of the =paths= header, =env= | =read_file=, =write_file=, =mkdir_p=, =glob=, =getenv= there |
+| =exec= | =exec= | =$(...)=, =run_command=, pipelines |
+| =net= | =net= | =szzl.http_get= (checked by szzl, as for Lua) |
+A request outside the grant fails: =read_file= and other fallible calls return an error value the plugin can handle (=sandbox: denied reading /etc/passwd (capability fs.read)=); one that cannot fail (=getenv= without =env=) ends the call with an error. The =paths= header is part of the file's text, so trusting the plugin approves its paths too; it only matters with =io=. GIR calls are refused unless =plugins.tallow.gir= lists them ([[file:../configuration/reference.org::#plugins][reference]]); a listed function still needs its capability. szzl's own process sandbox ([[file:../development/capabilities.org][capabilities]]) holds around all of it.
+
+* Limits and failures
+Every call runs under =plugins.tallow.max_steps= instructions (counted from zero per call) and =plugins.tallow.max_memory= bytes of heap. A panic (an index out of range, =unwrap= of =none=, a failed =assert=), a limit or a denied request fails only that call: it is logged with the plugin's name, a command's result says ="error: ..."=, a visualizer shows the error as its row, and the state stays as before the call. szzl never stops for it. After =plugins.max_failures= failures in a row (5) the plugin is unloaded until =plugins.reload=, Lua plugins too.
+
+* Trust, reload and unload
+Exactly as for Lua ([[file:sandbox-and-trust.org][sandbox and trust]]): a Tallow plugin loads only when =szzl plugins trust NAME= recorded the SHA-256 of its text (for =NAME/init.tlw=, of =init.tlw= alone), =plugins.disabled= skips it, =plugins.reload= unloads every plugin and loads them again (from inside a plugin's own command too: the reload waits until that call returns). A plugin that does not compile is reported with tallow's diagnostic and not loaded.
+
+* Not possible (yet)
+- A plugin cannot run its own command, visualizer or source from inside one of its calls (=szzl.run("myplugin.cmd")= from =on_command= fails politely): the VM is busy. Events to it are queued instead.
+- No GObject handles or closures cross: a plugin keeps plain data.
+- =async=, =@gtype= classes, GIR callbacks and =inline= blocks are refused by suet; a plugin using them does not load ([[file:../development/tallow-gaps.org][Tallow gaps]]).
+
+Back to [[file:00_index.org][Plugins]].

@@ -6,23 +6,27 @@
  * language-neutral host (szzl.plugin.host) only ever calls the functions
  * here, which pick the language's implementation. Adding a language is
  * one more variant and one more arm in each function below, plus the
- * language's own modules (as szzl.plugin.lua.* are for Lua):
+ * language's own modules (szzl.plugin.lua.* for Lua, szzl.plugin.suet.*
+ * for Tallow plugins on libtallow-suet).
  *
- *   type Runtime = LuaRuntime { st: own Lua.LuaState }
- *                | SuetRuntime { ... };          (a Tallow plugin on suet)
- *
- * Every call returns its problem as a string ("" for none) or a GError,
- * so one plugin's failure never stops the player or the others.
+ * Every call returns its problem as a GError, so one plugin's failure
+ * never stops the player or the others; the host counts them
+ * (plugins.max_failures).
  */
 module szzl.plugin.runtime;
 
 uses lua;
 import tallow.lua as Lua;
+import szzl.config.config as C;
 import szzl.plugin.lua.host as LH;
 import szzl.plugin.lua.sandbox as LSB;
+import szzl.plugin.suet.host as SH;
+import szzl.plugin.suet.sandbox as SSB;
 
-/* a plugin's live state, by language */
-type Runtime = LuaRuntime { st: own Lua.LuaState };
+/* a plugin's live state, by language: a LuaJIT state, or a Tallow plugin's VM (and its Info) */
+type Runtime =
+	| LuaRuntime { st: own Lua.LuaState }
+	| SuetRuntime { vm: own SH.Suet, info: own str };
 
 /* the language of a plugin file by its name ("" when szzl has no runtime for it) */
 pure language_of :: str -> own str
@@ -30,80 +34,82 @@ language_of(path) {
 	if path.ends_with(".lua") {
 		return "lua".dup();
 	}
+	if path.ends_with(".tlw") {
+		return "tallow".dup();
+	}
 	return "".dup();
 }
 
 /* the file names a plugin directory may hold for each language: NAME.ext and NAME/entry */
 pure extensions :: () -> own [str]
-extensions() = [".lua".dup()]
+extensions() = [".lua".dup(), ".tlw".dup()]
 
-/* the entry file of a plugin directory, per extension: init.lua */
+/* the entry file of a plugin directory, per extension: init.lua, init.tlw */
 pure entry_of :: str -> own str
 entry_of(ext) = match ext {
 	".lua" => "init.lua".dup(),
+	".tlw" => "init.tlw".dup(),
 	_ => "".dup(),
 }
 
-/* the line comment a language's permission header is written in */
+/* how a language's permission header line starts: its line comment, or a block comment's opener */
 pure comment_of :: str -> own str
 comment_of(lang) = match lang {
 	"lua" => LSB.comment(),
+	"tallow" => SSB.comment(),
 	_ => "".dup(),
 }
 
-/* a started runtime for plugin `name` (sandboxed, prelude run, its file not yet) */
-start :: str -> str -> [str] -> {str: str} -> i64 -> str -> own Runtime ! GError
-start(lang, name, perms, settings, api_version, version) {
+/*
+ * a started runtime for plugin `name` at `path` (sandboxed by its
+ * permissions; Lua: prelude run; its file not run yet)
+ */
+start :: str -> str -> str -> [str] -> C.Config -> i64 -> str -> own Runtime ! GError
+start(lang, name, path, perms, cfg, api_version, version) {
+	let settings = C.under(cfg, "plugins.settings.${name}.");
 	if lang == "lua" {
 		return LuaRuntime { st = LH.start(name, perms, settings, api_version, version)? };
+	}
+	if lang == "tallow" {
+		return SuetRuntime { vm = SH.start(name, path, perms, cfg),
+			info = SH.info(name, path, perms, settings, api_version, version) };
 	}
 	fail("no runtime for ${lang} plugins");
 }
 
-/* run the plugin's file */
+/* run the plugin's file (Tallow: load it, register its manifest, run its init) */
 run_file :: Runtime -> str -> () ! GError
 run_file(rt, path) {
 	match rt {
 		LuaRuntime { st } => LH.run_file(st, path)?,
+		SuetRuntime { vm, info } => SH.run_file(vm, path, info)?,
 	}
 }
 
-/* deliver an event; the problem or "" */
-dispatch :: Runtime -> str -> {str: str} -> own str
+/* deliver an event */
+dispatch :: Runtime -> str -> {str: str} -> () ! GError
 dispatch(rt, event, fields) {
 	match rt {
-		LuaRuntime { st } => {
-			match LH.dispatch(st, event, fields) {
-				ok _ => return "".dup(),
-				err e => return e.message.dup(),
-			}
-		}
+		LuaRuntime { st } => LH.dispatch(st, event, fields)?,
+		SuetRuntime { vm, .. } => SH.dispatch(vm, event, fields)?,
 	}
 }
 
-/* run a plugin command; its result or "error: ..." */
-run_command :: Runtime -> str -> [str] -> own str
+/* run a plugin command; its result (which may itself say "error: ...") */
+run_command :: Runtime -> str -> [str] -> own str ! GError
 run_command(rt, name, args) {
 	match rt {
-		LuaRuntime { st } => {
-			match LH.run_command(st, name, args) {
-				ok r => return r,
-				err e => return "error: ${e.message}",
-			}
-		}
+		LuaRuntime { st } => return LH.run_command(st, name, args)?,
+		SuetRuntime { vm, .. } => return SH.run_command(vm, name, args)?,
 	}
 }
 
-/* a visualizer's rows (the error as the only row) */
-visualize :: Runtime -> str -> i64 -> i64 -> [f64] -> own [str]
+/* a visualizer's rows */
+visualize :: Runtime -> str -> i64 -> i64 -> [f64] -> own [str] ! GError
 visualize(rt, vis, w, h, bands) {
 	match rt {
-		LuaRuntime { st } => {
-			match LH.visualize(st, vis, w, h, bands) {
-				ok rows => return rows,
-				err e => return [e.message.dup()],
-			}
-		}
+		LuaRuntime { st } => return LH.visualize(st, vis, w, h, bands)?,
+		SuetRuntime { vm, .. } => return SH.visualize(vm, vis, w, h, bands)?,
 	}
 }
 
@@ -112,18 +118,15 @@ search :: Runtime -> str -> str -> own [str] ! GError
 search(rt, source, q) {
 	match rt {
 		LuaRuntime { st } => return LH.search(st, source, q)?,
+		SuetRuntime { vm, .. } => return SH.search(vm, source, q)?,
 	}
 }
 
-/* a finished HTTP request; the problem or "" */
-http_done :: Runtime -> i64 -> i64 -> str -> own str
+/* a finished HTTP request */
+http_done :: Runtime -> i64 -> i64 -> str -> () ! GError
 http_done(rt, id, status, body) {
 	match rt {
-		LuaRuntime { st } => {
-			match LH.http_done(st, id, status, body) {
-				ok _ => return "".dup(),
-				err e => return e.message.dup(),
-			}
-		}
+		LuaRuntime { st } => LH.http_done(st, id, status, body)?,
+		SuetRuntime { vm, .. } => SH.http_done(vm, id, status, body)?,
 	}
 }

@@ -25,6 +25,8 @@ struct Plugin {
 	sources: own [str],
 	/* events it listens to ("*" for all), so dispatch skips the others */
 	events: own [str],
+	/* calls that failed in a row (an error, a panic, a limit); a success resets it */
+	failures: i64,
 }
 
 /* a plugin file found on disk, loaded or not */
@@ -131,3 +133,7 @@ status_of(name, disabled, require_trust, trusted) {
 	}
 	return "ok".dup();
 }
+
+/* has a plugin failed often enough to be unloaded: `limit` failures in a row (0: never) */
+pure too_many :: i64 -> i64 -> bool
+too_many(failures, limit) = limit > 0 && failures >= limit

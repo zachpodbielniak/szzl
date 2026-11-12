@@ -5,13 +5,15 @@
  *
  * A plugin is a file in a plugin directory (~/.config/szzl/plugins or a
  * plugins.dirs entry): NAME.EXT or NAME/ENTRY, where the extension picks
- * the language (szzl.plugin.runtime; today .lua and NAME/init.lua). This
+ * the language (szzl.plugin.runtime: .lua and NAME/init.lua for Lua, .tlw
+ * and NAME/init.tlw for Tallow plugins on libtallow-suet). This
  * module is language-neutral; it decides and keeps records, the runtime
  * does the language's part:
  *
  *   trust        szzl.plugin.trust: the SHA-256 of the exact text was approved
  *   permissions  szzl.plugin.permissions: the header's list; the language's
- *                sandbox (szzl.plugin.lua.sandbox) enforces it
+ *                sandbox (szzl.plugin.lua.sandbox, szzl.plugin.suet.sandbox)
+ *                enforces it
  *   registries   szzl.plugin.registry: plugins, their visualizers, sources and
  *                events; commands in the command registry with the plugin as
  *                owner; key bindings in the keymap
@@ -25,10 +27,13 @@
  * reload are queued and run when the outermost call has returned.
  *
  * The functions a plugin calls (szzl.notify, szzl.command, ...) are
- * language bindings (szzl.plugin.lua.bindings) over the neutral API in
+ * language bindings (szzl.plugin.lua.bindings, szzl.plugin.suet.bindings)
+ * over the neutral API in
  * szzl.plugin.api and the registration functions at the end of this
  * module. A plugin error is shown on the status line and logged; it never
- * stops the player or the other plugins.
+ * stops the player or the other plugins. A plugin whose calls fail
+ * plugins.max_failures times in a row (errors, panics, a Tallow plugin's
+ * limits) is unloaded until the next plugins.reload.
  */
 module szzl.plugin.host;
 
@@ -127,10 +132,32 @@ fn leave(app: A.App) {
 	}
 }
 
+/*
+ * a call into plugin `plugin` ended with `problem` ("" for none): count
+ * failures in a row and unload it at plugins.max_failures (queued during
+ * a plugin call, like any unload)
+ */
+fn outcome(app: A.App, plugin: str, problem: str) {
+	let i = RG.index_of(app.plugins, plugin);
+	if i < 0 {
+		return;
+	}
+	if problem.len() == 0 {
+		app.plugins[i].failures = 0;
+		return;
+	}
+	app.plugins[i].failures += 1;
+	let n = app.plugins[i].failures;
+	LOG.warning("plugin ${plugin}: ${problem}");
+	if RG.too_many(n, C.get_int(app.cfg, "plugins.max_failures")) {
+		A.warn(app, "plugin ${plugin} unloaded after ${n} failures in a row (last: ${problem}); plugins.reload loads it again");
+		unload(app, plugin);
+	}
+}
+
 /* load one plugin: start its runtime, record it, run its file; the error, or "" */
 fn load_one(app: A.App, f: RG.Found) -> own str {
-	let settings = C.under(app.cfg, "plugins.settings.${f.name}.");
-	let rt = match RT.start(f.lang, f.name, f.perms, settings, BI.PLUGIN_API_VERSION, BI.VERSION) {
+	let rt = match RT.start(f.lang, f.name, f.path, f.perms, app.cfg, BI.PLUGIN_API_VERSION, BI.VERSION) {
 		ok r => r,
 		err e => return "start: ${e.message}",
 	};
@@ -140,7 +167,7 @@ fn load_one(app: A.App, f: RG.Found) -> own str {
 	}
 	/* recorded before its file runs: registering calls find it by name */
 	app.plugins.push(RG.Plugin { name = f.name.dup(), path = f.path.dup(), lang = f.lang.dup(), perms = perms, rt = rt,
-		visualizers = [], sources = [], events = [] });
+		visualizers = [], sources = [], events = [], failures = 0 });
 	let idx = app.plugins.len() - 1;
 	enter(app);
 	let problem = match RT.run_file(app.plugins[idx].rt, f.path) {
@@ -235,20 +262,29 @@ find(app, name) {
 /* deliver an event to every plugin that listens to it */
 dispatch :: A.App -> str -> {str: str} -> ()
 dispatch(app, event, fields) {
+	/* by name: a failing plugin may be unloaded on the way */
+	var names: [str] = [];
 	for p in app.plugins {
-		if !RG.listens(p, event) {
+		if RG.listens(p, event) {
+			names.push(p.name.dup());
+		}
+	}
+	for n in names {
+		let i = RG.index_of(app.plugins, n);
+		if i < 0 {
 			continue;
 		}
 		enter(app);
-		let problem = RT.dispatch(p.rt, event, fields);
+		let problem = match RT.dispatch(app.plugins[i].rt, event, fields) {
+			ok _ => "".dup(),
+			err e => e.message.dup(),
+		};
 		leave(app);
-		if problem.len() > 0 {
-			LOG.warning("plugin ${p.name}: ${problem}");
-		}
+		outcome(app, n, problem);
 	}
 }
 
-/* run a plugin's command */
+/* run a plugin's command; its result, "error: ..." when the call failed */
 run_command :: A.App -> str -> str -> [str] -> own str
 run_command(app, plugin, name, args) {
 	let i = RG.index_of(app.plugins, plugin);
@@ -256,21 +292,38 @@ run_command(app, plugin, name, args) {
 		return "error: plugin ${plugin} is not loaded";
 	}
 	enter(app);
-	let r = RT.run_command(app.plugins[i].rt, name, args);
+	var problem = "".dup();
+	let r = match RT.run_command(app.plugins[i].rt, name, args) {
+		ok r => r,
+		err e => {
+			problem = e.message.dup();
+			"error: ${e.message}"
+		}
+	};
 	leave(app);
+	outcome(app, plugin, problem);
 	return r;
 }
 
-/* the rows a plugin visualizer draws for this frame */
+/* the rows a plugin visualizer draws for this frame (the error as the only row) */
 visualize :: A.App -> str -> i64 -> i64 -> [f64] -> own [str]
 visualize(app, vis, w, h, bands) {
 	let i = RG.visualizer_owner(app.plugins, vis);
 	if i < 0 {
 		return [];
 	}
+	let owner = app.plugins[i].name.dup();
 	enter(app);
-	let rows = RT.visualize(app.plugins[i].rt, vis, w, h, bands);
+	var problem = "".dup();
+	let rows = match RT.visualize(app.plugins[i].rt, vis, w, h, bands) {
+		ok r => r,
+		err e => {
+			problem = e.message.dup();
+			[e.message.dup()]
+		}
+	};
 	leave(app);
+	outcome(app, owner, problem);
 	return rows;
 }
 
@@ -285,6 +338,7 @@ search_source(app, source, q) {
 	if i < 0 {
 		fail("no source named ${source}");
 	}
+	let owner = app.plugins[i].name.dup();
 	enter(app);
 	var problem = "".dup();
 	let items = match RT.search(app.plugins[i].rt, source, q) {
@@ -295,6 +349,7 @@ search_source(app, source, q) {
 		}
 	};
 	leave(app);
+	outcome(app, owner, problem);
 	if problem.len() > 0 {
 		fail(problem);
 	}
@@ -313,11 +368,15 @@ http_done(app, plugin, id, status, body) {
 		return;
 	}
 	enter(app);
-	let problem = RT.http_done(app.plugins[i].rt, id, status, body);
+	let problem = match RT.http_done(app.plugins[i].rt, id, status, body) {
+		ok _ => "".dup(),
+		err e => e.message.dup(),
+	};
 	leave(app);
 	if problem.len() > 0 {
 		A.warn(app, "plugin ${plugin}: ${problem}");
 	}
+	outcome(app, plugin, problem);
 }
 
 /* ---- what plugins register (called by the language bindings) ---- */

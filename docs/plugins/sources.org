@@ -4,7 +4,7 @@
 #+categories: szzl docs plugins sources
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 A source is a named search function: szzl calls it with a query and shows what it returns in the source view (the fourth tab, which appears once a source has results). This is how services szzl does not know reach the queue: a channel list, a self-hosted server, a local index.
@@ -34,3 +34,6 @@ szzl.command("myradio.search", function(args) return szzl.run("source.search myr
 szzl.bind("M", "ui.prompt myradio.search My radio")
 #+end_src
 See =plugins/examples/somafm.lua= ([[file:examples.org][examples]]).
+
+* In Tallow
+A Tallow plugin names its sources in its manifest (=szzl.source(m, "name")=) and answers in =pure fn search(source: str, query: str) -> own [szzl.Item]= (=szzl.item(uri, title, artist)=; a stateful plugin gets its state first). =plugins/examples/somafm-tlw.tlw= is the SomaFM source in Tallow; see [[file:tallow.org][Tallow plugins]].

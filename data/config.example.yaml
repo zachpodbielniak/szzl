@@ -77,7 +77,7 @@ radio:
   user_agent: "szzl"
 
 plugins:
-  # load Lua plugins (bool)
+  # load plugins (Lua and Tallow) (bool)
   enabled: true
   # extra plugin directories (the config directory's plugins/ is always searched) (list)
   dirs: []
@@ -85,6 +85,14 @@ plugins:
   disabled: []
   # load only plugins whose SHA-256 was approved with `szzl plugins trust` (bool)
   require_trust: true
+  # unload a plugin whose calls fail this many times in a row (0: never) (int)
+  max_failures: 5
+  # instructions a Tallow plugin may run per call (0: no limit) (int)
+  tallow.max_steps: 10000000
+  # bytes a Tallow plugin's heap may grow to (0: no limit) (int)
+  tallow.max_memory: 67108864
+  # GIR functions Tallow plugins may call: Ns, Ns.* or Ns.function (empty: none) (list)
+  tallow.gir: []
 
 ipc:
   # listen on the control socket (bool)
@@ -111,7 +119,8 @@ keys:
   "C-p": player.prev
   # q: none
 
-# Per-plugin settings, read by plugins as szzl.settings.<name>.
+# Per-plugin settings, read by Lua plugins as szzl.settings and by Tallow
+# plugins as info.settings (szzl.setting(info, KEY, DEFAULT)).
 # plugins:
 #   settings:
 #     now-playing:
@@ -119,3 +128,6 @@ keys:
 #       format: "{artist} - {title}"
 #     auto-eq:
 #       default: flat
+#     now-playing-tlw:
+#       file: "~/.cache/szzl/now-playing.txt"
+#       format: "{artist} - {title}"

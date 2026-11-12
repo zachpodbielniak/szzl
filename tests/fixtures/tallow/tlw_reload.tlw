@@ -1,0 +1,11 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tlw_reload: reloads every plugin from inside its own command */
+import szzl;
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.command(szzl.manifest(), "tlwreload.go", "reload the plugins", "");
+}
+
+fn on_command(name: str, args: [str]) -> own str {
+	return szzl.run("plugins.reload");
+}

@@ -4,7 +4,7 @@
 #+categories: szzl docs development security capabilities
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 Since tallow 0.18 a program states what it may reach with =uses=. szzl declares its set on the root module (=src/main.tlw=):
@@ -14,7 +14,7 @@ uses net, exec, env, ffi;
 #+end_src
 Two things follow (tallow's =docs/language/capabilities.org=):
 1. *Compile time.* Every function is checked through its calls against this grant: code that reaches beyond it (say, a write the grant has no kind for) is an error (E1002) naming the chain of calls. =tallow check --caps -I src -I build/release/gen src/main.tlw= lists, per function, what it needs.
-2. *Run time.* =main= confines the process before anything else runs: Landlock for files (and TCP ports, which szzl leaves open), seccomp for process execution and internet sockets. The sandbox holds for every thread, every GStreamer element, every Lua plugin and every child process.
+2. *Run time.* =main= confines the process before anything else runs: Landlock for files (and TCP ports, which szzl leaves open), seccomp for process execution and internet sockets. The sandbox holds for every thread, every GStreamer element, every Lua and Tallow plugin and every child process. A Tallow plugin is confined twice: by libtallow-suet's own capability check inside its VM (only what its permissions grant, [[file:../plugins/tallow.org::#sandbox][Tallow plugins]]) and, around that, by szzl's process sandbox.
 
 The set is deliberately as wide as real use needs and no wider. It does not make szzl a jail (a player that plays files from anywhere and streams from any host cannot be one), but it stops writes outside the places a user's music player writes to, and it states in one line what szzl touches.
 
@@ -30,7 +30,7 @@ The set is deliberately as wide as real use needs and no wider. It does not make
 | =net= | Radio Browser (HTTPS), internet radio streams on any host and port (Icecast and SHOUTcast servers use 8000, 8080, ...), DNS; plugins with =net= (=szzl.http_get=). The control socket, D-Bus and the audio server are Unix sockets, which need no =net= |
 | =exec= | GStreamer's =gst-plugin-scanner= (run when the plugin registry is out of date), plugins with the =exec= permission (=os.execute=, =io.popen=), D-Bus autolaunch |
 | =env= | =XDG_*= directories, =SZZL_*= overrides, =HOME= (checked at compile time only) |
-| =ffi= | the =inline c= blocks and =src/c= helpers, GStreamer (an unmapped GIR namespace), the Lua plugin host (checked at compile time only) |
+| =ffi= | the =inline c= blocks and =src/c= helpers (=szzl-suet.h=: libtallow-suet), GStreamer (an unmapped GIR namespace), the Lua plugin host (checked at compile time only) |
 =gui= is not granted: szzl draws on the terminal and never opens a display.
 
 * What the sandbox denies

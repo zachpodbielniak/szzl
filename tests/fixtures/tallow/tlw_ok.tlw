@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* szzl: permissions = net */
+/*
+ * tlw_ok: a stateful Tallow plugin exercising every API area for
+ * tests/plugin/suet_test.tlw.
+ */
+import szzl;
+
+struct State {
+	tracks: i64,
+	events: i64,
+	last: own str,
+	http: own str,
+	name: own str,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	var m = szzl.manifest();
+	m = szzl.on(m, "track.change");
+	m = szzl.on(m, "plugin.ping");
+	m = szzl.command(m, "tlw.count", "how many track changes", "");
+	m = szzl.command(m, "tlw.echo", "echo the arguments", "ARGS...");
+	m = szzl.command(m, "tlw.boom", "panic", "");
+	m = szzl.command(m, "tlw.spin", "loop forever", "");
+	m = szzl.command(m, "tlw.fetch", "http_get a URL", "URL");
+	m = szzl.command(m, "tlw.next", "run player.next from inside a call", "");
+	m = szzl.key(m, "F9", "tlw.count");
+	m = szzl.visualizer(m, "tlwvis");
+	m = szzl.source(m, "tlwsrc");
+	return m;
+}
+
+fn init(info: szzl.Info) -> own State {
+	return State { tracks = 0, events = 0, last = "", http = "", name = info.name.dup() };
+}
+
+fn on_event(s: own State, ev: szzl.Event) -> own State {
+	var st = s;
+	st.events += 1;
+	match ev.kind {
+		TrackChange { index } => {
+			st.tracks += 1;
+			match ev.track {
+				some t => {
+					st.last = "${index}:${t.uri}";
+				}
+				none => {}
+			}
+		}
+		HttpReply { id, status, body } => {
+			st.http = "${id}:${status}:${body}";
+		}
+		Custom { name, from, data } => {
+			st.last = "custom ${name} from ${from} x=${data["x"] ?? ""}";
+		}
+		_ => {}
+	}
+	return st;
+}
+
+fn spin() -> i64 {
+	var i = 0;
+	while true {
+		i += 1;
+	}
+	return i;
+}
+
+fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	var st = s;
+	var out = "".dup();
+	if name == "tlw.count" {
+		out = "tracks=${st.tracks} events=${st.events} last=${st.last} http=${st.http}";
+	} else if name == "tlw.echo" {
+		out = "echo:${args.join(",")}";
+	} else if name == "tlw.boom" {
+		let xs: [i64] = [];
+		out = "${xs[1]}";
+	} else if name == "tlw.spin" {
+		out = "${spin()}";
+	} else if name == "tlw.fetch" {
+		match szzl.http_get(args[0]) {
+			ok id => {
+				out = "id ${id}";
+			}
+			err e => {
+				out = "error: ${e.message}";
+			}
+		}
+	} else if name == "tlw.next" {
+		out = szzl.run("player.next");
+	}
+	return (st, out);
+}
+
+pure fn visualize(s: State, name: str, w: i64, h: i64, bands: [f64]) -> own [str] {
+	return ["${name} ${w}x${h} n=${bands.len()} t=${s.tracks}".dup()];
+}
+
+pure fn search(s: State, source: str, query: str) -> own [szzl.Item] {
+	return [szzl.item("http://x.example/${query}", "T ${query}", source), szzl.item("", "dropped", "")];
+}
