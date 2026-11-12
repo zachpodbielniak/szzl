@@ -613,6 +613,24 @@ mpris:
   enabled: false
 #+end_src
 
+* sandbox: the process sandbox
+:PROPERTIES:
+:CUSTOM_ID: sandbox
+:END:
+
+*** sandbox.enabled
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.1
+
+Confine szzl with its capability sandbox (Landlock for files, seccomp for process execution and internet sockets) as soon as the command line and this file are read, before plugins, the socket, the network or playback start. False runs szzl without it: tallow prints =tallow: sandbox: declined (sandbox.enabled is false in FILE); running without the sandbox= on stderr, the log gets a =WARNING sandbox: declined (...)= line, and =szzl status= reports =sandbox: declined= with the reason. --no-sandbox (or =--set sandbox.enabled=false=) does the same for one run; =--set sandbox.enabled=true= keeps it on whatever the file says. A value that is not a boolean keeps the sandbox on. Read once at start: =config.set= and =config.reload= cannot turn a running sandbox off (or on). Leave it on unless a write location you need is outside szzl's set; see [[file:../development/capabilities.org::#opt-out][Turning the sandbox off]].
+
+#+begin_src yaml
+sandbox:
+  enabled: false
+#+end_src
+
 * log: the log file
 :PROPERTIES:
 :CUSTOM_ID: log

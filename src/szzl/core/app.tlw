@@ -24,6 +24,7 @@ import szzl.core.events as EV;
 import szzl.core.events;
 import szzl.core.log as LOG;
 import szzl.core.paths as P;
+import szzl.core.sandbox as SB;
 import szzl.library.queue as Q;
 import szzl.library.queue;
 import szzl.library.track as TR;
@@ -75,6 +76,8 @@ struct App {
 	/* position cache, refreshed each frame */
 	position_ms: i64,
 	duration_ms: i64,
+	/* the process sandbox as main left it (szzl.core.sandbox) */
+	sandbox: own SB.Status,
 }
 
 /* the App @lua functions and signal handlers reach (set once by start) */
@@ -130,7 +133,7 @@ new(cfg) {
 		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
 		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis,
-		position_ms = -1, duration_ms = 0 };
+		position_ms = -1, duration_ms = 0, sandbox = SB.off() };
 	for p in problems {
 		warn(app, p);
 	}

@@ -20,6 +20,7 @@ import szzl.core.events as EV;
 import szzl.core.events;
 import szzl.core.log as LOG;
 import szzl.core.paths as P;
+import szzl.core.sandbox as SB;
 import szzl.ipc.server as IPC;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
@@ -47,6 +48,12 @@ setup(app, locations) {
 	}
 	LOG.setup(P.expand_home(logf), C.get(app.cfg, "log.level"));
 	LOG.info("szzl starting");
+	/* main decided before setup: say how szzl runs */
+	if app.sandbox.state == "active" || app.sandbox.state == "off" {
+		LOG.info(SB.describe(app.sandbox));
+	} else {
+		LOG.warning(SB.describe(app.sandbox));
+	}
 	A.set_instance(app);
 	BLT.register(app);
 	app.keymap = KM.build(app.cfg);

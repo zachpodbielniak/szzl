@@ -33,6 +33,7 @@ src/szzl/
              run.tlw           start-up, the frame timer, TUI and daemon loops
              json.tlw          pure JSON parser, writer and accessors (IPC, Radio Browser)
              uri.tlw           pure percent-encoding and file:// URIs
+             sandbox.tlw       the pure sandbox decision (sandbox.enabled, --no-sandbox) and its status
              log.tlw paths.tlw build_info.tlw.in (generated into build/<type>/gen)
   cli/       options.tlw       argument parsing, --help, --license
              client.tlw        ctl, status, subscribe, plugins, themes, config, commands, events

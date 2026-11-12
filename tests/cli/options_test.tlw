@@ -46,3 +46,10 @@ test "errors" {
 	assert(O.help().contains("Examples:"));
 	assert(O.license().contains("Affero"));
 }
+
+test "--no-sandbox turns the sandbox off for one run" {
+	let o = O.parse(argv("--no-sandbox a.flac"));
+	assert(o.action == "run");
+	assert((o.sets["sandbox.enabled"] ?? "") == "false");
+	assert(o.locations.len() == 1);
+}

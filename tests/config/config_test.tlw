@@ -75,3 +75,14 @@ test "from_flat is the defaults plus the overrides" {
 	assert(C.get_int(cfg, "audio.volume") == 12);
 	assert(C.get(cfg, "ui.theme") == "catppuccin-mocha");
 }
+
+test "sandbox.enabled defaults to true and parses from the file" {
+	assert(C.get_bool(C.defaults(), "sandbox.enabled"));
+	let off = C.apply(C.defaults(), Y.flatten_text("sandbox:\n  enabled: false\n")?);
+	assert(!C.get_bool(off, "sandbox.enabled"));
+	assert(off.warnings.len() == 0);
+	/* a value that is not a boolean keeps the sandbox on (and warns) */
+	let odd = C.apply(C.defaults(), Y.flatten_text("sandbox:\n  enabled: maybe\n")?);
+	assert(C.get_bool(odd, "sandbox.enabled"));
+	assert(odd.warnings.len() == 1);
+}

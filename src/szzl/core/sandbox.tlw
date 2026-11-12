@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.sandbox - whether szzl runs inside its capability sandbox.
+ *
+ * src/main.tlw declares `uses ..., sandbox(deferred);` (tallow 0.24): the
+ * generated main records szzl's capability set instead of applying it,
+ * and main decides once the command line and the config are read. The
+ * rule is a pure function of both: decide() says Apply unless
+ * sandbox.enabled is false (in the file, or for one run with
+ * --no-sandbox / --set), and then names where it was turned off. main
+ * calls sandbox_apply() or sandbox_decline(reason) on the Decision before
+ * anything untrusted runs (plugins, the socket, the network, playback);
+ * the outcome is kept in the App as a Status for `szzl status` and the
+ * startup line in the log.
+ *
+ * Declining loses only the kernel's enforcement (Landlock paths,
+ * seccomp): every function is still checked against the declared set at
+ * compile time. docs/development/capabilities.org says what changes.
+ */
+module szzl.core.sandbox;
+
+import szzl.config.config as C;
+
+/* what main does with the sandbox: apply it, or run without it and say why */
+type Decision = Apply
+	| Decline { reason: own str };
+
+/* the sandbox as the running szzl reports it */
+struct Status {
+	/* active (fully applied), partial (the kernel lacks a piece), declined, off (not decided: tests, an embedding) */
+	state: own str,
+	/* why it was declined ("" otherwise) */
+	reason: own str,
+}
+
+/* the decision for a loaded config (command-line overrides applied) and those overrides */
+pure decide :: C.Config -> {str: str} -> own Decision
+decide(cfg, sets) {
+	if C.get_bool(cfg, "sandbox.enabled") {
+		return Apply;
+	}
+	if sets.has("sandbox.enabled") {
+		return Decline { reason = "sandbox.enabled is false on the command line" };
+	}
+	return Decline { reason = "sandbox.enabled is false in ${cfg.path}" };
+}
+
+/* the status after main acted on a decision; `full` is what sandbox_apply() returned */
+pure status :: Decision -> bool -> own Status
+status(d, full) = match d {
+	Apply => Status { state = match full { true => "active".dup(), false => "partial".dup() }, reason = "".dup() },
+	Decline { reason } => Status { state = "declined".dup(), reason = reason.dup() },
+}
+
+/* not decided (an App made by tests or a one-shot command) */
+pure off :: () -> own Status
+off() = Status { state = "off".dup(), reason = "".dup() }
+
+/* the line logged at startup */
+pure describe :: Status -> own str
+describe(s) {
+	if s.state == "active" {
+		return "sandbox: active (Landlock and seccomp; docs/development/capabilities.org)".dup();
+	}
+	if s.state == "partial" {
+		return "sandbox: partly enforced, the kernel lacks a piece (see the tallow: sandbox: lines on stderr)".dup();
+	}
+	if s.state == "declined" {
+		return "sandbox: declined (${s.reason}); szzl runs without it".dup();
+	}
+	return "sandbox: off".dup();
+}

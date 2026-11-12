@@ -5,7 +5,8 @@
  * a control socket. Written in Tallow (https://.../tallow).
  *
  * main: parse the command line, load the config, apply the command
- * line's overrides, then run the interface, the daemon or a subcommand.
+ * line's overrides, decide the sandbox, then run the interface, the
+ * daemon or a subcommand.
  */
 import szzl.cli.client as CLI;
 import szzl.cli.options as O;
@@ -14,14 +15,19 @@ import szzl.core.app as A;
 import szzl.core.build_info as BI;
 import szzl.core.paths as P;
 import szzl.core.run as RUN;
+import szzl.core.sandbox as SB;
 
 /*
  * capabilities (tallow 0.18): checked through every call at compile time
- * and enforced from the first line of main (Landlock + seccomp).
- * docs/development/capabilities.org says why each is here.
+ * and enforced by the kernel (Landlock + seccomp) once main applies them.
+ * sandbox(deferred) (tallow 0.24): the generated main records the set
+ * instead of applying it, so main can read the config first and honour
+ * sandbox.enabled; tallow requires every path through main to decide
+ * (E1005). docs/development/capabilities.org says why each is here.
  */
 uses fs.read("/"), fs("~"), fs("/tmp"), fs("/run/user"), fs("/run/media"), fs("/media"), fs("/mnt"), fs("/dev");
 uses net, exec, env, ffi;
+uses sandbox(deferred);
 
 fn main(args: [str]) -> int ! GError {
 	var argv: [str] = [];
@@ -60,10 +66,26 @@ fn main(args: [str]) -> int ! GError {
 			return 2;
 		}
 	}
+	/*
+	 * the sandbox, before anything untrusted runs: until here szzl has only
+	 * parsed its arguments and read the config file. Plugins, the socket,
+	 * the network, GStreamer and every subcommand come after.
+	 */
+	let decision = SB.decide(cfg, o.sets);
+	var full = false;
+	match decision {
+		Apply => {
+			full = sandbox_apply();
+		}
+		Decline { reason } => {
+			sandbox_decline(reason);
+		}
+	}
 	if o.sub.len() > 0 {
 		return CLI.run(cfg, o.sub, o.sub_args)? as int;
 	}
 	let app = A.new(cfg);
+	app.sandbox = SB.status(decision, full);
 	if o.action == "daemon" {
 		return RUN.daemon(app, o.locations) as int;
 	}

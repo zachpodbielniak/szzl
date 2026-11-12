@@ -1,5 +1,5 @@
 #+title: Capabilities and the sandbox
-#+description: The capability set szzl declares (tallow 0.18 uses), what each one is for, what the Landlock and seccomp sandbox denies, and how it was tested
+#+description: The capability set szzl declares (tallow 0.18 uses), what each one is for, what the Landlock and seccomp sandbox denies, how to turn it off (sandbox.enabled), and how it was tested
 #+authors: Zach Podbielniak
 #+categories: szzl docs development security capabilities
 #+created: 2026-11-12T00:00:00-0500
@@ -11,10 +11,11 @@ Since tallow 0.18 a program states what it may reach with =uses=. szzl declares 
 #+begin_src tallow
 uses fs.read("/"), fs("~"), fs("/tmp"), fs("/run/user"), fs("/run/media"), fs("/media"), fs("/mnt"), fs("/dev");
 uses net, exec, env, ffi;
+uses sandbox(deferred);
 #+end_src
 Two things follow (tallow's =docs/language/capabilities.org=):
 1. *Compile time.* Every function is checked through its calls against this grant: code that reaches beyond it (say, a write the grant has no kind for) is an error (E1002) naming the chain of calls. =tallow check --caps -I src -I build/release/gen src/main.tlw= lists, per function, what it needs.
-2. *Run time.* =main= confines the process before anything else runs: Landlock for files (and TCP ports, which szzl leaves open), seccomp for process execution and internet sockets. The sandbox holds for every thread, every GStreamer element, every Lua and Tallow plugin and every child process. A Tallow plugin is confined twice: by libtallow-suet's own capability check inside its VM (only what its permissions grant, [[file:../plugins/tallow.org::#sandbox][Tallow plugins]]) and, around that, by szzl's process sandbox.
+2. *Run time.* =main= confines the process before anything untrusted runs: Landlock for files (and TCP ports, which szzl leaves open), seccomp for process execution and internet sockets. With =sandbox(deferred)= (tallow 0.24) the generated =main= records the set instead of applying it at its first line; szzl's =main= parses the command line, reads the config file, and then applies it, or declines it when =sandbox.enabled= is false ([[#opt-out][below]]). The sandbox holds for every thread, every GStreamer element, every Lua and Tallow plugin and every child process. A Tallow plugin is confined twice: by libtallow-suet's own capability check inside its VM (only what its permissions grant, [[file:../plugins/tallow.org::#sandbox][Tallow plugins]]) and, around that, by szzl's process sandbox.
 
 The set is deliberately as wide as real use needs and no wider. It does not make szzl a jail (a player that plays files from anywhere and streams from any host cannot be one), but it stops writes outside the places a user's music player writes to, and it states in one line what szzl touches.
 
@@ -38,13 +39,44 @@ The set is deliberately as wide as real use needs and no wider. It does not make
 - Nothing else that szzl does. Reading is allowed everywhere, programs may run, sockets may connect.
 A path is covered by the directory it is opened under, after symbolic links are resolved: on Fedora Atomic / Immutablue =~= is =/var/home/USER= through the =/home= link, which Landlock follows.
 
-There is no switch to turn the sandbox off at run time (tallow has none, by design). If a write location szzl should allow is missing, add it to the =uses= line in =src/main.tlw= and to the table above.
+If a write location szzl should allow is missing, add it to the =uses= line in =src/main.tlw= and to the table above; turning the sandbox off ([[#opt-out][below]]) is the user's escape hatch, not a fix.
+
+* When the sandbox is decided
+:PROPERTIES:
+:CUSTOM_ID: decision
+:END:
+=main= (=src/main.tlw=), in order:
+1. Parses the command line (pure =O.parse=). =--help=, =--version=, =--license= and usage errors leave here, before any decision (tallow exempts constant early returns).
+2. Reads the config file and applies the command line's overrides (=C.load=, =C.set=). A broken file leaves through =?=.
+3. Decides: =SB.decide(cfg, o.sets)= (=src/szzl/core/sandbox.tlw=, pure) returns =Apply=, or =Decline= with a reason naming where it was turned off. =main= calls =sandbox_apply()= or =sandbox_decline(reason)= on it, directly in its body; tallow refuses to compile a =main= with a path that skips this (E1005).
+4. Only then: a subcommand (=ctl=, =status=, =plugins trust=, ...), or =A.new= and =RUN.tui= / =RUN.daemon=, which start GStreamer, load plugins, open the socket and MPRIS, reach the network and play.
+Steps 1 and 2 run unconfined but are still checked at compile time against the =uses= set, and read nothing but the arguments and the config file. The outcome is kept in the App (=app.sandbox=, an =SB.Status=): =szzl status= reports it as =sandbox= (=active=, =partial=, =declined=) and =sandbox_reason=, and the log's second line says it (=INFO sandbox: active (...)=, or a =WARNING= when partial or declined).
+
+* Turning the sandbox off
+:PROPERTIES:
+:CUSTOM_ID: opt-out
+:END:
+The sandbox is on by default. To run without it:
+#+begin_src yaml
+# ~/.config/szzl/config.yaml
+sandbox:
+  enabled: false
+#+end_src
+or, for one run (a subcommand too), =szzl --no-sandbox ...= (the same as =--set sandbox.enabled=false=). =--set sandbox.enabled=true= turns it back on for a run whatever the file says; a value that is not a boolean keeps it on. The key is read once at start: =config.set= and =config.reload= do not change a running process (a sandbox cannot be lifted, and szzl does not apply one late).
+
+What changes when it is declined:
+- The kernel no longer enforces the paths: szzl, GStreamer, every plugin and every child process can write wherever your user can (=queue.save /srv/playlists/x.m3u=, a =log.file= under =/var/tmp=, a Lua plugin with =io= writing to =/opt=). seccomp is not installed either; szzl grants =exec= and =net= anyway, so that changes nothing in practice.
+- What stays: the compile-time check (szzl cannot reach a capability kind outside its =uses= set), plugin trust (=plugins.require_trust=), each Lua plugin's own sandbox (functions its permissions do not grant are removed) and each Tallow plugin's suet capability check and limits.
+- It is visible: tallow prints =tallow: sandbox: declined (REASON); running without the sandbox= on stderr (=TLW_CAPS_QUIET=1= silences it), the log has =WARNING sandbox: declined (REASON); szzl runs without it=, and =szzl status= has ="sandbox": "declined"= with =sandbox_reason=.
+Reasons to do it: a write location outside the set that you cannot add to =src/main.tlw= (a system build), or ruling the sandbox out while debugging ("does it work with =--no-sandbox=?"). Prefer widening the =uses= set for a location szzl should always allow.
+
+=tests/support/sandbox-test.sh= (run by =make tests=) starts real daemons and checks both modes: with the sandbox on a =log.file= under =/var/tmp= is never written and =szzl status= says =active=; with =sandbox.enabled: false= in the file, or =--no-sandbox=, the same log is written, starts with the =declined= line and =status= says =declined=. It skips without Landlock.
 
 ** Older kernels and other architectures
 Without Landlock (an old kernel, or =landlock= missing from the kernel's =lsm== list) the file rules are not enforced and szzl prints =tallow: sandbox: …= once on stderr; seccomp still applies. On architectures tallow has no seccomp table for, =exec= and =net= are not enforced (szzl grants both anyway). =TLW_CAPS_DEBUG=1 szzl …= prints every rule as it is added.
 
 * How it was tested
-On Hyacinth Macaw (Fedora 44 base, kernel 7.3, Landlock enabled), with the sandbox active:
+Automatically: =tests/support/sandbox-test.sh= ([[#opt-out][above]]) and =tests/core/sandbox_test.tlw= (the pure decision). By hand, on Hyacinth Macaw (Fedora 44 base, kernel 7.3, Landlock enabled), with the sandbox active:
 - =szzl --daemon --sink "fakesink sync=true" DIR= plays a directory of WAV files; =szzl ctl player.next=, =queue.save=, =szzl status= work.
 - =radio.search "groove salad"= reaches Radio Browser over HTTPS (15 stations); =queue.play_uri https://ice6.somafm.com/groovesalad-128-mp3= plays with ICY titles (=track.now=).
 - =--sink "pulsesink mute=true"= connects to PipeWire's PulseAudio socket and plays.
@@ -52,6 +84,6 @@ On Hyacinth Macaw (Fedora 44 base, kernel 7.3, Landlock enabled), with the sandb
 - A plugin with =io, exec= runs =os.execute= and =io.popen=.
 - With =GST_REGISTRY= pointing at a new file, GStreamer runs =gst-plugin-scanner= and writes the registry.
 - The TUI under a pty: themes picker, palette, =eq.set=.
-Tests (=make tests=) are not sandboxed: tallow does not check or confine test blocks.
+Test blocks (=tests/**/*.tlw=) are not sandboxed: tallow does not check or confine them; the sandbox script runs the real program.
 
 Back to [[file:00_index.org][Development]].

@@ -36,6 +36,7 @@ Options override the config file for this run (=src/szzl/cli/options.tlw=). Ever
 | =--no-ipc= | no control socket | =ipc.enabled=false= |
 | =--no-mpris= | no MPRIS | =mpris.enabled=false= |
 | =--no-autoplay= | queue without playing | =playback.autoplay=false= |
+| =--no-sandbox= | run without the Landlock/seccomp sandbox for this run (also for a subcommand) | =sandbox.enabled=false= |
 Options with a value also accept =--opt=VALUE=. An unknown option, a missing value or a =--set= without === is an error (exit 2). Overrides are validated like =config.set=: a bad value is an error, not a warning.
 
 * Subcommands
