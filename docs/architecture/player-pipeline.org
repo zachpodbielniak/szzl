@@ -33,7 +33,7 @@ Built from a description with ghost pads. If it cannot be built (gstreamer1-plug
 | element "spectrum" | magnitudes scaled to 0..1 stored for the visualizer |
 | eos | =next(auto)=: the next track by the queue rules |
 | error | warning on the status line, an =error= event; next track unless it was the only one or repeat is one, else stop |
-| tag | local files: title, artist, album; streams: =title= is the current song (=track.title= event when it changes), =organization= the station name; codec, bitrate, genre, homepage into extras; duration |
+| tag | the pure =TR.with_tags(track, fields)= gives the new track, which replaces the playing one: local files: title, artist, album; streams: =title= is the current song (=track.title= event when it changes), =organization= the station name; codec, bitrate, genre, homepage into extras; duration |
 | duration-changed, async-done | duration refresh |
 | buffering | "buffering N%" on the status line |
 

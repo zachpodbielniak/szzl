@@ -28,7 +28,7 @@ struct Config {
 }
 
 /* the defaults alone */
-defaults :: () -> own Config
+pure defaults :: () -> own Config
 defaults() {
 	var v: {str: str} = {};
 	for key in S.keys() {
@@ -38,7 +38,7 @@ defaults() {
 }
 
 /* list defaults are written with commas; store lists with LIST_SEP */
-fn normalize(kind: str, value: str) -> own str {
+pure fn normalize(kind: str, value: str) -> own str {
 	if kind == "list" && !value.contains(Y.LIST_SEP) {
 		var items: [str] = [];
 		for x in value.split(",") {
@@ -53,7 +53,7 @@ fn normalize(kind: str, value: str) -> own str {
 }
 
 /* the schema entry for a key */
-fn key_of(ks: [S.Key], name: str) -> ?S.Key {
+pure fn key_of(ks: [S.Key], name: str) -> ?S.Key {
 	for x in ks {
 		if x.name == name {
 			return some x;
@@ -62,77 +62,95 @@ fn key_of(ks: [S.Key], name: str) -> ?S.Key {
 	return none;
 }
 
-/* merge flattened overrides into cfg, validating each against the schema */
-apply :: Config -> {str: str} -> ()
+/* what to do with one key = value: store it (value) or not, and the warning ("" none) */
+struct Verdict {
+	store: bool,
+	value: own str,
+	warning: own str,
+}
+
+/* the verdict on one key against the schema */
+pure verdict :: [S.Key] -> str -> str -> own Verdict
+verdict(ks, name, value) {
+	if !S.known(ks, name) {
+		return Verdict { store = true, value = value.dup(), warning = "unknown config key ${name} (kept for plugins)" };
+	}
+	match key_of(ks, name) {
+		some key => {
+			let v = normalize(key.kind, value);
+			let problem = S.check(key, v);
+			if problem.len() > 0 {
+				return Verdict { store = false, value = "".dup(), warning = "${problem}; using the default \"${key.default_}\"" };
+			}
+			return Verdict { store = true, value = v, warning = "".dup() };
+		}
+		none => {
+			/* an open map: keys.* or plugins.settings.* */
+			return Verdict { store = true, value = value.dup(), warning = "".dup() };
+		}
+	}
+}
+
+/* cfg with flattened overrides merged in, each validated against the schema */
+pure apply :: own Config -> {str: str} -> own Config
 apply(cfg, flat) {
 	let ks = S.keys();
 	for name in flat.keys() {
-		let value = flat[name] ?? "";
-		if !S.known(ks, name) {
-			cfg.warnings.push("unknown config key ${name} (kept for plugins)");
-			cfg.values[name] = value.dup();
-			continue;
+		let v = verdict(ks, name, flat[name] ?? "");
+		if v.store {
+			cfg.values[name] = v.value.dup();
 		}
-		match key_of(ks, name) {
-			some key => {
-				let v = normalize(key.kind, value);
-				let problem = S.check(key, v);
-				if problem.len() > 0 {
-					cfg.warnings.push("${problem}; using the default \"${key.default_}\"");
-				} else {
-					cfg.values[name] = v;
-				}
-			}
-			none => {
-				/* an open map: keys.* or plugins.settings.* */
-				cfg.values[name] = value.dup();
-			}
+		if v.warning.len() > 0 {
+			cfg.warnings.push(v.warning.dup());
 		}
 	}
+	return cfg;
 }
 
 /* set one key at run time; the problem, or "" */
 set :: Config -> str -> str -> own str
 set(cfg, name, value) {
-	var one: {str: str} = {};
-	one[name] = value.dup();
-	let before = cfg.warnings.len();
-	apply(cfg, one);
-	if cfg.warnings.len() > before {
-		return cfg.warnings.pop();
+	let v = verdict(S.keys(), name, value);
+	if v.store {
+		cfg.values[name] = v.value.dup();
 	}
-	return "".dup();
+	if v.warning.len() > 0 {
+		cfg.warnings.push(v.warning.dup());
+	}
+	return v.warning.dup();
+}
+
+/* the defaults with the flattened YAML of the file at path applied */
+pure from_flat :: str -> {str: str} -> own Config
+from_flat(path, flat) {
+	var cfg = defaults();
+	cfg.path = path.dup();
+	return apply(cfg, flat);
 }
 
 /* defaults, then the YAML file at path (a missing file is not an error) */
 load :: str -> own Config ! GError
-load(path) {
-	var cfg = defaults();
-	cfg.path = path.dup();
-	let flat = Y.flatten_file(path)?;
-	apply(cfg, flat);
-	return cfg;
-}
+load(path) = from_flat(path, Y.flatten_file(path)?)
 
 /* ---- typed getters ---- */
 
-get :: Config -> str -> own str
+pure get :: Config -> str -> own str
 get(cfg, name) = (cfg.values[name] ?? "").dup()
 
-get_int :: Config -> str -> i64
+pure get_int :: Config -> str -> i64
 get_int(cfg, name) = (cfg.values[name] ?? "0").parse_i64() ?? 0
 
-get_bool :: Config -> str -> bool
+pure get_bool :: Config -> str -> bool
 get_bool(cfg, name) = (cfg.values[name] ?? "false") == "true"
 
-get_f64 :: Config -> str -> f64
+pure get_f64 :: Config -> str -> f64
 get_f64(cfg, name) = (cfg.values[name] ?? "0").parse_f64() ?? 0.0
 
-get_list :: Config -> str -> own [str]
+pure get_list :: Config -> str -> own [str]
 get_list(cfg, name) = Y.list_of(cfg.values[name] ?? "")
 
 /* every key under a prefix, without it: under(cfg, "keys.") -> {"space": "player.toggle"} */
-under :: Config -> str -> own {str: str}
+pure under :: Config -> str -> own {str: str}
 under(cfg, prefix) {
 	var out: {str: str} = {};
 	for name in cfg.values.keys() {
@@ -146,9 +164,9 @@ under(cfg, prefix) {
 /* ---- writing ---- */
 
 /* the defaults as a commented YAML document (`szzl config defaults`) */
-defaults_yaml :: () -> own str
+pure defaults_yaml :: () -> own str
 defaults_yaml() {
-	var b = buf_new();
+	var b: [str] = [];
 	b.push("# szzl configuration: every key with its default.\n# Copy what you change to ~/.config/szzl/config.yaml.\n");
 	var section = "".dup();
 	for key in S.keys() {
@@ -168,5 +186,5 @@ defaults_yaml() {
 			b.push("  ${leaf}: ${Y.quote(key.default_)}\n");
 		}
 	}
-	return b.take();
+	return b.join("");
 }

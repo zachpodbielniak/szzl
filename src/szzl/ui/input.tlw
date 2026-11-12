@@ -42,7 +42,7 @@ fn ctrl_name(b: u8) -> own str {
 }
 
 /* CSI modifier parameter (1;N) -> "S-", "M-", "C-" prefixes */
-fn mod_prefix(m: i64) -> own str {
+pure fn mod_prefix(m: i64) -> own str {
 	let bits = m - 1;
 	var p = "".dup();
 	if bits & 4 != 0 {
@@ -58,7 +58,7 @@ fn mod_prefix(m: i64) -> own str {
 }
 
 /* the key of a final CSI / SS3 byte */
-fn final_name(f: u8) -> own str {
+pure fn final_name(f: u8) -> own str {
 	return match f {
 		'A' => "up".dup(),
 		'B' => "down".dup(),
@@ -76,7 +76,7 @@ fn final_name(f: u8) -> own str {
 }
 
 /* the key of a CSI N~ sequence */
-fn tilde_name(n: i64) -> own str {
+pure fn tilde_name(n: i64) -> own str {
 	return match n {
 		1 => "home".dup(),
 		2 => "insert".dup(),
@@ -99,7 +99,7 @@ fn tilde_name(n: i64) -> own str {
 }
 
 /* the length of the UTF-8 sequence starting with byte b */
-fn utf8_len(b: u8) -> i64 {
+pure fn utf8_len(b: u8) -> i64 {
 	if b < 0x80 {
 		return 1;
 	}
@@ -216,7 +216,7 @@ decode(s) {
 }
 
 /* the text a key types into a prompt ("" for non-printing keys) */
-typed :: str -> own str
+pure typed :: str -> own str
 typed(key) {
 	if key == "space" {
 		return " ".dup();

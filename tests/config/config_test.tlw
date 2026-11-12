@@ -12,8 +12,7 @@ test "defaults come from the schema" {
 }
 
 test "yaml overrides defaults" {
-	let cfg = C.defaults();
-	C.apply(cfg, Y.flatten_text("ui:\n  theme: nord\naudio:\n  volume: 40\nkeys:\n  x: player.next\n")?);
+	let cfg = C.apply(C.defaults(), Y.flatten_text("ui:\n  theme: nord\naudio:\n  volume: 40\nkeys:\n  x: player.next\n")?);
 	assert(C.get(cfg, "ui.theme") == "nord");
 	assert(C.get_int(cfg, "audio.volume") == 40);
 	assert((C.under(cfg, "keys.")["x"] ?? "") == "player.next");
@@ -21,16 +20,14 @@ test "yaml overrides defaults" {
 }
 
 test "a wrong type keeps the default and warns" {
-	let cfg = C.defaults();
-	C.apply(cfg, Y.flatten_text("audio:\n  volume: loud\nplayback:\n  repeat: sometimes\n")?);
+	let cfg = C.apply(C.defaults(), Y.flatten_text("audio:\n  volume: loud\nplayback:\n  repeat: sometimes\n")?);
 	assert(C.get_int(cfg, "audio.volume") == 70);
 	assert(C.get(cfg, "playback.repeat") == "off");
 	assert(cfg.warnings.len() == 2);
 }
 
 test "unknown keys warn and are kept" {
-	let cfg = C.defaults();
-	C.apply(cfg, Y.flatten_text("mystery: 1\n")?);
+	let cfg = C.apply(C.defaults(), Y.flatten_text("mystery: 1\n")?);
 	assert(cfg.warnings.len() == 1);
 	assert(C.get(cfg, "mystery") == "1");
 }
@@ -45,8 +42,7 @@ test "set validates" {
 
 test "the defaults document parses back to the defaults" {
 	let flat = Y.flatten_text(C.defaults_yaml())?;
-	let cfg = C.defaults();
-	C.apply(cfg, flat);
+	let cfg = C.apply(C.defaults(), flat);
 	assert(cfg.warnings.len() == 0);
 	for key in S.keys() {
 		assert(flat.has(key.name));
@@ -56,5 +52,26 @@ test "the defaults document parses back to the defaults" {
 
 test "a missing file is the defaults" {
 	let cfg = C.load("/nonexistent/szzl/config.yaml")?;
+	assert(C.get(cfg, "ui.theme") == "catppuccin-mocha");
+}
+
+test "verdicts: stored, refused with the default, unknown and open keys" {
+	let ks = S.keys();
+	let good = C.verdict(ks, "ui.fps", "60");
+	assert(good.store && good.value == "60" && good.warning.len() == 0);
+	let bad = C.verdict(ks, "ui.fps", "fast");
+	assert(!bad.store && bad.warning.contains("using the default"));
+	let unknown = C.verdict(ks, "mystery.key", "1");
+	assert(unknown.store && unknown.warning.contains("unknown config key"));
+	let open = C.verdict(ks, "keys.x", "player.next");
+	assert(open.store && open.warning.len() == 0);
+}
+
+test "from_flat is the defaults plus the overrides" {
+	var flat: {str: str} = {};
+	flat["audio.volume"] = "12".dup();
+	let cfg = C.from_flat("/some/config.yaml", flat);
+	assert(cfg.path == "/some/config.yaml");
+	assert(C.get_int(cfg, "audio.volume") == 12);
 	assert(C.get(cfg, "ui.theme") == "catppuccin-mocha");
 }

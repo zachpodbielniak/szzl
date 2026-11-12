@@ -26,7 +26,7 @@ fn cfg_slot(path: str, level: i64, set: bool) -> own str = inline c (path, level
 }
 
 /* error 0, warning 1, info 2, debug 3 */
-fn level_num(name: str) -> i64 = match name {
+pure fn level_num(name: str) -> i64 = match name {
 	"error" => 0,
 	"warning" => 1,
 	"debug" => 3,

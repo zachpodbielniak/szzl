@@ -29,10 +29,23 @@ $(YAMLGLIB_DIR)/Makefile:
 	@exit 1
 
 # ── Program ──────────────────────────────────────────────────────────
-$(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR)
+# the sources use what tallow TALLOW_MIN brought (pure state threading,
+# the borrow checker, capabilities): an older tallow stops here with the
+# reason instead of a page of diagnostics
+.PHONY: check-tallow
+check-tallow:
+	@if [ -z "$(TALLOW_VERSION)" ]; then \
+		echo "szzl: no tallow at $(TALLOW) (build $(TALLOW_DIR), or set TALLOW_DIR or TALLOW)" >&2; exit 1; \
+	elif [ "$$(printf '%s\n%s\n' "$(TALLOW_MIN)" "$(TALLOW_VERSION)" | sort -V | head -1)" != "$(TALLOW_MIN)" ]; then \
+		echo "szzl: tallow $(TALLOW_VERSION) is too old, szzl needs >= $(TALLOW_MIN)" >&2; exit 1; \
+	fi
+
+# TALLOW_RENDER_FLAGS is -g in DEBUG builds: #line directives map the C
+# back to the .tlw sources for gdb and `tallow dap`
+$(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR) | check-tallow
 	@mkdir -p $(dir $@)
 	@echo "  TALLOW  $@"
-	$(Q)$(TALLOW) render $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
+	$(Q)$(TALLOW) render $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
 
 $(OUTDIR)/szzl: $(OUTDIR)/szzl.c
 	@echo "  CC      $@"
@@ -42,10 +55,10 @@ $(OUTDIR)/szzl: $(OUTDIR)/szzl.c
 # each tests/**/NAME.tlw renders with its test blocks and a GTest main
 # (tallow render --test) and builds with the program's own flags, so the
 # helpers in src/c and every pkg-config package are there
-$(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGLIB_GIR)
+$(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGLIB_GIR) | check-tallow
 	@mkdir -p $(dir $@)
 	@echo "  TALLOW  $@"
-	$(Q)$(TALLOW) render --test $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
+	$(Q)$(TALLOW) render --test $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
 
 $(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c
 	@echo "  CC      $@"

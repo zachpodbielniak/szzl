@@ -11,7 +11,7 @@ import Gio from gir;
 import szzl.library.track as TR;
 
 /* does the name end in one of the extensions (case-insensitive) */
-has_ext :: str -> [str] -> bool
+pure has_ext :: str -> [str] -> bool
 has_ext(name, exts) {
 	let l = name.lower();
 	for e in exts {
@@ -65,7 +65,7 @@ scan :: str -> [str] -> bool -> own [TR.Track]
 scan(dir, exts, recursive) = scan_sorted(dir, exts, recursive, "path")
 
 /* order paths: "path" (full path), "name" (file name), "none" (as found) */
-sort_paths :: [str] -> str -> own [str]
+pure sort_paths :: [str] -> str -> own [str]
 sort_paths(paths, how) {
 	var out: [str] = [];
 	if how == "name" {

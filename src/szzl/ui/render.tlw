@@ -15,21 +15,128 @@
  * Tiers: below 60x16 the visualizer and side pane go; below 40x8 only
  * the now-playing line, seek bar and status remain. `V` (ui.zen) gives
  * the whole screen to the visualizer.
+ *
+ * Functional core, imperative shell: layout() and frame() are pure, the
+ * frame is a function of the App's state and the Inputs. draw() is the
+ * shell around them: prepare() does the few things a frame needs from
+ * outside (the clock, a plugin visualizer's rows, which are Lua calls)
+ * and settles the UI state the layout decides (the list's page size,
+ * the cursor kept on screen, the overlay's items); then the pure frame is
+ * built and the Screen turns it into escape sequences.
  */
 module szzl.ui.render;
 
 import szzl.config.config as C;
 import szzl.core.app as A;
+import szzl.core.commands as CM;
 import szzl.plugin.host as PH;
 import szzl.ui.overlays.overlays as OV;
 import szzl.ui.screen as SC;
+import szzl.ui.state as US;
+import szzl.ui.views as VW;
 import szzl.ui.vis.vis as VIS;
 import szzl.ui.widgets.bars as B;
 import szzl.ui.widgets.list as L;
 import szzl.ui.widgets.sidepane as SP;
 
+/* where everything goes; a row of -1 or a height of 0 means "not shown" */
+struct Layout {
+	w: i64,
+	h: i64,
+	header_y: i64,
+	now_y: i64,
+	vis_y: i64,
+	vis_h: i64,
+	seek_y: i64,
+	/* the list pane and the side pane share the body */
+	body_y: i64,
+	body_h: i64,
+	list_w: i64,
+	side_w: i64,
+	status_y: i64,
+	hints_y: i64,
+	/* overlays are drawn (not in zen or the smallest tier) */
+	overlays: bool,
+}
+
+/* what a frame needs from outside the App's state */
+struct Inputs {
+	/* the monotonic clock (status messages expire) */
+	now: i64,
+	/* a plugin visualizer's rows for this frame ([] for the built-in ones) */
+	vis_rows: own [str],
+}
+
+pure fn nothing(w: i64, h: i64) -> own Layout = Layout { w = w, h = h, header_y = -1, now_y = -1, vis_y = -1, vis_h = 0,
+	seek_y = -1, body_y = -1, body_h = 0, list_w = 0, side_w = 0, status_y = -1, hints_y = -1, overlays = false }
+
+/* the layout of a w x h screen for the App's settings */
+pure layout :: A.App -> i64 -> i64 -> own Layout
+layout(app, w, h) {
+	var l = nothing(w, h);
+	if app.ui.zen {
+		l.vis_y = 0;
+		l.vis_h = h - 2;
+		l.now_y = h - 2;
+		l.seek_y = h - 1;
+		return l;
+	}
+	if h < 6 || w < 20 {
+		l.now_y = 0;
+		if h > 1 {
+			l.seek_y = 1;
+		}
+		if h > 2 {
+			l.status_y = h - 1;
+		}
+		return l;
+	}
+	l.overlays = true;
+	let compact = h < 16 || w < 60;
+	var y = 0;
+	if !compact {
+		l.header_y = 0;
+		y = 1;
+	}
+	l.now_y = y;
+	y += 1;
+	if !compact {
+		var vr = C.get_int(app.cfg, "ui.vis_rows");
+		if vr > h / 3 {
+			vr = h / 3;
+		}
+		if vr > 0 && app.vis != "none" {
+			l.vis_y = y;
+			l.vis_h = vr;
+			y += vr;
+		}
+	}
+	l.seek_y = y;
+	y += 1;
+	var bottom = h - 2;
+	if !C.get_bool(app.cfg, "ui.hints") {
+		bottom = h - 1;
+	}
+	l.body_y = y;
+	l.body_h = bottom - y;
+	if !compact && app.ui.side_pane && w >= 70 {
+		var side = C.get_int(app.cfg, "ui.side_pane_width");
+		if side > w / 2 {
+			side = w / 2;
+		}
+		l.side_w = side;
+	}
+	l.list_w = w - l.side_w;
+	l.status_y = bottom;
+	if bottom < h - 1 {
+		l.hints_y = h - 1;
+	}
+	return l;
+}
+
 /* the spectrum to draw (empty when stopped) */
-fn bands(app: A.App) -> own [f64] {
+pure bands :: A.App -> own [f64]
+bands(app) {
 	match app.player {
 		some p => {
 			if p.state == "playing" || p.state == "paused" {
@@ -45,81 +152,88 @@ fn bands(app: A.App) -> own [f64] {
 	return [];
 }
 
-/* draw the visualizer (built-in or a plugin's) into a rectangle */
-fn draw_vis(app: A.App, x: i64, y: i64, w: i64, h: i64) {
-	let s = app.screen;
+/* the visualizer (built-in, or the rows a plugin drew) in its rectangle */
+pure fn draw_vis(f0: own SC.Frame, app: A.App, inp: Inputs, l: Layout) -> own SC.Frame {
+	var f = f0;
 	let bg = B.base_bg(app);
-	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
-	let b = bands(app);
+	f = SC.fill(f, 0, l.vis_y, l.w, l.vis_h, " ", B.col(app, "text"), bg);
 	if VIS.is_builtin(app.vis) {
-		VIS.draw(s, app.theme, app.vis, b, x, y, w, h, bg);
-	} else {
-		VIS.draw_rows(s, app.theme, PH.visualize(app, app.vis, w, h, b), x, y, w, h, bg);
+		return VIS.draw(f, app.theme, app.vis, bands(app), 0, l.vis_y, l.w, l.vis_h, bg);
 	}
+	return VIS.draw_rows(f, app.theme, inp.vis_rows, 0, l.vis_y, l.w, l.vis_h, bg);
 }
 
-/* lay out and draw the whole frame into app.screen */
-frame :: A.App -> ()
-frame(app) {
-	let s = app.screen;
-	let w = s.w;
-	let h = s.h;
-	SC.clear(s, B.col(app, "text"), B.base_bg(app));
-	if app.ui.zen {
-		draw_vis(app, 0, 0, w, h - 2);
-		B.now_playing(app, h - 2, w);
-		B.seek_bar(app, h - 1, w);
-		return;
+/* the whole frame for the App's state: a pure function */
+pure frame :: A.App -> Inputs -> own SC.Frame
+frame(app, inp) {
+	let l = layout(app, app.screen.w, app.screen.h);
+	var f = SC.canvas(app.screen, B.col(app, "text"), B.base_bg(app));
+	if l.header_y >= 0 {
+		f = B.header(f, app, l.header_y, l.w);
 	}
-	if h < 6 || w < 20 {
-		B.now_playing(app, 0, w);
-		if h > 1 {
-			B.seek_bar(app, 1, w);
-		}
-		if h > 2 {
-			B.status_line(app, h - 1, w);
-		}
-		return;
+	if l.vis_h > 0 {
+		f = draw_vis(f, app, inp, l);
 	}
-	let compact = h < 16 || w < 60;
-	var y = 0;
-	if !compact {
-		B.header(app, 0, w);
-		y = 1;
+	if l.now_y >= 0 {
+		f = B.now_playing(f, app, l.now_y, l.w);
 	}
-	B.now_playing(app, y, w);
-	y += 1;
-	if !compact {
-		var vr = C.get_int(app.cfg, "ui.vis_rows");
-		if vr > h / 3 {
-			vr = h / 3;
-		}
-		if vr > 0 && app.vis != "none" {
-			draw_vis(app, 0, y, w, vr);
-			y += vr;
+	if l.seek_y >= 0 {
+		f = B.seek_bar(f, app, l.seek_y, l.w);
+	}
+	if l.body_h > 0 {
+		f = L.draw(f, app, 0, l.body_y, l.list_w, l.body_h);
+		if l.side_w > 0 {
+			f = SP.draw(f, app, l.list_w, l.body_y, l.side_w, l.body_h);
 		}
 	}
-	B.seek_bar(app, y, w);
-	y += 1;
-	var bottom = h - 2;
-	if !C.get_bool(app.cfg, "ui.hints") {
-		bottom = h - 1;
+	if l.status_y >= 0 {
+		f = B.status_line(f, app, inp.now, l.status_y, l.w);
 	}
-	let body = bottom - y;
-	var side = 0;
-	if !compact && app.ui.side_pane && w >= 70 {
-		side = C.get_int(app.cfg, "ui.side_pane_width");
-		if side > w / 2 {
-			side = w / 2;
+	if l.hints_y >= 0 {
+		f = B.hints(f, app, l.hints_y, l.w);
+	}
+	if l.overlays {
+		f = OV.draw(f, app);
+	}
+	return f;
+}
+
+/*
+ * prepare: the shell's part before a frame. Keeps the list cursor in
+ * range and on screen and records the page size (cursor.page_* use it),
+ * fills the overlay's items (help lines, palette matches: the keys move
+ * a cursor over them), and gathers the clock and a plugin visualizer's
+ * rows.
+ */
+prepare :: A.App -> own Inputs
+prepare(app) {
+	let l = layout(app, app.screen.w, app.screen.h);
+	if l.body_h >= 2 && l.list_w >= 8 {
+		let view = app.ui.view.dup();
+		let rows = l.body_h - 2;
+		app.ui.list_rows = rows;
+		US.set_cursor(app.ui, view, US.cursor(app.ui, view), VW.rows(app, view).len());
+		US.fit_scroll(app.ui, view, rows);
+	}
+	if l.overlays && app.ui.overlay == "help" {
+		app.ui.items = OV.help_lines(app);
+	} else if l.overlays && app.ui.overlay == "palette" {
+		if app.ui.input.contains(" ") {
+			app.ui.items = [];
+		} else {
+			app.ui.items = CM.search(app.reg, app.ui.input);
 		}
 	}
-	L.draw(app, 0, y, w - side, body);
-	if side > 0 {
-		SP.draw(app, w - side, y, side, body);
+	var rows: [str] = [];
+	if l.vis_h > 0 && !VIS.is_builtin(app.vis) {
+		rows = PH.visualize(app, app.vis, l.w, l.vis_h, bands(app));
 	}
-	B.status_line(app, bottom, w);
-	if bottom < h - 1 {
-		B.hints(app, h - 1, w);
-	}
-	OV.draw(app);
+	return Inputs { now = A.now_us(), vis_rows = rows };
+}
+
+/* draw the App: the escape sequences that bring the terminal up to date */
+draw :: A.App -> own str
+draw(app) {
+	let inp = prepare(app);
+	return SC.show(app.screen, frame(app, inp));
 }

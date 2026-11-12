@@ -28,7 +28,7 @@ type Event =
 	| Custom { name: own str, data: own {str: str} };
 
 /* the event's name in the plugin and IPC contract */
-name :: Event -> own str
+pure name :: Event -> own str
 name(e) = match e {
 	AppStart => "app.start".dup(),
 	AppQuit => "app.quit".dup(),
@@ -47,13 +47,13 @@ name(e) = match e {
 }
 
 /* every built-in event name (szzl events, docs) */
-all_names :: () -> own [str]
+pure all_names :: () -> own [str]
 all_names() = ["app.start".dup(), "app.quit".dup(), "track.change".dup(), "playback.state".dup(), "track.title".dup(),
 	"volume.change".dup(), "playback.seek".dup(), "queue.change".dup(), "queue.end".dup(), "theme.change".dup(),
 	"config.change".dup(), "notify".dup(), "error".dup()]
 
 /* the fields the event itself carries; the app adds the current track */
-own_fields :: Event -> own {str: str}
+pure own_fields :: Event -> own {str: str}
 own_fields(e) {
 	var m: {str: str} = {};
 	match e {

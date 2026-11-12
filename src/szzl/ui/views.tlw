@@ -37,11 +37,11 @@ struct Row {
 }
 
 /* every view, in tab order */
-names :: () -> own [str]
+pure names :: () -> own [str]
 names() = ["queue".dup(), "radio".dup(), "browse".dup(), "source".dup()]
 
 /* the view's title for the list header */
-title :: A.App -> str -> own str
+pure title :: A.App -> str -> own str
 title(app, view) {
 	if view == "queue" {
 		return "Queue · ${app.queue.name}";
@@ -61,11 +61,11 @@ title(app, view) {
 	return "Source · ${app.ui.source_name}";
 }
 
-fn row(text: str, detail: str, index: i64) -> own Row = Row { text = text.dup(), detail = detail.dup(), index = index,
+pure fn row(text: str, detail: str, index: i64) -> own Row = Row { text = text.dup(), detail = detail.dup(), index = index,
 	playing = false, next_pos = 0, fav = false, dir = false }
 
 /* the rows of a view before filtering */
-fn all_rows(app: A.App, view: str) -> own [Row] {
+pure fn all_rows(app: A.App, view: str) -> own [Row] {
 	var out: [Row] = [];
 	if view == "queue" {
 		for i, t in app.queue.tracks {
@@ -76,8 +76,8 @@ fn all_rows(app: A.App, view: str) -> own [Row] {
 				d = TR.format_ms(t.duration_ms);
 			}
 			var r = row(TR.display(t), d, i);
-			r.playing = i == app.queue.pos;
-			for k, n in app.queue.upnext {
+			r.playing = i == app.queue.nav.pos;
+			for k, n in app.queue.nav.upnext {
 				if n == i && r.next_pos == 0 {
 					r.next_pos = k + 1;
 				}
@@ -124,7 +124,7 @@ fn all_rows(app: A.App, view: str) -> own [Row] {
 }
 
 /* the rows of a view with its search filter applied */
-rows :: A.App -> str -> own [Row]
+pure rows :: A.App -> str -> own [Row]
 rows(app, view) {
 	let f = app.ui.filter[view] ?? "";
 	let all = all_rows(app, view);
@@ -142,7 +142,7 @@ rows(app, view) {
 }
 
 /* the row under the cursor */
-selected :: A.App -> ?i64
+pure selected :: A.App -> ?i64
 selected(app) {
 	let rs = rows(app, app.ui.view);
 	let c = US.cursor(app.ui, app.ui.view);

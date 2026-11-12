@@ -1,0 +1,129 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.runtime - the one place that knows every plugin language.
+ *
+ * A loaded plugin carries a Runtime: its language's live state. The
+ * language-neutral host (szzl.plugin.host) only ever calls the functions
+ * here, which pick the language's implementation. Adding a language is
+ * one more variant and one more arm in each function below, plus the
+ * language's own modules (as szzl.plugin.lua.* are for Lua):
+ *
+ *   type Runtime = LuaRuntime { st: own Lua.LuaState }
+ *                | SuetRuntime { ... };          (a Tallow plugin on suet)
+ *
+ * Every call returns its problem as a string ("" for none) or a GError,
+ * so one plugin's failure never stops the player or the others.
+ */
+module szzl.plugin.runtime;
+
+uses lua;
+import tallow.lua as Lua;
+import szzl.plugin.lua.host as LH;
+import szzl.plugin.lua.sandbox as LSB;
+
+/* a plugin's live state, by language */
+type Runtime = LuaRuntime { st: own Lua.LuaState };
+
+/* the language of a plugin file by its name ("" when szzl has no runtime for it) */
+pure language_of :: str -> own str
+language_of(path) {
+	if path.ends_with(".lua") {
+		return "lua".dup();
+	}
+	return "".dup();
+}
+
+/* the file names a plugin directory may hold for each language: NAME.ext and NAME/entry */
+pure extensions :: () -> own [str]
+extensions() = [".lua".dup()]
+
+/* the entry file of a plugin directory, per extension: init.lua */
+pure entry_of :: str -> own str
+entry_of(ext) = match ext {
+	".lua" => "init.lua".dup(),
+	_ => "".dup(),
+}
+
+/* the line comment a language's permission header is written in */
+pure comment_of :: str -> own str
+comment_of(lang) = match lang {
+	"lua" => LSB.comment(),
+	_ => "".dup(),
+}
+
+/* a started runtime for plugin `name` (sandboxed, prelude run, its file not yet) */
+start :: str -> str -> [str] -> {str: str} -> i64 -> str -> own Runtime ! GError
+start(lang, name, perms, settings, api_version, version) {
+	if lang == "lua" {
+		return LuaRuntime { st = LH.start(name, perms, settings, api_version, version)? };
+	}
+	fail("no runtime for ${lang} plugins");
+}
+
+/* run the plugin's file */
+run_file :: Runtime -> str -> () ! GError
+run_file(rt, path) {
+	match rt {
+		LuaRuntime { st } => LH.run_file(st, path)?,
+	}
+}
+
+/* deliver an event; the problem or "" */
+dispatch :: Runtime -> str -> {str: str} -> own str
+dispatch(rt, event, fields) {
+	match rt {
+		LuaRuntime { st } => {
+			match LH.dispatch(st, event, fields) {
+				ok _ => return "".dup(),
+				err e => return e.message.dup(),
+			}
+		}
+	}
+}
+
+/* run a plugin command; its result or "error: ..." */
+run_command :: Runtime -> str -> [str] -> own str
+run_command(rt, name, args) {
+	match rt {
+		LuaRuntime { st } => {
+			match LH.run_command(st, name, args) {
+				ok r => return r,
+				err e => return "error: ${e.message}",
+			}
+		}
+	}
+}
+
+/* a visualizer's rows (the error as the only row) */
+visualize :: Runtime -> str -> i64 -> i64 -> [f64] -> own [str]
+visualize(rt, vis, w, h, bands) {
+	match rt {
+		LuaRuntime { st } => {
+			match LH.visualize(st, vis, w, h, bands) {
+				ok rows => return rows,
+				err e => return [e.message.dup()],
+			}
+		}
+	}
+}
+
+/* search a source */
+search :: Runtime -> str -> str -> own [str] ! GError
+search(rt, source, q) {
+	match rt {
+		LuaRuntime { st } => return LH.search(st, source, q)?,
+	}
+}
+
+/* a finished HTTP request; the problem or "" */
+http_done :: Runtime -> i64 -> i64 -> str -> own str
+http_done(rt, id, status, body) {
+	match rt {
+		LuaRuntime { st } => {
+			match LH.http_done(st, id, status, body) {
+				ok _ => return "".dup(),
+				err e => return e.message.dup(),
+			}
+		}
+	}
+}

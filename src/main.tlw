@@ -15,6 +15,14 @@ import szzl.core.build_info as BI;
 import szzl.core.paths as P;
 import szzl.core.run as RUN;
 
+/*
+ * capabilities (tallow 0.18): checked through every call at compile time
+ * and enforced from the first line of main (Landlock + seccomp).
+ * docs/development/capabilities.org says why each is here.
+ */
+uses fs.read("/"), fs("~"), fs("/tmp"), fs("/run/user"), fs("/run/media"), fs("/media"), fs("/mnt"), fs("/dev");
+uses net, exec, env, ffi;
+
 fn main(args: [str]) -> int ! GError {
 	var argv: [str] = [];
 	for i, a in args {

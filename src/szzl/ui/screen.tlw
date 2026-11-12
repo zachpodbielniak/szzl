@@ -1,15 +1,20 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
- * szzl.ui.screen - a cell buffer drawn into each frame and flushed as
- * the difference from the last one.
+ * szzl.ui.screen - frames of terminal cells, and the screen that shows
+ * them as the difference from the last one.
  *
- * Every cell is a character (one grapheme, "" for the right half of a
- * wide character), a 24-bit foreground and background (-1: the
- * terminal's default) and attributes (bold 1, dim 2, italic 4,
- * underline 8, reverse 16). Widgets draw with put/text/fill; flush()
- * returns the escape sequences that turn the previous frame into this
- * one, so a still screen costs nothing and a moving visualizer only
- * rewrites its own cells.
+ * A Frame is a value: every cell is a character (one grapheme, "" for
+ * the right half of a wide character), a 24-bit foreground and
+ * background (-1: the terminal's default) and attributes (bold 1, dim 2,
+ * italic 4, underline 8, reverse 16). The drawing functions (put, text,
+ * fill, paint, clear) are pure: they take the Frame `own` and return it
+ * changed, so widgets thread one Frame through and the whole frame is a
+ * pure function of the App's state (szzl.ui.render).
+ *
+ * The Screen is the shell's side: the Frame the terminal shows now. show()
+ * returns the escape sequences that turn it into a new Frame (a still
+ * screen costs nothing, a moving visualizer only rewrites its own cells)
+ * and keeps the new one.
  */
 module szzl.ui.screen;
 
@@ -21,131 +26,146 @@ let ITALIC = 4;
 let UNDERLINE = 8;
 let REVERSE = 16;
 
-struct Screen {
+/* one frame of cells */
+struct Frame {
 	w: i64,
 	h: i64,
+	/* draw Unicode symbols, or ASCII stand-ins */
+	unicode: bool,
 	ch: own [str],
 	fg: own [i64],
 	bg: own [i64],
 	attr: own [i64],
-	/* what the terminal shows now */
-	pch: own [str],
-	pfg: own [i64],
-	pbg: own [i64],
-	pattr: own [i64],
-	/* repaint everything at the next flush (resize, theme change) */
+	/* the cells the last text() used (widgets advance x by it) */
+	last: i64,
+}
+
+/* what the terminal shows */
+struct Screen {
+	w: i64,
+	h: i64,
+	shown: own Frame,
+	/* repaint everything at the next show (resize, theme change) */
 	full: bool,
-	/* draw Unicode symbols, or ASCII stand-ins */
 	unicode: bool,
 }
 
-new :: i64 -> i64 -> own Screen
-new(w, h) {
-	var s = Screen { w = 0, h = 0, ch = [], fg = [], bg = [], attr = [], pch = [], pfg = [], pbg = [], pattr = [], full = true, unicode = true };
-	resize(s, w, h);
-	return s;
+/* a w x h frame of spaces in fg on bg */
+pure blank :: i64 -> i64 -> bool -> i64 -> i64 -> own Frame
+blank(w, h, unicode, fg, bg) {
+	var ch: [str] = [];
+	var fgs: [i64] = [];
+	var bgs: [i64] = [];
+	var at: [i64] = [];
+	for i in 0..w * h {
+		ch.push(" ".dup());
+		fgs.push(fg);
+		bgs.push(bg);
+		at.push(0);
+	}
+	return Frame { w = w, h = h, unicode = unicode, ch = ch, fg = fgs, bg = bgs, attr = at, last = 0 };
 }
 
-/* new dimensions: both frames start blank and the next flush repaints */
+/* a frame that matches nothing a terminal shows (the start, and after a resize) */
+pure fn unknown(w: i64, h: i64, unicode: bool) -> own Frame {
+	var f = blank(w, h, unicode, -2, -2);
+	for i in 0..w * h {
+		f.ch[i] = "".dup();
+		f.attr[i] = -1;
+	}
+	return f;
+}
+
+pure new :: i64 -> i64 -> own Screen
+new(w, h) = Screen { w = w, h = h, shown = unknown(w, h, true), full = true, unicode = true }
+
+/* new dimensions: the next show repaints everything */
 resize :: Screen -> i64 -> i64 -> ()
 resize(s, w, h) {
 	s.w = w;
 	s.h = h;
-	var ch: [str] = [];
-	var fg: [i64] = [];
-	var bg: [i64] = [];
-	var at: [i64] = [];
-	var pch: [str] = [];
-	var pfg: [i64] = [];
-	var pbg: [i64] = [];
-	var pat: [i64] = [];
-	for i in 0..w * h {
-		ch.push(" ".dup());
-		fg.push(-1);
-		bg.push(-1);
-		at.push(0);
-		pch.push("".dup());
-		pfg.push(-2);
-		pbg.push(-2);
-		pat.push(-1);
-	}
-	s.ch = ch;
-	s.fg = fg;
-	s.bg = bg;
-	s.attr = at;
-	s.pch = pch;
-	s.pfg = pfg;
-	s.pbg = pbg;
-	s.pattr = pat;
+	s.shown = unknown(w, h, s.unicode);
 	s.full = true;
 }
 
+/* a blank frame the size of the screen, in fg on bg */
+pure canvas :: Screen -> i64 -> i64 -> own Frame
+canvas(s, fg, bg) = blank(s.w, s.h, s.unicode, fg, bg)
+
 /* blank the frame with one background */
-clear :: Screen -> i64 -> i64 -> ()
-clear(s, fg, bg) {
-	for i in 0..s.w * s.h {
-		s.ch[i] = " ".dup();
-		s.fg[i] = fg;
-		s.bg[i] = bg;
-		s.attr[i] = 0;
+pure clear :: own Frame -> i64 -> i64 -> own Frame
+clear(f, fg, bg) {
+	for i in 0..f.w * f.h {
+		f.ch[i] = " ".dup();
+		f.fg[i] = fg;
+		f.bg[i] = bg;
+		f.attr[i] = 0;
 	}
+	return f;
 }
 
 /* one cell */
-put :: Screen -> i64 -> i64 -> str -> i64 -> i64 -> i64 -> ()
-put(s, x, y, c, fg, bg, attr) {
-	if x < 0 || y < 0 || x >= s.w || y >= s.h {
-		return;
+pure put :: own Frame -> i64 -> i64 -> str -> i64 -> i64 -> i64 -> own Frame
+put(f, x, y, c, fg, bg, attr) {
+	if x < 0 || y < 0 || x >= f.w || y >= f.h {
+		return f;
 	}
-	let i = y * s.w + x;
-	s.ch[i] = c.dup();
-	s.fg[i] = fg;
-	s.bg[i] = bg;
-	s.attr[i] = attr;
+	let i = y * f.w + x;
+	f.ch[i] = c.dup();
+	f.fg[i] = fg;
+	f.bg[i] = bg;
+	f.attr[i] = attr;
+	return f;
 }
 
 /* recolour a cell, keeping its character */
-paint :: Screen -> i64 -> i64 -> i64 -> i64 -> ()
-paint(s, x, y, fg, bg) {
-	if x < 0 || y < 0 || x >= s.w || y >= s.h {
-		return;
+pure paint :: own Frame -> i64 -> i64 -> i64 -> i64 -> own Frame
+paint(f, x, y, fg, bg) {
+	if x < 0 || y < 0 || x >= f.w || y >= f.h {
+		return f;
 	}
-	let i = y * s.w + x;
-	s.fg[i] = fg;
-	s.bg[i] = bg;
+	let i = y * f.w + x;
+	f.fg[i] = fg;
+	f.bg[i] = bg;
+	return f;
 }
 
-/* text at (x, y), clipped to max_w cells; returns the cells used */
-text :: Screen -> i64 -> i64 -> i64 -> str -> i64 -> i64 -> i64 -> i64
-text(s, x, y, max_w, t, fg, bg, attr) {
-	if y < 0 || y >= s.h {
-		return 0;
+/* text at (x, y), clipped to max_w cells; f.last is the cells used */
+pure text :: own Frame -> i64 -> i64 -> i64 -> str -> i64 -> i64 -> i64 -> own Frame
+text(f0, x, y, max_w, t, fg, bg, attr) {
+	var f = f0;
+	f.last = 0;
+	if y < 0 || y >= f.h {
+		return f;
 	}
-	let shown = TX.fit(t, max_w, s.unicode);
+	let shown = TX.fit(t, max_w, f.unicode);
 	var cx = x;
 	for c in TX.cells(shown) {
-		if cx >= x + max_w || cx >= s.w {
+		if cx >= x + max_w || cx >= f.w {
 			break;
 		}
-		put(s, cx, y, c, fg, bg, attr);
+		f = put(f, cx, y, c, fg, bg, attr);
 		cx += 1;
 	}
-	return cx - x;
+	f.last = cx - x;
+	return f;
 }
 
 /* a rectangle of one character */
-fill :: Screen -> i64 -> i64 -> i64 -> i64 -> str -> i64 -> i64 -> ()
-fill(s, x, y, w, h, c, fg, bg) {
+pure fill :: own Frame -> i64 -> i64 -> i64 -> i64 -> str -> i64 -> i64 -> own Frame
+fill(f0, x, y, w, h, c, fg, bg) {
+	var f = f0;
 	for yy in y..y + h {
 		for xx in x..x + w {
-			put(s, xx, yy, c, fg, bg, 0);
+			f = put(f, xx, yy, c, fg, bg, 0);
 		}
 	}
+	return f;
 }
 
 /* an SGR sequence for one cell's colours and attributes */
-fn sgr(fg: i64, bg: i64, attr: i64) -> own str {
-	var b = buf_new();
+pure fn sgr(fg: i64, bg: i64, attr: i64) -> own str {
+	var b: [str] = [];
 	b.push("\x1b[0");
 	if attr & BOLD != 0 {
 		b.push(";1");
@@ -169,76 +189,81 @@ fn sgr(fg: i64, bg: i64, attr: i64) -> own str {
 		b.push(";48;2;${(bg >> 16) & 255};${(bg >> 8) & 255};${bg & 255}");
 	}
 	b.push("m");
-	return b.take();
+	return b.join("");
 }
 
 /*
- * flush: the escape sequences that turn the terminal's frame into this
- * one. Unchanged cells are skipped; the cursor is moved only where a run
- * of changes starts, and colours are re-sent only when they differ.
+ * diff: the escape sequences that turn the terminal's frame `old` into
+ * `new` (everything when `full`). Unchanged cells are skipped; the cursor
+ * is moved only where a run of changes starts, and colours are re-sent
+ * only when they differ.
  */
-flush :: Screen -> own str
-flush(s) {
-	var b = buf_new();
+pure diff :: Frame -> Frame -> bool -> own str
+diff(old, f, full) {
+	var b: [str] = [];
 	var cur_fg = -3;
 	var cur_bg = -3;
 	var cur_attr = -1;
 	var cx = -1;
 	var cy = -1;
-	if s.full {
+	let same_size = old.w == f.w && old.h == f.h;
+	if full || !same_size {
 		b.push("\x1b[0m\x1b[2J");
 	}
-	for y in 0..s.h {
-		for x in 0..s.w {
-			let i = y * s.w + x;
-			let c = s.ch[i];
+	for y in 0..f.h {
+		for x in 0..f.w {
+			let i = y * f.w + x;
+			let c = f.ch[i];
 			if c.len() == 0 {
 				/* the right half of a wide character: drawn with it */
-				s.pch[i] = "".dup();
 				continue;
 			}
-			let same = !s.full && s.pch[i] == c && s.pfg[i] == s.fg[i] && s.pbg[i] == s.bg[i] && s.pattr[i] == s.attr[i];
+			let same = !full && same_size && old.ch[i] == c && old.fg[i] == f.fg[i] && old.bg[i] == f.bg[i] && old.attr[i] == f.attr[i];
 			if same {
 				continue;
 			}
 			if cx != x || cy != y {
 				b.push("\x1b[${y + 1};${x + 1}H");
 			}
-			if s.fg[i] != cur_fg || s.bg[i] != cur_bg || s.attr[i] != cur_attr {
-				b.push(sgr(s.fg[i], s.bg[i], s.attr[i]));
-				cur_fg = s.fg[i];
-				cur_bg = s.bg[i];
-				cur_attr = s.attr[i];
+			if f.fg[i] != cur_fg || f.bg[i] != cur_bg || f.attr[i] != cur_attr {
+				b.push(sgr(f.fg[i], f.bg[i], f.attr[i]));
+				cur_fg = f.fg[i];
+				cur_bg = f.bg[i];
+				cur_attr = f.attr[i];
 			}
-			b.push(c);
-			s.pch[i] = c.dup();
-			s.pfg[i] = s.fg[i];
-			s.pbg[i] = s.bg[i];
-			s.pattr[i] = s.attr[i];
+			b.push(c.dup());
 			cx = x + 1;
 			cy = y;
 			/* a wide character moves the cursor two cells */
-			if x + 1 < s.w && s.ch[i + 1].len() == 0 {
+			if x + 1 < f.w && f.ch[i + 1].len() == 0 {
 				cx = x + 2;
 			}
 		}
 	}
-	s.full = false;
 	if b.len() > 0 {
 		b.push("\x1b[0m");
 	}
-	return b.take();
+	return b.join("");
 }
 
-/* the frame as plain text, one line per row (tests, `szzl --dump-frame`) */
-dump :: Screen -> own str
-dump(s) {
-	var b = buf_new();
-	for y in 0..s.h {
-		for x in 0..s.w {
-			b.push(s.ch[y * s.w + x]);
+/* show frame f: the escape sequences to write, and f is what the terminal shows from now on */
+show :: Screen -> own Frame -> own str
+show(s, f) {
+	let out = diff(s.shown, f, s.full);
+	s.shown = f;
+	s.full = false;
+	return out;
+}
+
+/* a frame as plain text, one line per row (the UI tests) */
+pure dump :: Frame -> own str
+dump(f) {
+	var b: [str] = [];
+	for y in 0..f.h {
+		for x in 0..f.w {
+			b.push(f.ch[y * f.w + x].dup());
 		}
 		b.push("\n");
 	}
-	return b.take();
+	return b.join("");
 }

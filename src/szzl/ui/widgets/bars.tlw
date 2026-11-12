@@ -18,35 +18,38 @@ import szzl.ui.screen as SC;
 import szzl.ui.text as TX;
 
 /* a theme colour */
-col :: A.App -> str -> i64
+pure col :: A.App -> str -> i64
 col(app, role) = TH.color(app.theme, role)
 
 /* the background of the main area (-1 when the theme is transparent) */
-base_bg :: A.App -> i64
+pure base_bg :: A.App -> i64
 base_bg(app) = match app.theme.transparent {
 	true => -1,
 	false => col(app, "base"),
 }
 
 /* the title bar: name on the left, flags on the right */
-header :: A.App -> i64 -> i64 -> ()
-header(app, y, w) {
-	let s = app.screen;
+pure header :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
+header(f0, app, y, w) {
+	var f = f0;
 	let bg = col(app, "mantle");
-	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
-	let uni = s.unicode;
+	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
+	let uni = f.unicode;
 	let mark = match uni { true => " ♫ ", false => " # " };
-	var x = SC.text(s, 0, y, w, mark, col(app, "accent"), bg, SC.BOLD);
-	x += SC.text(s, x, y, w - x, C.get(app.cfg, "ui.title"), col(app, "accent"), bg, SC.BOLD);
-	x += SC.text(s, x, y, w - x, "  Sound-Zone Zen Loader", col(app, "overlay1"), bg, SC.ITALIC);
+	f = SC.text(f, 0, y, w, mark, col(app, "accent"), bg, SC.BOLD);
+	var x = f.last;
+	f = SC.text(f, x, y, w - x, C.get(app.cfg, "ui.title"), col(app, "accent"), bg, SC.BOLD);
+	x += f.last;
+	f = SC.text(f, x, y, w - x, "  Sound-Zone Zen Loader", col(app, "overlay1"), bg, SC.ITALIC);
+	x += f.last;
 	/* right side: flags */
 	var flags: [str] = [];
 	flags.push("${Q.len(app.queue)} queued");
-	if app.queue.shuffle {
+	if app.queue.nav.shuffle {
 		flags.push(match uni { true => "⤮ shuffle".dup(), false => "shuffle".dup() });
 	}
-	if app.queue.repeat != Off {
-		flags.push("repeat ${Q.repeat_name(app.queue.repeat)}");
+	if app.queue.nav.repeat != Off {
+		flags.push("repeat ${Q.repeat_name(app.queue.nav.repeat)}");
 	}
 	if A.muted(app) {
 		flags.push("muted".dup());
@@ -55,12 +58,13 @@ header(app, y, w) {
 	let right = "${flags.join("  ·  ")} ";
 	let rw = TX.width(right);
 	if x + rw + 2 < w {
-		SC.text(s, w - rw, y, rw, right, col(app, "subtext0"), bg, 0);
+		f = SC.text(f, w - rw, y, rw, right, col(app, "subtext0"), bg, 0);
 	}
+	return f;
 }
 
 /* the state glyph */
-fn glyph(app: A.App) -> own str {
+pure fn glyph(app: A.App) -> own str {
 	let st = A.state(app);
 	if app.screen.unicode {
 		return match st {
@@ -77,7 +81,7 @@ fn glyph(app: A.App) -> own str {
 }
 
 /* the time text: "1:23 / 4:56", "-3:33 / 4:56", or "live" */
-time_text :: A.App -> own str
+pure time_text :: A.App -> own str
 time_text(app) {
 	if app.position_ms < 0 {
 		return "".dup();
@@ -101,11 +105,11 @@ time_text(app) {
 }
 
 /* the now-playing line */
-now_playing :: A.App -> i64 -> i64 -> ()
-now_playing(app, y, w) {
-	let s = app.screen;
+pure now_playing :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
+now_playing(f0, app, y, w) {
+	var f = f0;
 	let bg = base_bg(app);
-	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let st = A.state(app);
 	var gcol = col(app, "success");
 	if st == "paused" {
@@ -113,7 +117,8 @@ now_playing(app, y, w) {
 	} else if st == "stopped" {
 		gcol = col(app, "overlay1");
 	}
-	var x = 1 + SC.text(s, 1, y, 2, glyph(app), gcol, bg, SC.BOLD);
+	f = SC.text(f, 1, y, 2, glyph(app), gcol, bg, SC.BOLD);
+	var x = 1 + f.last;
 	x += 1;
 	let tt = time_text(app);
 	let tw = TX.width(tt);
@@ -126,21 +131,22 @@ now_playing(app, y, w) {
 		}
 		none => {}
 	}
-	SC.text(s, x, y, w - x - tw - 2, title, tcol, bg, SC.BOLD);
+	f = SC.text(f, x, y, w - x - tw - 2, title, tcol, bg, SC.BOLD);
 	if tw > 0 {
-		SC.text(s, w - tw - 1, y, tw, tt, col(app, "subtext1"), bg, 0);
+		f = SC.text(f, w - tw - 1, y, tw, tt, col(app, "subtext1"), bg, 0);
 	}
+	return f;
 }
 
 /* the seek bar: played part in the accent, a knob, the rest muted */
-seek_bar :: A.App -> i64 -> i64 -> ()
-seek_bar(app, y, w) {
-	let s = app.screen;
+pure seek_bar :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
+seek_bar(f0, app, y, w) {
+	var f = f0;
 	let bg = base_bg(app);
-	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let inner = w - 2;
 	if inner <= 2 {
-		return;
+		return f;
 	}
 	var dur = app.duration_ms;
 	match Q.current(app.queue) {
@@ -151,12 +157,12 @@ seek_bar(app, y, w) {
 		}
 		none => {}
 	}
-	let uni = s.unicode;
+	let uni = f.unicode;
 	if dur <= 0 || app.position_ms < 0 {
 		/* live stream or idle: a calm line, with the stream info */
 		let line = match uni { true => "─", false => "-" };
 		for i in 0..inner {
-			SC.put(s, 1 + i, y, line, col(app, "surface1"), bg, 0);
+			f = SC.put(f, 1 + i, y, line, col(app, "surface1"), bg, 0);
 		}
 		match Q.current(app.queue) {
 			some t => {
@@ -170,12 +176,12 @@ seek_bar(app, y, w) {
 					if br > 0 {
 						info = "${info}· ${br / 1000} kb/s ";
 					}
-					SC.text(s, 3, y, inner - 2, info, col(app, "error"), bg, 0);
+					f = SC.text(f, 3, y, inner - 2, info, col(app, "error"), bg, 0);
 				}
 			}
 			none => {}
 		}
-		return;
+		return f;
 	}
 	var pos = app.position_ms;
 	if pos > dur {
@@ -184,21 +190,22 @@ seek_bar(app, y, w) {
 	let filled = (pos * inner / dur) as i64;
 	for i in 0..inner {
 		if i < filled {
-			SC.put(s, 1 + i, y, match uni { true => "━", false => "=" }, col(app, "accent"), bg, 0);
+			f = SC.put(f, 1 + i, y, match uni { true => "━", false => "=" }, col(app, "accent"), bg, 0);
 		} else if i == filled {
-			SC.put(s, 1 + i, y, match uni { true => "●", false => "o" }, col(app, "accent2"), bg, SC.BOLD);
+			f = SC.put(f, 1 + i, y, match uni { true => "●", false => "o" }, col(app, "accent2"), bg, SC.BOLD);
 		} else {
-			SC.put(s, 1 + i, y, match uni { true => "─", false => "-" }, col(app, "surface1"), bg, 0);
+			f = SC.put(f, 1 + i, y, match uni { true => "─", false => "-" }, col(app, "surface1"), bg, 0);
 		}
 	}
+	return f;
 }
 
-/* the status line: a message, or the input of palette/search/prompt */
-status_line :: A.App -> i64 -> i64 -> ()
-status_line(app, y, w) {
-	let s = app.screen;
+/* the status line: a message (until it expires at `now`), or the input of palette/search/prompt */
+pure status_line :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> own SC.Frame
+status_line(f0, app, now, y, w) {
+	var f = f0;
 	let bg = col(app, "mantle");
-	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let ov = app.ui.overlay;
 	if ov == "palette" || ov == "search" || ov == "prompt" {
 		var label = ":".dup();
@@ -207,31 +214,35 @@ status_line(app, y, w) {
 		} else if ov == "prompt" {
 			label = "${app.ui.prompt_label}: ";
 		}
-		var x = 1 + SC.text(s, 1, y, w - 2, label, col(app, "accent"), bg, SC.BOLD);
-		x += SC.text(s, x, y, w - x - 1, app.ui.input, col(app, "text"), bg, 0);
-		SC.put(s, x, y, match s.unicode { true => "▏", false => "_" }, col(app, "accent"), bg, 0);
-		return;
+		f = SC.text(f, 1, y, w - 2, label, col(app, "accent"), bg, SC.BOLD);
+		var x = 1 + f.last;
+		f = SC.text(f, x, y, w - x - 1, app.ui.input, col(app, "text"), bg, 0);
+		x += f.last;
+		let caret = match f.unicode { true => "▏", false => "_" };
+		f = SC.put(f, x, y, caret, col(app, "accent"), bg, 0);
+		return f;
 	}
-	if app.status.len() > 0 && A.now_us() < app.status_until {
+	if app.status.len() > 0 && now < app.status_until {
 		var c = col(app, "subtext1");
 		if app.status_error {
 			c = col(app, "error");
 		}
-		SC.text(s, 1, y, w - 2, app.status, c, bg, 0);
-		return;
+		f = SC.text(f, 1, y, w - 2, app.status, c, bg, 0);
+		return f;
 	}
-	let f = app.ui.filter[app.ui.view] ?? "";
-	if f.len() > 0 {
-		SC.text(s, 1, y, w - 2, "filter: ${f}  (/ to change, esc in / to clear)", col(app, "overlay2"), bg, 0);
+	let flt = app.ui.filter[app.ui.view] ?? "";
+	if flt.len() > 0 {
+		f = SC.text(f, 1, y, w - 2, "filter: ${flt}  (/ to change, esc in / to clear)", col(app, "overlay2"), bg, 0);
 	}
+	return f;
 }
 
 /* the hint line: the keys that matter most, from the live keymap */
-hints :: A.App -> i64 -> i64 -> ()
-hints(app, y, w) {
-	let s = app.screen;
+pure hints :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
+hints(f0, app, y, w) {
+	var f = f0;
 	let bg = col(app, "crust");
-	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let pairs = [("player.toggle", "play"), ("player.next", "next"), ("ui.palette", "cmd"), ("ui.search", "find"),
 		("view.next", "view"), ("ui.prompt radio.search Radio search", "radio"), ("ui.themes", "theme"), ("ui.help", "help"),
 		("app.quit", "quit")];
@@ -248,9 +259,12 @@ hints(app, y, w) {
 				if x + need >= w {
 					break;
 				}
-				x += SC.text(s, x, y, w - x, first, col(app, "accent"), bg, SC.BOLD);
-				x += SC.text(s, x, y, w - x, " ${label}  ", col(app, "overlay1"), bg, 0);
+				f = SC.text(f, x, y, w - x, first, col(app, "accent"), bg, SC.BOLD);
+				x += f.last;
+				f = SC.text(f, x, y, w - x, " ${label}  ", col(app, "overlay1"), bg, 0);
+				x += f.last;
 			}
 		}
 	}
+	return f;
 }

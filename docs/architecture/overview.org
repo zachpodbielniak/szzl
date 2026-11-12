@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-szzl is a Tallow program: =src/main.tlw= and the modules under =src/szzl/= render to one C file which gcc builds against libtallow-rt, GLib/GIO, GStreamer, libsoup, json-glib, yaml-glib and LuaJIT. A handful of small C headers in =src/c/= hold what Tallow cannot express yet ([[file:../development/tallow-gaps.org][Tallow gaps]]). Module names match paths: =szzl.player.engine= is =src/szzl/player/engine.tlw=.
+szzl is a Tallow program: =src/main.tlw= and the modules under =src/szzl/= render to one C file which gcc builds against libtallow-rt, GLib/GIO, GStreamer, libsoup, yaml-glib and LuaJIT. A handful of small C headers in =src/c/= hold what Tallow cannot express yet ([[file:../development/tallow-gaps.org][Tallow gaps]]). Module names match paths: =szzl.player.engine= is =src/szzl/player/engine.tlw=.
 
 The design rests on two ideas:
 - Everything is a command :: every action has a name in one registry; keys, the =:= palette, IPC, MPRIS and plugins only ever run commands.
@@ -31,6 +31,8 @@ src/szzl/
              commands.tlw      the registry, command-line splitting, completion
              events.tlw        the Event sum type, names, fields
              run.tlw           start-up, the frame timer, TUI and daemon loops
+             json.tlw          pure JSON parser, writer and accessors (IPC, Radio Browser)
+             uri.tlw           pure percent-encoding and file:// URIs
              log.tlw paths.tlw build_info.tlw.in (generated into build/<type>/gen)
   cli/       options.tlw       argument parsing, --help, --license
              client.tlw        ctl, status, subscribe, plugins, themes, config, commands, events
@@ -40,14 +42,16 @@ src/szzl/
   player/    engine.tlw        playbin3, filter bin, volume, seek, EQ
              tags.tlw          bus message decoding (inline C)
              eq.tlw            presets
-  library/   track.tlw queue.tlw scan.tlw
+  library/   track.tlw         tracks, URIs, titles (pure)
+             queue.tlw         the tracks plus a Nav value: pure next/prev/shuffle rules, a thin shell
+             scan.tlw          directory scanning
   playlist/  m3u.tlw pls.tlw yaml_playlist.tlw (+ loader by extension)
-  radio/     browser.tlw       Radio Browser requests and JSON
+  radio/     browser.tlw       Radio Browser requests, URLs and the (pure) response decoder
              station.tlw       stations, favourites file
   theme/     theme.tlw         theme files, built-in Mocha, gradients
   ui/        term.tlw          raw mode, size, signals (over src/c/szzl-term.h)
              screen.tlw        cell buffer and diff flush
-             text.tlw          UTF-8 cells and widths
+             text.tlw          UTF-8 cells and widths (pure, over src/c/szzl-text.h)
              input.tlw         bytes -> key names
              keymap.tlw        defaults + keys.*
              state.tlw         views, overlays, cursors, input
@@ -57,12 +61,14 @@ src/szzl/
              widgets/          bars.tlw (title, now playing, seek, status, hints), list.tlw, sidepane.tlw
              overlays/         overlays.tlw (help, themes, eq, info, palette completions)
              vis/              vis.tlw (built-in visualizers)
-  plugin/    host.tlw          discovery, loading, the Lua prelude, dispatch
-             api.tlw           the @lua functions (szzl.*)
-             sandbox.tlw trust.tlw
+  plugin/    host.tlw          language-neutral: discovery, loading, dispatch, registration
+             registry.tlw      the plugin records and pure lookups
+             permissions.tlw trust.tlw api.tlw   neutral permissions, trust, the API
+             runtime.tlw       the switch over plugin languages (Lua today)
+             lua/              host.tlw (prelude, state, entry points), sandbox.tlw, bindings.tlw (@lua)
   ipc/       protocol.tlw server.tlw
   mpris/     mpris.tlw
-src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h
+src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h szzl-text.h
 #+end_example
 
 * The App

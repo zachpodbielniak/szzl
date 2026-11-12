@@ -4,82 +4,27 @@
  *
  * Tallow strings index bytes; the screen needs characters and their
  * width (East Asian wide characters take two cells, combining marks
- * none). GLib's Unicode tables do the work, through small `inline c`
- * helpers (docs/development/tallow-gaps.org: there is no codepoint
- * iteration in the Tallow prelude).
+ * none). GLib's Unicode tables do the work in src/c/szzl-text.h
+ * (docs/development/tallow-gaps.org: there is no code-point iteration in
+ * the Tallow prelude); they have no effects, so they are declared
+ * `pure extern fn` and everything here is pure.
  */
 module szzl.ui.text;
+
+extern include "szzl-text.h";
 
 /*
  * cells: s split into screen cells. A wide character is followed by an
  * empty string (the cell it covers); combining marks join the character
  * before them; control characters become "?".
  */
-cells :: str -> own [str]
-cells(s) = inline c (s) -> own [str] {
-	GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
-	const gchar *p = s;
-
-	if (!g_utf8_validate(s, -1, NULL)) {
-		/* not UTF-8: show bytes as Latin-1 so nothing is lost */
-		gchar *fixed = g_convert(s, -1, "UTF-8", "ISO-8859-1", NULL, NULL, NULL);
-		GPtrArray *r;
-
-		r = g_ptr_array_new_with_free_func(g_free);
-		g_ptr_array_unref(out);
-		if (fixed == NULL)
-			return r;
-		for (p = fixed; *p != '\0'; p = g_utf8_next_char(p))
-			g_ptr_array_add(r, g_strndup(p, g_utf8_next_char(p) - p));
-		g_free(fixed);
-		return r;
-	}
-	while (*p != '\0') {
-		gunichar c = g_utf8_get_char(p);
-		const gchar *next = g_utf8_next_char(p);
-
-		if (g_unichar_iszerowidth(c) && out->len > 0) {
-			/* a combining mark joins the last visible cell */
-			guint last = out->len - 1;
-			gchar *joined;
-
-			while (last > 0 && ((gchar *)g_ptr_array_index(out, last))[0] == '\0')
-				last--;
-			joined = g_strdup_printf("%s%.*s", (gchar *)g_ptr_array_index(out, last), (int)(next - p), p);
-			g_free(g_ptr_array_index(out, last));
-			g_ptr_array_index(out, last) = joined;
-		} else if (c < 0x20 || c == 0x7f) {
-			g_ptr_array_add(out, g_strdup("?"));
-		} else {
-			g_ptr_array_add(out, g_strndup(p, next - p));
-			if (g_unichar_iswide(c))
-				g_ptr_array_add(out, g_strdup(""));
-		}
-		p = next;
-	}
-	return out;
-}
+pure extern fn cells(s: str) -> own [str] = "szzl_text_cells";
 
 /* the width of s in cells */
-width :: str -> i64
-width(s) = inline c (s) -> i64 {
-	const gchar *p = s;
-	gint64 w = 0;
-
-	if (!g_utf8_validate(s, -1, NULL))
-		return (gint64)strlen(s);
-	while (*p != '\0') {
-		gunichar c = g_utf8_get_char(p);
-
-		if (!g_unichar_iszerowidth(c))
-			w += g_unichar_iswide(c) ? 2 : 1;
-		p = g_utf8_next_char(p);
-	}
-	return w;
-}
+pure extern fn width(s: str) -> i64 = "szzl_text_width";
 
 /* s cut to at most n cells, ending in "…" (or "~" when ascii) if cut */
-fit :: str -> i64 -> bool -> own str
+pure fit :: str -> i64 -> bool -> own str
 fit(s, n, unicode) {
 	if n <= 0 {
 		return "".dup();
@@ -88,7 +33,7 @@ fit(s, n, unicode) {
 		return s.dup();
 	}
 	let cs = cells(s);
-	var b = buf_new();
+	var b: [str] = [];
 	var w = 0;
 	for c in cs {
 		var cw = 1;
@@ -98,7 +43,7 @@ fit(s, n, unicode) {
 		if w + cw > n - 1 {
 			break;
 		}
-		b.push(c);
+		b.push(c.dup());
 		w += cw;
 	}
 	/* a wide character cut in half leaves its spacer: drop the pair */
@@ -107,11 +52,11 @@ fit(s, n, unicode) {
 	} else {
 		b.push("~");
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* s padded with spaces (or cut) to exactly n cells */
-pad :: str -> i64 -> bool -> own str
+pure pad :: str -> i64 -> bool -> own str
 pad(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);
@@ -122,7 +67,7 @@ pad(s, n, unicode) {
 }
 
 /* s right-aligned in n cells */
-pad_left :: str -> i64 -> bool -> own str
+pure pad_left :: str -> i64 -> bool -> own str
 pad_left(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);
@@ -133,7 +78,7 @@ pad_left(s, n, unicode) {
 }
 
 /* s centred in n cells */
-center :: str -> i64 -> bool -> own str
+pure center :: str -> i64 -> bool -> own str
 center(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);
@@ -145,7 +90,7 @@ center(s, n, unicode) {
 }
 
 /* does `hay` contain every whitespace-separated word of `needle`, any case */
-matches :: str -> str -> bool
+pure matches :: str -> str -> bool
 matches(hay, needle) {
 	let h = hay.lower();
 	for w in needle.lower().split(" ") {

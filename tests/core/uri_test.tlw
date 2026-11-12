@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.core.uri and the URI side of szzl.library.track */
+import szzl.core.uri as U;
+import szzl.library.track as TR;
+
+test "escape keeps only unreserved bytes" {
+	assert(U.escape("deep house") == "deep%20house");
+	assert(U.escape("a&b=c/é") == "a%26b%3Dc%2F%C3%A9");
+	assert(U.escape("A-z_0.9~") == "A-z_0.9~");
+}
+
+test "unescape decodes and refuses malformed escapes" {
+	assert((U.unescape("deep%20house%C3%A9") ?? "") == "deep houseé");
+	assert(U.unescape("bad%2") == none);
+	assert(U.unescape("bad%zz") == none);
+	assert(U.unescape("nul%00") == none);
+	assert((U.unescape("plain") ?? "") == "plain");
+}
+
+test "file uris round trip like g_filename_to_uri" {
+	assert(U.file_uri("/m/My Album/01 #1.flac") == "file:///m/My%20Album/01%20%231.flac");
+	assert(U.file_uri("/a/b(c)!,d") == "file:///a/b(c)!,d");
+	assert((U.file_path("file:///m/My%20Album/01%20%231.flac") ?? "") == "/m/My Album/01 #1.flac");
+	assert((U.file_path("file://localhost/x") ?? "") == "/x");
+	assert(U.file_path("http://x/y") == none);
+	assert(U.absolute("rel/a.mp3", "/home/u") == "/home/u/rel/a.mp3");
+	assert(U.absolute("/abs.mp3", "/home/u") == "/abs.mp3");
+	assert(U.absolute("http://s/x", "/home/u") == "http://s/x");
+}
+
+test "tracks: located resolves against a directory, titles unescape" {
+	let t = TR.located("kob/01_So_What.flac", "/music");
+	assert(t.uri == "file:///music/kob/01_So_What.flac");
+	assert(t.title == "01 So What");
+	assert(TR.kind_name(t) == "local");
+	assert(TR.kind_name(s_kind()) == "stream");
+	let s = TR.located("https://ice.example/live%20jazz.mp3", "/music");
+	assert(s.title == "live jazz");
+	assert(TR.title_from_uri("file:///m/Caf%C3%A9.ogg") == "Café");
+}
+
+fn s_kind() -> own TR.Track = TR.located("https://ice.example/x", "/")

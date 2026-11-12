@@ -21,65 +21,30 @@
  */
 module szzl.ipc.protocol;
 
-import Json from gir "Json-1.0";
+import szzl.core.json as J;
 
 /* a JSON string literal */
-str_json :: str -> own str
-str_json(s) {
-	var b = buf_new();
-	b.push("\"");
-	for i in 0..s.len() {
-		let ch = s[i];
-		if ch == '"' {
-			b.push("\\\"");
-		} else if ch == '\\' {
-			b.push("\\\\");
-		} else if ch == '\n' {
-			b.push("\\n");
-		} else if ch == '\r' {
-			b.push("\\r");
-		} else if ch == '\t' {
-			b.push("\\t");
-		} else if ch < 32 {
-			b.push("\\u00${ch as i64:02x}");
-		} else {
-			b.push_byte(ch);
-		}
-	}
-	b.push("\"");
-	return b.take();
-}
+pure str_json :: str -> own str
+str_json(s) = J.quote(s)
 
 /* a JSON object of strings, keys sorted */
-map_json :: {str: str} -> own str
-map_json(m) {
-	var parts: [str] = [];
-	for k in m.keys() {
-		parts.push("${str_json(k)}: ${str_json(m[k] ?? "")}");
-	}
-	return "{${parts.join(", ")}}";
-}
+pure map_json :: {str: str} -> own str
+map_json(m) = J.object_of(m)
 
 /* a JSON array of strings */
-list_json :: [str] -> own str
-list_json(xs) {
-	var parts: [str] = [];
-	for x in xs {
-		parts.push(str_json(x));
-	}
-	return "[${parts.join(", ")}]";
-}
+pure list_json :: [str] -> own str
+list_json(xs) = J.array_of(xs)
 
 /* the reply to a successful command */
-ok_result :: str -> own str
+pure ok_result :: str -> own str
 ok_result(r) = "{\"ok\": true, \"result\": ${str_json(r)}}"
 
 /* a failure reply */
-error_reply :: str -> own str
+pure error_reply :: str -> own str
 error_reply(msg) = "{\"ok\": false, \"error\": ${str_json(msg)}}"
 
 /* an event line */
-event_line :: str -> {str: str} -> own str
+pure event_line :: str -> {str: str} -> own str
 event_line(name, fields) = "{\"event\": ${str_json(name)}, \"fields\": ${map_json(fields)}}"
 
 /*
@@ -94,38 +59,10 @@ struct Request {
 	events: own [str],
 }
 
-fn bad(msg: str) -> own Request = Request { kind = "invalid".dup(), cmd = msg.dup(), args = [], events = [] }
-
-/* the strings of a JSON array member (non-strings are skipped) */
-fn strings_of(o: Json.Object, member: str) -> own [str] {
-	var out: [str] = [];
-	match o.get_member(member) {
-		some node => {
-			if node.get_node_type() != .array {
-				return out;
-			}
-			match node.get_array() {
-				some arr => {
-					var i: u32 = 0;
-					while i < arr.get_length() {
-						let n = arr.get_element(i);
-						match n.get_string() {
-							some sv => out.push(sv.dup()),
-							none => out.push("${n.get_int()}"),
-						}
-						i += 1;
-					}
-				}
-				none => {}
-			}
-		}
-		none => {}
-	}
-	return out;
-}
+pure fn bad(msg: str) -> own Request = Request { kind = "invalid".dup(), cmd = msg.dup(), args = [], events = [] }
 
 /* parse one request line */
-parse :: str -> own Request
+pure parse :: str -> own Request
 parse(line) {
 	let l = line.trim();
 	if l.len() == 0 {
@@ -138,33 +75,24 @@ parse(line) {
 		/* a bare command line */
 		return Request { kind = "line".dup(), cmd = l.dup(), args = [], events = [] };
 	}
-	let p = Json.Parser.new();
-	match p.load_from_data(l, -1) {
-		ok _ => {}
+	let o = match J.parse(l) {
+		ok v => v,
 		err e => return bad("not JSON: ${e.message}"),
-	}
-	let root = match p.get_root() {
-		some r => r,
-		none => return bad("empty request"),
 	};
-	if root.get_node_type() != .object {
+	if !J.is_object(o) {
 		return bad("a request is a JSON object");
 	}
-	let o = match root.get_object() {
-		some ob => ob,
-		none => return bad("a request is a JSON object"),
-	};
-	if o.has_member("cmd") {
-		return Request { kind = "cmd".dup(), cmd = o.get_string_member_with_default("cmd", "").dup(), args = strings_of(o, "args"), events = [] };
+	if J.has(o, "cmd") {
+		return Request { kind = "cmd".dup(), cmd = J.str_or(o, "cmd", ""), args = J.strings(o, "args"), events = [] };
 	}
-	if o.has_member("status") {
+	if J.has(o, "status") {
 		return Request { kind = "status".dup(), cmd = "".dup(), args = [], events = [] };
 	}
-	if o.has_member("commands") {
+	if J.has(o, "commands") {
 		return Request { kind = "commands".dup(), cmd = "".dup(), args = [], events = [] };
 	}
-	if o.has_member("subscribe") {
-		return Request { kind = "subscribe".dup(), cmd = "".dup(), args = [], events = strings_of(o, "subscribe") };
+	if J.has(o, "subscribe") {
+		return Request { kind = "subscribe".dup(), cmd = "".dup(), args = [], events = J.strings(o, "subscribe") };
 	}
 	return bad("a request has cmd, status, commands or subscribe");
 }

@@ -37,7 +37,7 @@ struct Theme {
 }
 
 /* "#rrggbb" or "rrggbb" -> 0xrrggbb, none when malformed */
-parse_hex :: str -> ?i64
+pure parse_hex :: str -> ?i64
 parse_hex(s) {
 	var h = s.trim();
 	if h.starts_with("#") {
@@ -65,11 +65,11 @@ parse_hex(s) {
 }
 
 /* 0xrrggbb -> "#rrggbb" */
-hex :: i64 -> own str
+pure hex :: i64 -> own str
 hex(c) = "#${c:06x}"
 
 /* Catppuccin Mocha, the default, always available */
-builtin :: () -> own Theme
+pure builtin :: () -> own Theme
 builtin() {
 	var c: {str: i64} = {};
 	c["base"] = 0x1e1e2e;
@@ -94,15 +94,12 @@ builtin() {
 }
 
 /* a role's colour (Mocha's text colour if the role is unknown) */
-color :: Theme -> str -> i64
+pure color :: Theme -> str -> i64
 color(t, role) = t.colors[role] ?? 0xcdd6f4
 
-/*
- * from_flat: a theme from a flattened YAML document. Missing or malformed
- * colours keep Mocha's; the problems are returned in `problems`.
- */
-from_flat :: str -> {str: str} -> [str] -> own Theme
-from_flat(id, m, problems) {
+/* a theme from a flattened YAML document; missing or malformed colours keep Mocha's */
+pure of_flat :: str -> {str: str} -> own Theme
+of_flat(id, m) {
 	var t = builtin();
 	t.id = id.dup();
 	t.name = (m["name"] ?? id).dup();
@@ -115,26 +112,54 @@ from_flat(id, m, problems) {
 					some c => {
 						t.colors[role] = c;
 					}
-					none => problems.push("theme ${id}: colors.${role} \"${v}\" is not #rrggbb"),
+					none => {}
 				}
 			}
 			none => {}
 		}
 	}
-	let sp = Y.list_of(m["spectrum"] ?? "");
-	if sp.len() > 0 {
-		var out: [i64] = [];
-		for s in sp {
-			match parse_hex(s) {
-				some c => out.push(c),
-				none => problems.push("theme ${id}: spectrum colour \"${s}\" is not #rrggbb"),
-			}
-		}
-		if out.len() > 0 {
-			t.spectrum = out;
+	var out: [i64] = [];
+	for s in Y.list_of(m["spectrum"] ?? "") {
+		match parse_hex(s) {
+			some c => out.push(c),
+			none => {}
 		}
 	}
+	if out.len() > 0 {
+		t.spectrum = out;
+	}
 	return t;
+}
+
+/* what is wrong with a flattened theme document (malformed colours) */
+pure problems_of :: str -> {str: str} -> own [str]
+problems_of(id, m) {
+	var out: [str] = [];
+	for role in ROLES.split(" ") {
+		match m["colors.${role}"] {
+			some v => {
+				if parse_hex(v) == none {
+					out.push("theme ${id}: colors.${role} \"${v}\" is not #rrggbb");
+				}
+			}
+			none => {}
+		}
+	}
+	for s in Y.list_of(m["spectrum"] ?? "") {
+		if parse_hex(s) == none {
+			out.push("theme ${id}: spectrum colour \"${s}\" is not #rrggbb");
+		}
+	}
+	return out;
+}
+
+/* of_flat, with the problems appended to `problems` */
+from_flat :: str -> {str: str} -> [str] -> own Theme
+from_flat(id, m, problems) {
+	for p in problems_of(id, m) {
+		problems.push(p.dup());
+	}
+	return of_flat(id, m);
 }
 
 /* load theme `id` from the first directory that has `id`.yaml */
@@ -184,7 +209,7 @@ available(dirs) {
 }
 
 /* a colour between a and b, t in 0..1 */
-mix :: i64 -> i64 -> f64 -> i64
+pure mix :: i64 -> i64 -> f64 -> i64
 mix(a, b, t) {
 	let r = ((a >> 16) & 255) as f64 + ((((b >> 16) & 255) - ((a >> 16) & 255)) as f64) * t;
 	let g = ((a >> 8) & 255) as f64 + ((((b >> 8) & 255) - ((a >> 8) & 255)) as f64) * t;
@@ -193,7 +218,7 @@ mix(a, b, t) {
 }
 
 /* the spectrum gradient at level t (0 bottom .. 1 top) */
-gradient :: Theme -> f64 -> i64
+pure gradient :: Theme -> f64 -> i64
 gradient(t, x) {
 	let n = t.spectrum.len();
 	if n == 0 {

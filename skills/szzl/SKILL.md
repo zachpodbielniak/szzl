@@ -64,14 +64,20 @@ szzl.on("track.change", function(e) szzl.notify("now: " .. e["track.display"]) e
 szzl.command("hello.say", function(args) return "hi " .. table.concat(args, " ") end, "say hi")
 szzl.bind("H", "hello.say there")
 ```
-API: `szzl.on/command/bind/run/notify/log/track/status/config/enqueue/emit/visualizer/source/http_get`, `szzl.settings`, `szzl.name`, `szzl.api_version` (1). A plugin loads only after `szzl plugins trust NAME` (SHA-256 of the exact file); `szzl plugins list` shows status and permissions; `szzl ctl plugins.reload` reloads. Full API: `docs/plugins/api.org`.
+API: `szzl.on/command/bind/run/notify/log/track/status/config/enqueue/emit/visualizer/source/http_get`, `szzl.settings`, `szzl.name`, `szzl.api_version` (1). A plugin loads only after `szzl plugins trust NAME` (SHA-256 of the exact file); `szzl plugins list` shows status and permissions; `szzl ctl plugins.reload` reloads (also safe from inside a plugin: it runs once the plugin's call returns). szzl itself runs sandboxed (Landlock): even a plugin with `io` can write only under the home directory, `/tmp`, `/run/user`, `/run/media`, `/media`, `/mnt` and `/dev`. Full API: `docs/plugins/api.org`.
 
 ### 6. The source tree
 
 ```bash
-make check-deps && make && make tests      # zero warnings, all tests
-make DEBUG=1 ASAN=1 UBSAN=1 tests          # memory and UB checks
+make check-deps && make && make tests      # zero warnings, all tests (tallow >= 0.22.0)
+make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests   # memory and UB checks
+make DEBUG=1 && gdb --args build/debug/szzl --daemon --sink "fakesink sync=true" DIR   # .tlw lines
+tallow check --caps -I src -I build/release/gen src/main.tlw   # what each function needs
 ```
+- Pure first: new functions are `pure`; rules (parsing, queue navigation, layout and widgets, keys, plugin bookkeeping) stay pure over values, effects go in thin shells. Rendering is `R.frame(app, inputs) -> Frame` (pure) inside `R.draw`; keys are `CTL.next_ui` + `CTL.action` (pure) inside `CTL.key`; the queue's rules are pure on its `Nav`.
+- `src/main.tlw` declares the capabilities (`uses`) and main runs sandboxed; needing more is a compile error (E1002) — widen only with a reason in `docs/development/capabilities.org`.
+- Plugins: the host is language-neutral (`plugin/host`, `registry`, `permissions`, `trust`, `api`); `plugin/runtime.tlw` switches over languages; Lua lives in `plugin/lua/`. A new plugin language is a `Runtime` variant plus its own directory (`docs/architecture/plugin-host.org`).
+- Debugging with gdb or `tallow dap` (Emacs dape): `docs/development/debugging.org`.
 Follow `AGENTS.md`: worktrees in `trees/`, Conventional Commits, docs in the same commit (a config key needs its `*** key` heading in `docs/configuration/reference.org` — `make tests` checks), versioning by annotated tags with the bump in the `--no-ff` merge commit. Never install host packages; report Fedora package names (`make print-deps`).
 
 ## Output Format

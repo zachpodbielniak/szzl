@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.ipc.protocol: requests and replies */
 import szzl.ipc.protocol as PR;
+import szzl.ipc.server as IPC;
 
 test "command requests" {
 	let r = PR.parse("{\"cmd\": \"radio.search\", \"args\": [\"deep house\", 3]}");
@@ -38,4 +39,14 @@ test "json strings escape" {
 	m["a"] = "1".dup();
 	assert(PR.map_json(m) == "{\"a\": \"1\", \"b\": \"2\"}");
 	assert(PR.error_reply("x") == "{\"ok\": false, \"error\": \"x\"}");
+}
+
+test "socket paths longer than sun_path are refused, not truncated" {
+	assert(IPC.path_problem("/run/user/1000/szzl.sock").len() == 0);
+	let long = "/tmp/${"x".repeat(120)}/szzl.sock";
+	assert(IPC.path_problem(long).contains("at most 107"));
+	match IPC.request(long, "{\"status\": true}", 1) {
+		ok _ => assert(false),
+		err e => assert(e.message.contains("at most 107")),
+	}
 }

@@ -7,6 +7,7 @@
 module szzl.library.track;
 
 import GLib from gir;
+import szzl.core.uri as U;
 
 /* what a track is; decides seeking and how the title is shown */
 type Kind = Local | Stream | Radio;
@@ -27,32 +28,29 @@ struct Track {
 	extra: own {str: str},
 }
 
-/* an absolute path or URL -> a playable URI */
-to_uri :: str -> own str
-to_uri(p) {
+/* a path (relative ones against cwd) or URL -> a playable URI */
+pure to_uri_in :: str -> str -> own str
+to_uri_in(p, cwd) {
 	if p.contains("://") {
 		return p.dup();
 	}
-	var abs = p.dup();
-	if !p.starts_with("/") {
-		abs = GLib.get_current_dir().path_join(p);
-	}
-	return match GLib.filename_to_uri(abs, none) {
-		ok u => u,
-		err _ => "file://${abs}",
-	};
+	return U.file_uri(U.absolute(p, cwd));
 }
 
+/* a path or URL -> a playable URI, relative paths against the working directory */
+to_uri :: str -> own str
+to_uri(p) = to_uri_in(p, GLib.get_current_dir())
+
 /* the readable name of a URI's last path element, extension removed */
-title_from_uri :: str -> own str
+pure title_from_uri :: str -> own str
 title_from_uri(uri) {
 	var s = uri.dup();
 	if s.starts_with("file://") {
-		match GLib.filename_from_uri(uri) {
-			ok f => {
+		match U.file_path(uri) {
+			some f => {
 				s = f.dup();
 			}
-			err _ => {}
+			none => {}
 		}
 	}
 	var base = s.basename();
@@ -67,14 +65,14 @@ title_from_uri(uri) {
 		}
 		none => {}
 	}
-	let unescaped = GLib.uri_unescape_string(base, none) ?? base.dup();
+	let unescaped = U.unescape(base) ?? base.dup();
 	return unescaped.replace("_", " ");
 }
 
-/* a track for a path or URL, title guessed from the name */
-from_location :: str -> own Track
-from_location(loc) {
-	let uri = to_uri(loc);
+/* a track for a path (relative ones against cwd) or URL, title guessed from the name */
+pure located :: str -> str -> own Track
+located(loc, cwd) {
+	let uri = to_uri_in(loc, cwd);
 	var kind: Kind = Local;
 	if !uri.starts_with("file://") {
 		kind = Stream;
@@ -83,13 +81,17 @@ from_location(loc) {
 		kind = kind, station = "".dup(), now = "".dup(), extra = {} };
 }
 
+/* a track for a path or URL, relative paths against the working directory */
+from_location :: str -> own Track
+from_location(loc) = located(loc, GLib.get_current_dir())
+
 /* a radio station */
-radio :: str -> str -> own Track
+pure radio :: str -> str -> own Track
 radio(url, name) = Track { uri = url.dup(), title = name.dup(), artist = "".dup(), album = "".dup(), duration_ms = 0,
 	kind = Radio, station = name.dup(), now = "".dup(), extra = {} }
 
 /* a copy (queues and views keep their own) */
-copy :: Track -> own Track
+pure copy :: Track -> own Track
 copy(t) {
 	var ex: {str: str} = {};
 	for k in t.extra.keys() {
@@ -100,14 +102,14 @@ copy(t) {
 }
 
 /* can the player seek in it */
-seekable :: Track -> bool
+pure seekable :: Track -> bool
 seekable(t) = match t.kind {
 	Local => true,
 	_ => t.duration_ms > 0,
 }
 
 /* "Artist - Title", the station and its song, or the title */
-display :: Track -> own str
+pure display :: Track -> own str
 display(t) {
 	if t.kind == Radio {
 		if t.now.len() > 0 {
@@ -125,7 +127,7 @@ display(t) {
 }
 
 /* the kind as a word (events, IPC, plugins) */
-kind_name :: Track -> own str
+pure kind_name :: Track -> own str
 kind_name(t) = match t.kind {
 	Local => "local".dup(),
 	Stream => "stream".dup(),
@@ -133,7 +135,7 @@ kind_name(t) = match t.kind {
 }
 
 /* the fields plugins and IPC see */
-fields :: Track -> own {str: str}
+pure fields :: Track -> own {str: str}
 fields(t) {
 	var m: {str: str} = {};
 	m["uri"] = t.uri.dup();
@@ -152,7 +154,7 @@ fields(t) {
 }
 
 /* m:ss or h:mm:ss */
-format_ms :: i64 -> own str
+pure format_ms :: i64 -> own str
 format_ms(ms) {
 	var s = ms / 1000;
 	if s < 0 {
@@ -165,4 +167,72 @@ format_ms(ms) {
 		return "${h}:${m:02}:${sec:02}";
 	}
 	return "${m}:${sec:02}";
+}
+
+/*
+ * with_tags: the track with GStreamer's tags applied. A local file takes
+ * title, artist and album. For a stream the title tag is the song now
+ * playing (ICY StreamTitle), kept in `now` unless it only repeats the
+ * station's name, and the organization tag names the station when it has
+ * none. Both take codec, bitrate, genre, homepage and a duration the
+ * track did not know yet.
+ */
+pure with_tags :: Track -> {str: str} -> own Track
+with_tags(t, f) {
+	var x = copy(t);
+	if x.kind == Local {
+		match f["title"] {
+			some v => {
+				x.title = v.dup();
+			}
+			none => {}
+		}
+		match f["artist"] {
+			some v => {
+				x.artist = v.dup();
+			}
+			none => {}
+		}
+		match f["album"] {
+			some v => {
+				x.album = v.dup();
+			}
+			none => {}
+		}
+	} else {
+		match f["title"] {
+			some v => {
+				if v != t.now && v != t.station {
+					x.now = v.dup();
+				}
+			}
+			none => {}
+		}
+		match f["organization"] {
+			some v => {
+				if t.station.len() == 0 {
+					x.station = v.dup();
+				}
+			}
+			none => {}
+		}
+	}
+	for k in ["codec", "bitrate", "genre", "homepage"] {
+		match f[k] {
+			some v => {
+				x.extra[k] = v.dup();
+			}
+			none => {}
+		}
+	}
+	match f["duration_ms"] {
+		some v => {
+			let d = v.parse_i64() ?? 0;
+			if d > 0 && t.duration_ms <= 0 {
+				x.duration_ms = d;
+			}
+		}
+		none => {}
+	}
+	return x;
 }

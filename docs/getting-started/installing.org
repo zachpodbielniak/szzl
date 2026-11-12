@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.16.0 or newer, and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
+szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.22.0 or newer, and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
 
 * Fedora packages
 These are exactly the lists in =config.mk= (=FEDORA_DEPS_*=). On an image-based system (Silverblue, Immutablue) add them to the image build rather than installing on the host.
@@ -34,7 +34,7 @@ gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstr
 - libav :: AAC and other codecs in MP4/M4A.
 
 * Tallow
-szzl needs tallow >= 0.16.0 (=tallow.lua=, =@lua= and =inline lua in= for the plugin host). The Makefile uses an installed =tallow= when one is on =PATH=, otherwise the source tree at =TALLOW_DIR= (default =../tallow=):
+szzl needs tallow >= 0.22.0 (=pure= code with =own= state threading, the borrow checker, capabilities and =render -g=; 0.16 added =tallow.lua=, =@lua= and =inline lua in= for the plugin host). The Makefile uses an installed =tallow= when one is on =PATH=, otherwise the source tree at =TALLOW_DIR= (default =../tallow=):
 #+begin_src sh
 git clone https://git.podbielniak.com/zachpodbielniak/tallow ../tallow
 make -C ../tallow -j8

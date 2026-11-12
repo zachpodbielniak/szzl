@@ -36,6 +36,7 @@ import szzl.ui.state as US;
 import szzl.ui.screen as SC;
 import szzl.radio.station as RS;
 import szzl.plugin.host as PH;
+import szzl.plugin.registry as RG;
 import szzl.ipc.server as IPC;
 import szzl.mpris.mpris as MP;
 
@@ -51,7 +52,10 @@ struct App {
 	ui: own US.UiState,
 	screen: own SC.Screen,
 	radio: own RS.RadioState,
-	plugins: own [PH.Plugin],
+	plugins: own [RG.Plugin],
+	/* plugin calls in progress, and unloads asked for meanwhile ("*" = reload); see szzl.plugin.host */
+	plugin_depth: i64,
+	plugin_pending: own [str],
 	ipc: own IPC.Server,
 	mpris: own MP.Mpris,
 	session: own Soup.Session,
@@ -112,7 +116,9 @@ new(cfg) {
 	var problems: [str] = [];
 	let theme = TH.load(C.get(cfg, "ui.theme"), P.theme_dirs(), problems);
 	var q = Q.new();
-	q.repeat = Q.repeat_parse(C.get(cfg, "playback.repeat"));
+	/* the shuffle's random state: the one source of randomness in the queue rules */
+	q.nav.seed = GLib.random_int_range(1, 2147483647) as i64;
+	q.nav.repeat = Q.repeat_parse(C.get(cfg, "playback.repeat"));
 	Q.set_shuffle(q, C.get_bool(cfg, "playback.shuffle"));
 	let session = Soup.Session.new();
 	session.user_agent = C.get(cfg, "radio.user_agent");
@@ -121,7 +127,7 @@ new(cfg) {
 	var scr = SC.new(80, 24);
 	scr.unicode = C.get_bool(cfg, "ui.unicode");
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
-		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], ipc = IPC.new(), mpris = MP.new(),
+		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
 		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis,
 		position_ms = -1, duration_ms = 0 };
@@ -166,7 +172,7 @@ warn(app, msg) {
 
 /* the fields of an event as plugins and IPC see them: its own fields,
  * the current track (track.*) and the playback state */
-event_fields :: App -> EV.Event -> own {str: str}
+pure event_fields :: App -> EV.Event -> own {str: str}
 event_fields(app, e) {
 	var m = EV.own_fields(e);
 	match Q.current(app.queue) {
@@ -200,13 +206,13 @@ emit(app, e) {
 /* ---- playback ---- */
 
 /* stopped, playing or paused */
-state :: App -> own str
+pure state :: App -> own str
 state(app) = match app.player {
 	some p => p.state.dup(),
 	none => "stopped".dup(),
 }
 
-volume :: App -> i64
+pure volume :: App -> i64
 volume(app) = match app.player {
 	some p => p.volume,
 	none => C.get_int(app.cfg, "audio.volume"),
@@ -277,8 +283,8 @@ toggle(app) {
 	match app.player {
 		some p => {
 			if !PE.toggle(p) {
-				if app.queue.pos >= 0 {
-					play_index(app, app.queue.pos);
+				if app.queue.nav.pos >= 0 {
+					play_index(app, app.queue.nav.pos);
 				} else {
 					next(app, false);
 				}
@@ -345,7 +351,7 @@ set_muted(app, m) {
 	emit(app, VolumeChange);
 }
 
-muted :: App -> bool
+pure muted :: App -> bool
 muted(app) = match app.player {
 	some p => p.muted,
 	none => false,
@@ -398,73 +404,18 @@ enqueue(app, t, start) {
 
 /* ---- the GStreamer bus ---- */
 
-/* fill in the playing track from tags (ICY titles arrive here) */
+/* fill in the playing track from tags (ICY titles arrive here; the rules are TR.with_tags) */
 fn apply_tags(app: App, f: {str: str}) {
-	match Q.current(app.queue) {
-		some t => {
-			var changed_title = false;
-			if t.kind == Local {
-				match f["title"] {
-					some v => {
-						t.title = v.dup();
-					}
-					none => {}
-				}
-				match f["artist"] {
-					some v => {
-						t.artist = v.dup();
-					}
-					none => {}
-				}
-				match f["album"] {
-					some v => {
-						t.album = v.dup();
-					}
-					none => {}
-				}
-			} else {
-				/* a stream: the title tag is the song now playing */
-				match f["title"] {
-					some v => {
-						if v != t.now && v != t.station {
-							t.now = v.dup();
-							changed_title = true;
-						}
-					}
-					none => {}
-				}
-				match f["organization"] {
-					some v => {
-						if t.station.len() == 0 {
-							t.station = v.dup();
-						}
-					}
-					none => {}
-				}
-			}
-			for k in ["codec", "bitrate", "genre", "homepage"] {
-				match f[k] {
-					some v => {
-						t.extra[k] = v.dup();
-					}
-					none => {}
-				}
-			}
-			match f["duration_ms"] {
-				some v => {
-					let d = v.parse_i64() ?? 0;
-					if d > 0 && t.duration_ms <= 0 {
-						t.duration_ms = d;
-					}
-				}
-				none => {}
-			}
-			app.dirty = true;
-			if changed_title {
-				emit(app, StreamTitle { title = t.now.dup() });
-			}
-		}
-		none => {}
+	let pos = app.queue.nav.pos;
+	if pos < 0 || pos >= Q.len(app.queue) {
+		return;
+	}
+	let before = app.queue.tracks[pos].now.dup();
+	app.queue.tracks[pos] = TR.with_tags(app.queue.tracks[pos], f);
+	app.dirty = true;
+	let now = app.queue.tracks[pos].now.dup();
+	if now != before {
+		emit(app, StreamTitle { title = now });
 	}
 }
 
@@ -489,7 +440,7 @@ on_bus(app, m) {
 		warn(app, "playback: ${msg}");
 		emit(app, Failure { message = msg });
 		/* a dead stream or a bad file: move on unless it is the only one */
-		if Q.len(app.queue) > 1 && app.queue.repeat != One {
+		if Q.len(app.queue) > 1 && app.queue.nav.repeat != One {
 			next(app, false);
 		} else {
 			stop(app);

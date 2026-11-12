@@ -1,0 +1,49 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.lua.sandbox - what each permission means for a Lua plugin.
+ *
+ * Every Lua plugin gets its own LuaJIT state (tallow.lua) with the
+ * standard libraries minus the parts that reach outside szzl; the
+ * permissions its header asks for (szzl.plugin.permissions) put parts
+ * back:
+ *
+ *   (none)  string, table, math, os.time/date/clock/getenv, the szzl API
+ *   io      io.*, require/package, dofile/loadfile, os.remove/rename/tmpname
+ *   exec    os.execute, io.popen (needs io for popen)
+ *   net     szzl.http_get
+ */
+module szzl.plugin.lua.sandbox;
+
+import tallow.lua as Lua;
+import szzl.plugin.permissions as PM;
+
+/* the line comment Lua permission headers are written in */
+pure comment :: () -> own str
+comment() = "--".dup()
+
+/* the globals a Lua plugin with these permissions loses */
+pure removed :: [str] -> own [str]
+removed(perms) {
+	var out: [str] = ["debug".dup(), "os.exit".dup()];
+	if !PM.has(perms, "io") {
+		for g in ["io", "require", "package", "dofile", "loadfile", "os.remove", "os.rename", "os.tmpname"] {
+			out.push(g.dup());
+		}
+	}
+	if !PM.has(perms, "exec") {
+		out.push("os.execute".dup());
+		if PM.has(perms, "io") {
+			out.push("io.popen".dup());
+		}
+	}
+	if !PM.may_net(perms) {
+		out.push("szzl._http_get".dup());
+	}
+	return out;
+}
+
+/* apply the sandbox to a fresh state */
+apply :: Lua.LuaState -> [str] -> ()
+apply(st, perms) {
+	st.remove(removed(perms));
+}

@@ -37,7 +37,7 @@ test "unknown commands fail, known ones run" {
 	let a = app();
 	assert(CM.failed(A.run_line(a, "no.such.command")));
 	assert(A.run_line(a, "playback.repeat all") == "all");
-	assert(a.queue.repeat == Q.repeat_parse("all"));
+	assert(a.queue.nav.repeat == Q.repeat_parse("all"));
 	assert(A.run_line(a, "playback.shuffle on") == "true");
 	assert(A.run_line(a, "config.set ui.fps 12") == "12");
 	assert(CM.failed(A.run_line(a, "config.set ui.fps fast")));

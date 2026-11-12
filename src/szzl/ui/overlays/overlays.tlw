@@ -17,47 +17,48 @@ import szzl.ui.text as TX;
 import szzl.ui.views as VW;
 import szzl.ui.widgets.bars as B;
 
-/* a framed box with a title; returns the inner rectangle's top-left */
-fn frame(app: A.App, x: i64, y: i64, w: i64, h: i64, title: str) {
-	let s = app.screen;
+/* a framed box with a title */
+pure fn frame(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, h: i64, title: str) -> own SC.Frame {
+	var f = f0;
 	let bg = B.col(app, "mantle");
 	let fg = B.col(app, "accent");
-	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
-	let uni = s.unicode;
+	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);
+	let uni = f.unicode;
 	let hz = match uni { true => "─", false => "-" };
 	let vt = match uni { true => "│", false => "|" };
 	for i in 0..w {
-		SC.put(s, x + i, y, hz, fg, bg, 0);
-		SC.put(s, x + i, y + h - 1, hz, fg, bg, 0);
+		f = SC.put(f, x + i, y, hz, fg, bg, 0);
+		f = SC.put(f, x + i, y + h - 1, hz, fg, bg, 0);
 	}
 	for i in 0..h {
-		SC.put(s, x, y + i, vt, fg, bg, 0);
-		SC.put(s, x + w - 1, y + i, vt, fg, bg, 0);
+		f = SC.put(f, x, y + i, vt, fg, bg, 0);
+		f = SC.put(f, x + w - 1, y + i, vt, fg, bg, 0);
 	}
-	SC.put(s, x, y, match uni { true => "╭", false => "+" }, fg, bg, 0);
-	SC.put(s, x + w - 1, y, match uni { true => "╮", false => "+" }, fg, bg, 0);
-	SC.put(s, x, y + h - 1, match uni { true => "╰", false => "+" }, fg, bg, 0);
-	SC.put(s, x + w - 1, y + h - 1, match uni { true => "╯", false => "+" }, fg, bg, 0);
-	SC.text(s, x + 2, y, w - 4, " ${title} ", B.col(app, "accent"), bg, SC.BOLD);
+	f = SC.put(f, x, y, match uni { true => "╭", false => "+" }, fg, bg, 0);
+	f = SC.put(f, x + w - 1, y, match uni { true => "╮", false => "+" }, fg, bg, 0);
+	f = SC.put(f, x, y + h - 1, match uni { true => "╰", false => "+" }, fg, bg, 0);
+	f = SC.put(f, x + w - 1, y + h - 1, match uni { true => "╯", false => "+" }, fg, bg, 0);
+	f = SC.text(f, x + 2, y, w - 4, " ${title} ", B.col(app, "accent"), bg, SC.BOLD);
+	return f;
 }
 
 /* a scrolling list in a box; the cursor row highlighted */
-fn list_box(app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, footer: str) {
-	let s = app.screen;
+pure fn list_box(f0: own SC.Frame, app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, footer: str) -> own SC.Frame {
+	var f = f0;
 	var bw = w;
 	var bh = h;
-	if bw > s.w - 4 {
-		bw = s.w - 4;
+	if bw > f.w - 4 {
+		bw = f.w - 4;
 	}
-	if bh > s.h - 4 {
-		bh = s.h - 4;
+	if bh > f.h - 4 {
+		bh = f.h - 4;
 	}
 	if bw < 10 || bh < 4 {
-		return;
+		return f;
 	}
-	let x = (s.w - bw) / 2;
-	let y = (s.h - bh) / 2;
-	frame(app, x, y, bw, bh, title);
+	let x = (f.w - bw) / 2;
+	let y = (f.h - bh) / 2;
+	f = frame(f, app, x, y, bw, bh, title);
 	let rows = bh - 2;
 	var scroll = 0;
 	if cursor >= rows {
@@ -74,17 +75,18 @@ fn list_box(app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, f
 		if k == cursor && cursor >= 0 {
 			rbg = B.col(app, "surface0");
 			attr = SC.BOLD;
-			SC.fill(s, x + 1, y + 1 + i, bw - 2, 1, " ", B.col(app, "text"), rbg);
+			f = SC.fill(f, x + 1, y + 1 + i, bw - 2, 1, " ", B.col(app, "text"), rbg);
 		}
-		SC.text(s, x + 2, y + 1 + i, bw - 4, lines[k], B.col(app, "text"), rbg, attr);
+		f = SC.text(f, x + 2, y + 1 + i, bw - 4, lines[k], B.col(app, "text"), rbg, attr);
 	}
 	if footer.len() > 0 {
-		SC.text(s, x + 2, y + bh - 1, bw - 4, " ${footer} ", B.col(app, "overlay1"), bg, 0);
+		f = SC.text(f, x + 2, y + bh - 1, bw - 4, " ${footer} ", B.col(app, "overlay1"), bg, 0);
 	}
+	return f;
 }
 
 /* the help lines: every binding, then every command */
-help_lines :: A.App -> own [str]
+pure help_lines :: A.App -> own [str]
 help_lines(app) {
 	var out: [str] = ["keys".dup()];
 	var keys: [str] = [];
@@ -118,7 +120,7 @@ help_lines(app) {
 }
 
 /* the info lines of the selected (queue view) or playing track */
-fn info_lines(app: A.App) -> own [str] {
+pure fn info_lines(app: A.App) -> own [str] {
 	var out: [str] = [];
 	var t: ?TR.Track = Q.current(app.queue);
 	if app.ui.view == "queue" {
@@ -145,13 +147,14 @@ fn info_lines(app: A.App) -> own [str] {
 }
 
 /* draw whatever overlay is open */
-draw :: A.App -> ()
-draw(app) {
+pure draw :: own SC.Frame -> A.App -> own SC.Frame
+draw(f0, app) {
+	var f = f0;
 	let ov = app.ui.overlay;
-	let s = app.screen;
 	if ov == "help" {
-		app.ui.items = help_lines(app);
-		list_box(app, "help", app.ui.items, app.ui.item_cursor, 100, s.h - 4, "j/k move · esc close");
+		/* the items are the help lines (szzl.ui.render.prepare fills them) */
+		let fh = f.h;
+		f = list_box(f, app, "help", app.ui.items, app.ui.item_cursor, 100, fh - 4, "j/k move · esc close");
 	} else if ov == "themes" {
 		var lines: [str] = [];
 		for id in app.ui.items {
@@ -161,7 +164,7 @@ draw(app) {
 			}
 			lines.push("${mark}${id}");
 		}
-		list_box(app, "themes", lines, app.ui.item_cursor, 40, lines.len() + 2, "enter keep · esc back");
+		f = list_box(f, app, "themes", lines, app.ui.item_cursor, 40, lines.len() + 2, "enter keep · esc back");
 	} else if ov == "eq" {
 		var custom: [f64] = [];
 		for c in C.get_list(app.cfg, "audio.eq_custom") {
@@ -175,27 +178,21 @@ draw(app) {
 			}
 			lines.push("${TX.pad(n, 12, true)} ${bars.join(" ")}");
 		}
-		list_box(app, "equalizer · ${EQ.BANDS}", lines, app.ui.item_cursor, 60, lines.len() + 2, "enter apply · esc close");
+		f = list_box(f, app, "equalizer · ${EQ.BANDS}", lines, app.ui.item_cursor, 60, lines.len() + 2, "enter apply · esc close");
 	} else if ov == "info" {
 		let lines = info_lines(app);
-		list_box(app, "info", lines, -1, 80, lines.len() + 2, "esc close");
+		f = list_box(f, app, "info", lines, -1, 80, lines.len() + 2, "esc close");
 	} else if ov == "palette" {
 		/* completions above the status line */
-		var matches: [str] = [];
-		if !app.ui.input.contains(" ") {
-			matches = CM.search(app.reg, app.ui.input);
-		}
-		var copies: [str] = [];
-		for mm in matches {
-			copies.push(mm.dup());
-		}
-		app.ui.items = copies;
+		/* the items are the matching command names (szzl.ui.render.prepare fills them) */
+		let matches = app.ui.items;
+		let fw = f.w;
 		let n = match matches.len() > 8 { true => 8, false => matches.len() };
 		let bg = B.col(app, "surface0");
 		for i in 0..n {
-			let y = s.h - 3 - n + 1 + i;
+			let y = f.h - 3 - n + 1 + i;
 			let name = matches[i];
-			SC.fill(s, 0, y, s.w, 1, " ", B.col(app, "text"), bg);
+			f = SC.fill(f, 0, y, fw, 1, " ", B.col(app, "text"), bg);
 			var help = "".dup();
 			match app.reg.cmds[name] {
 				some c => {
@@ -206,10 +203,12 @@ draw(app) {
 			var attr = 0;
 			if i == app.ui.item_cursor {
 				attr = SC.BOLD;
-				SC.fill(s, 0, y, s.w, 1, " ", B.col(app, "text"), B.col(app, "surface1"));
+				f = SC.fill(f, 0, y, fw, 1, " ", B.col(app, "text"), B.col(app, "surface1"));
 			}
-			let x = 2 + SC.text(s, 2, y, 32, name, B.col(app, "accent"), match i == app.ui.item_cursor { true => B.col(app, "surface1"), false => bg }, attr);
-			SC.text(s, x + 2, y, s.w - x - 4, help, B.col(app, "subtext0"), match i == app.ui.item_cursor { true => B.col(app, "surface1"), false => bg }, 0);
+			f = SC.text(f, 2, y, 32, name, B.col(app, "accent"), match i == app.ui.item_cursor { true => B.col(app, "surface1"), false => bg }, attr);
+			let x = 2 + f.last;
+			f = SC.text(f, x + 2, y, fw - x - 4, help, B.col(app, "subtext0"), match i == app.ui.item_cursor { true => B.col(app, "surface1"), false => bg }, 0);
 		}
 	}
+	return f;
 }

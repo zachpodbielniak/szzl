@@ -7,7 +7,8 @@ szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, int
 ```bash
 git submodule update --init      # deps/yaml-glib (its GIR is generated at build time)
 make                             # build/release/szzl
-make DEBUG=1 ASAN=1 UBSAN=1      # build/debug/szzl with sanitizers
+make DEBUG=1                     # build/debug/szzl, rendered with -g: gdb and tallow dap on .tlw lines
+make DEBUG=1 ASAN=1 UBSAN=1      # the same with sanitizers
 make tests                       # hermetic tests + docs checks + shellcheck (must pass)
 make test-live                   # tests that need the network (Radio Browser)
 make show-config                 # effective configuration, tallow in use
@@ -16,7 +17,7 @@ make print-deps                  # Fedora packages to build and run
 make install PREFIX=/usr/local   # DESTDIR honoured; make uninstall
 ```
 
-szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
+szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state threading and pure fn types, the borrow checker, capabilities, `tallow render -g`; 0.16 brought `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
 
 ## Code Style
 
@@ -29,14 +30,14 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline l
 ## Key Files
 
 - `src/main.tlw` — command line, config load, run the TUI / daemon / a subcommand
-- `src/szzl/core/` — `app` (the App object and shared operations), `commands` (registry), `builtin` (every built-in command), `events`, `run` (startup and main loop), `paths`, `log`, `build_info.tlw.in`
+- `src/szzl/core/` — `app` (the App object and shared operations), `commands` (registry), `builtin` (every built-in command), `events`, `run` (startup and main loop), `json` (pure JSON), `uri` (pure percent-encoding, file URIs), `paths`, `log`, `build_info.tlw.in`
 - `src/szzl/config/` — `schema` (every key: type, default, doc), `config` (layers and typed getters), `yaml` (YamlGlib GIR, flattening)
 - `src/szzl/player/` — `engine` (playbin3 + EQ + spectrum), `eq` (presets), `tags` (bus messages)
 - `src/szzl/library/`, `src/szzl/playlist/` — tracks, queue rules, directory scan; M3U, PLS, YAML playlists
 - `src/szzl/radio/` — Radio Browser client and stations/favourites
 - `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/`
-- `src/szzl/plugin/` — `host` (loading, prelude, dispatch), `api` (`@lua` functions), `sandbox`, `trust`
-- `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use
+- `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
+- `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use, and `szzl-text.h` (cells and widths, `pure extern fn`)
 - `data/themes/*.yaml`, `data/config.example.yaml`, `plugins/examples/*.lua`
 - `tests/**/*.tlw` (Tallow `test` blocks), `tests/fixtures/`, `tests/live/`, `tests/support/check-docs.sh`
 - `config.mk` / `rules.mk` / `Makefile` — build
@@ -44,6 +45,8 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline l
 
 ## Rules
 
+- **Pure first.** New functions start `pure` (`pure name :: ...` / `pure fn`); drop it only when tallow reports E0608 and the effect cannot move out. Keep rules (parsing, validation, queue navigation, layout and widgets, key handling, plugin bookkeeping) in pure functions over values and the effects in thin shells around them (docs/architecture/decisions.org, "A functional core, an imperative shell"). State kept in the App changes through "borrow in, fresh value out" (`app.ui = CTL.next_ui(app, key)`), since tallow cannot move a field out. Never mark a function `pure` that changes its argument through a match or loop binding (tallow 0.22 wrongly accepts it).
+- **Capabilities.** `src/main.tlw` declares szzl's `uses` set and main runs sandboxed (Landlock, seccomp). Code that needs more fails to compile (E1002); widen the set only for a real need and record why in docs/development/capabilities.org. `tallow check --caps -I src -I build/release/gen src/main.tlw` shows what each function needs.
 - **Everything is a command.** New behaviour is a named command in `core/builtin.tlw` (or a plugin), reachable from keys, the palette, IPC, MPRIS and Lua alike; do not wire a feature to a key directly.
 - **Docs move with the code**, in the same commit: a config key changes `src/szzl/config/schema.tlw`, `docs/configuration/reference.org` (a `*** key` heading, which `make tests` checks) and `data/config.example.yaml` (regenerate the defaults part with `szzl config defaults`); a command changes `docs/usage/commands.org`; the IPC schema `docs/ipc/protocol.org`; the plugin API `docs/plugins/api.org`; a new `inline c` or `src/c` helper `docs/development/tallow-gaps.org`.
 - **Tallow gaps are fixed in tallow** (`../tallow`, its own AGENTS.md and release) when they block real work; the only C workarounds are the ones listed in `docs/development/tallow-gaps.org`, each with its reason.
@@ -55,7 +58,9 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline l
 - `make tests` renders each `tests/**/NAME.tlw` with `tallow render --test` and builds it with the program's own flags (so `src/c` helpers and every package are available), runs them with a private `SZZL_CONFIG_DIR`/`SZZL_DATA_DIR`/`SZZL_SOCKET`, then runs `tests/support/check-docs.sh` (every docs directory has `00_index.org` and the org headers, every schema key has a reference heading and appears in `data/config.example.yaml`) and ShellCheck.
 - Hermetic tests never touch the network or the user's config; network tests go in `tests/live/` (`make test-live`).
 - Memory: `make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests`.
-- The TUI: run `build/release/szzl --sink "fakesink sync=true"` under a pty, or `--daemon` plus `szzl ctl` / `szzl status` for scripted checks.
+- The TUI: run `build/release/szzl --sink "fakesink sync=true"` under a pty, or `--daemon` plus `szzl ctl` / `szzl status` for scripted checks. Keep `SZZL_SOCKET` under 108 bytes (a unix socket path limit).
+- Pure functions are tested on values: render whole frames with `R.frame(app, inputs)` and drive keys through `CTL.next_ui` / `CTL.action` (tests/ui/).
+- Debugging: `make DEBUG=1` renders with `-g`; gdb and `tallow dap` work on .tlw lines (docs/development/debugging.org).
 
 ## Workflow
 

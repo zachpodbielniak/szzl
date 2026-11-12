@@ -14,9 +14,11 @@
 module szzl.radio.browser;
 
 import GLib from gir;
-import Json from gir "Json-1.0";
 import Soup from gir "Soup-3.0";
 import szzl.config.config as C;
+import szzl.core.json as J;
+import szzl.core.json;
+import szzl.core.uri as U;
 import szzl.core.app as A;
 import szzl.radio.station as RS;
 
@@ -32,44 +34,42 @@ get(session, url, done) = inline c (session, url, done) -> () {
 }
 
 /* percent-encode a query value */
-escape :: str -> own str
-escape(s) = GLib.Uri.escape_string(s, none, false)
+pure escape :: str -> own str
+escape(s) = U.escape(s)
 
-/* the stations of a JSON array response */
-parse :: str -> own [RS.Station] ! GError
-parse(text) {
-	let p = Json.Parser.new();
-	p.load_from_data(text, -1)?;
-	var out: [RS.Station] = [];
-	let root = p.get_root() ?? fail("empty response");
-	if root.get_node_type() != .array {
-		fail("the response is not a list of stations");
+/* the station of one Radio Browser object (its url is "" when it has no stream) */
+pure fn station_of(o: J.Json) -> own RS.Station {
+	var url = J.str_or(o, "url_resolved", "");
+	if url.len() == 0 {
+		url = J.str_or(o, "url", "");
 	}
-	let arr = root.get_array() ?? fail("the response is not a list of stations");
-	var i: u32 = 0;
-	while i < arr.get_length() {
-		let o = arr.get_object_element(i);
-		var url = o.get_string_member_with_default("url_resolved", "").dup();
-		if url.len() == 0 {
-			url = o.get_string_member_with_default("url", "").dup();
+	let name = J.str_or(o, "name", url).trim();
+	return RS.Station { name = name, url = url, country = J.str_or(o, "countrycode", ""), tags = J.str_or(o, "tags", ""),
+		codec = J.str_or(o, "codec", ""), bitrate = J.int_or(o, "bitrate", 0), votes = J.int_or(o, "votes", 0),
+		uuid = J.str_or(o, "stationuuid", "") };
+}
+
+/* the stations of a JSON array response; entries without a stream url are skipped */
+pure parse :: str -> own [RS.Station] ! GError
+parse(text) {
+	let root = J.parse(text)?;
+	var out: [RS.Station] = [];
+	match root {
+		Arr { items } => {
+			for o in items {
+				let st = station_of(o);
+				if st.url.len() > 0 {
+					out.push(st);
+				}
+			}
 		}
-		if url.len() > 0 {
-			let name = o.get_string_member_with_default("name", url).trim();
-			out.push(RS.Station { name = name, url = url,
-				country = o.get_string_member_with_default("countrycode", "").dup(),
-				tags = o.get_string_member_with_default("tags", "").dup(),
-				codec = o.get_string_member_with_default("codec", "").dup(),
-				bitrate = o.get_int_member_with_default("bitrate", 0),
-				votes = o.get_int_member_with_default("votes", 0),
-				uuid = o.get_string_member_with_default("stationuuid", "").dup() });
-		}
-		i += 1;
+		_ => fail("the response is not a list of stations"),
 	}
 	return out;
 }
 
 /* the search URL for a query kind: name, tag, country, top */
-url_for :: C.Config -> str -> str -> own str
+pure url_for :: C.Config -> str -> str -> own str
 url_for(cfg, kind, q) {
 	let api = C.get(cfg, "radio.api").strip_suffix("/");
 	let limit = C.get_int(cfg, "radio.limit");

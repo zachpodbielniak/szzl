@@ -7,7 +7,19 @@
 #+version: 0.1.0
 
 * Overview
-Each frame is drawn completely into an in-memory cell buffer, then only the cells that differ from what the terminal shows are written. Drawing code stays simple (redraw everything, every time) while the terminal sees little traffic: a still screen costs nothing, a playing visualizer rewrites only its own cells.
+Each frame is built completely as a value, a =Frame= of cells, then only the cells that differ from what the terminal shows are written. Drawing code stays simple (redraw everything, every time) while the terminal sees little traffic: a still screen costs nothing, a playing visualizer rewrites only its own cells.
+
+Rendering is a functional core with an imperative shell:
+#+begin_example
+render.draw(app)                       the shell, once per frame
+  prepare(app)        -> Inputs        effects: the clock, a plugin visualizer's rows (Lua);
+                                       settles UI state the layout decides (page size,
+                                       cursor on screen, overlay items)
+  frame(app, inputs)  -> Frame         pure: layout(), then every widget threads the Frame
+  SC.show(screen, f)  -> escapes       diff against the Frame the terminal shows, keep f
+TERM.write_out(escapes)
+#+end_example
+=frame= and every widget are =pure= (checked by tallow): the same state gives the same frame, nothing is changed while drawing, and tests render whole frames from an App with no terminal (=tests/ui/ui_test.tlw=).
 
 * The terminal (ui/term.tlw, src/c/szzl-term.h)
 - =enter= :: saves termios, sets raw mode (no echo, no canonical mode, no signals from keys, no output processing, non-blocking reads), switches to the alternate screen, hides the cursor and enables bracketed paste. Restores are registered with =atexit= and in handlers for SIGSEGV, SIGABRT, SIGBUS, SIGFPE, so a crash never leaves the shell in raw mode.
@@ -15,10 +27,13 @@ Each frame is drawn completely into an in-memory cell buffer, then only the cell
 - Size :: =TIOCGWINSZ= each frame; a change resizes the screen and repaints.
 - I/O :: =read_input= drains stdin without blocking (NUL arrives as 0x80 → =C-space=); =write_out= writes a whole frame, retrying on EINTR.
 
-* The screen (ui/screen.tlw)
-Parallel arrays per cell: the character (one grapheme; =""= for the right half of a wide character), foreground and background (24-bit, -1 for the terminal default) and attributes (bold 1, dim 2, italic 4, underline 8, reverse 16), and the same for what the terminal shows. =flush= walks the cells, skips unchanged ones, moves the cursor only where a run of changes starts, and sends SGR only when colours or attributes change. =full= forces a repaint (resize, theme change, =C-l=). Text goes through =ui/text.tlw=, which splits UTF-8 into cells with GLib's Unicode tables (wide characters take two cells, combining marks join their base, control characters become =?=) and fits text with an ellipsis.
+* Frames and the screen (ui/screen.tlw)
+A =Frame= holds parallel arrays per cell: the character (one grapheme; =""= for the right half of a wide character), foreground and background (24-bit, -1 for the terminal default) and attributes (bold 1, dim 2, italic 4, underline 8, reverse 16). The drawing functions =put=, =text=, =fill=, =paint= and =clear= are pure: they take the Frame =own= and return it (=f = SC.text(f, x, y, w, "…", fg, bg, attr); x += f.last;= — =last= is the cells the text used). Ownership moves through, so nothing is copied.
+
+The =Screen= is the shell's side: the Frame the terminal shows. =show(screen, f)= returns =diff(shown, f, full)= — the pure function that walks the cells, skips unchanged ones, moves the cursor only where a run of changes starts and sends SGR only when colours or attributes change — and keeps =f= as what is shown. =full= forces a repaint (resize, theme change, =C-l=). Text goes through =ui/text.tlw=, which splits UTF-8 into cells with GLib's Unicode tables (=src/c/szzl-text.h=, declared =pure extern fn=: wide characters take two cells, combining marks join their base, control characters become =?=) and fits text with an ellipsis.
 
 * Layout (ui/render.tlw)
+=layout(app, w, h)= is a pure function returning a =Layout= (the row of each bar, the visualizer, body, list and side pane rectangles); =frame= draws into it and =prepare= reads the list's size from it.
 | Tier | When | Shows |
 |------+------+-------|
 | full | ≥ 60 columns and ≥ 16 rows | title bar, now playing, visualizer (=ui.vis_rows=, at most a third), seek bar, list (+ side pane from 70 columns), status, hints |
@@ -38,3 +53,5 @@ The App's =dirty= flag is set by every =emit=, command and status change. The fr
 
 * Input (ui/input.tlw, ui/controller.tlw)
 =IN.decode= is a pure function from a chunk of bytes to key names: printable UTF-8 characters, control bytes (=C-a= …, =enter=, =tab=, =backspace=), CSI and SS3 sequences (arrows, home/end, page keys, F1-F12, =~= sequences, modifiers from =1;N= as =C-= =M-= =S-= prefixes), Alt as an ESC prefix (=M-x=), a lone ESC, and bracketed paste as one =paste:TEXT= key. Unknown sequences are dropped. The controller sends keys to the open prompt (editing, completion), the open list overlay (movement, pick, close) or the keymap.
+
+The controller is pure too, apart from one small shell. For each key two pure functions read the state before it: =next_ui(app, key)= is the next =UiState= (built on a copy, so the App is untouched until the shell installs it) and =action(app, key)= the one effect the key asks for, an =Action= value: =Run= a command line (and show its result for =config.*= / =status= keys and the palette), =Call= a command with arguments (prompts, pasted locations), =Theme= (the picker previews and restores), =Eq=, =Say= a message, =Repaint=, or =Nothing=. =key()= computes both, assigns =app.ui= and performs the action; =tests/ui/controller_test.tlw= drives every overlay through =next_ui= and =action= alone.

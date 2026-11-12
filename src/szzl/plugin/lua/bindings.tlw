@@ -1,0 +1,145 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.lua.bindings - the `szzl` table of a Lua plugin.
+ *
+ * Each is an @lua function (tallow 0.16), installed in every plugin's
+ * state. They are thin: find the running App (A.instance(); @lua
+ * functions take no App) and the calling plugin (Lua.current_name(), the
+ * state's name), then call the language-neutral API (szzl.plugin.api) or
+ * the host's registration functions (szzl.plugin.host). The Lua-side
+ * helpers (szzl.on, szzl.command, szzl.visualizer, szzl.source,
+ * szzl.http_get) live in the prelude of szzl.plugin.lua.host and call
+ * the underscore functions here. docs/plugins/api.org is the reference.
+ */
+module szzl.plugin.lua.bindings;
+
+uses lua;
+import tallow.lua as Lua;
+import szzl.core.app as A;
+import szzl.plugin.api as API;
+import szzl.plugin.host as PH;
+
+/* show a message on the status line */
+@lua("szzl.notify")
+fn notify(msg: str) {
+	match A.instance() {
+		some app => API.notify(app, Lua.current_name(), msg),
+		none => {}
+	}
+}
+
+/* write to szzl's log */
+@lua("szzl.log")
+fn log(msg: str) {
+	API.log(Lua.current_name(), msg);
+}
+
+/* run a command line and return its result ("error: ..." on failure) */
+@lua("szzl.run")
+fn run(line: str) -> own str {
+	match A.instance() {
+		some app => return API.run(app, line),
+		none => return "error: szzl is not running",
+	}
+}
+
+/* bind a key to a command line */
+@lua("szzl.bind")
+fn bind(key: str, line: str) {
+	match A.instance() {
+		some app => API.bind(app, key, line),
+		none => {}
+	}
+}
+
+/* the playing track's fields ({} when nothing plays) */
+@lua("szzl.track")
+fn track() -> own {str: str} {
+	match A.instance() {
+		some app => return API.track(app),
+		none => return {},
+	}
+}
+
+/* state, volume, position, duration, shuffle, repeat, theme, queue size */
+@lua("szzl.status")
+fn status() -> own {str: str} {
+	match A.instance() {
+		some app => return API.status(app),
+		none => return {},
+	}
+}
+
+/* a configuration value ("" when unset) */
+@lua("szzl.config")
+fn config(key: str) -> own str {
+	match A.instance() {
+		some app => return API.config(app, key),
+		none => return "".dup(),
+	}
+}
+
+/* add a track (a path, file:// or http(s):// URL) to the queue; returns its index */
+@lua("szzl.enqueue")
+fn enqueue(location: str, title: str, play: bool) -> i64 {
+	match A.instance() {
+		some app => return API.enqueue(app, location, title, play),
+		none => return -1,
+	}
+}
+
+/* send an event of the plugin's own to the other plugins ("plugin.NAME") */
+@lua("szzl.emit")
+fn emit(name: str, data: {str: str}) {
+	match A.instance() {
+		some app => API.emit(app, Lua.current_name(), name, data),
+		none => {}
+	}
+}
+
+/* ---- host entry points the prelude uses ---- */
+
+/* the plugin listens to an event: dispatch only sends it what it asked for */
+@lua("szzl._listen")
+fn listen(event: str) {
+	match A.instance() {
+		some app => PH.listen(app, Lua.current_name(), event),
+		none => {}
+	}
+}
+
+/* szzl.command(name, fn, help, args): a command any front end can run */
+@lua("szzl._register_command")
+fn register_command(name: str, args: str, help: str) {
+	match A.instance() {
+		some app => PH.add_command(app, Lua.current_name(), name, args, help),
+		none => {}
+	}
+}
+
+/* szzl.visualizer(name, fn) */
+@lua("szzl._register_visualizer")
+fn register_visualizer(name: str) {
+	match A.instance() {
+		some app => PH.add_visualizer(app, Lua.current_name(), name),
+		none => {}
+	}
+}
+
+/* szzl.source(name, search_fn) */
+@lua("szzl._register_source")
+fn register_source(name: str) {
+	match A.instance() {
+		some app => PH.add_source(app, Lua.current_name(), name),
+		none => {}
+	}
+}
+
+/* szzl.http_get(url, fn(body, status)): only for plugins with the net permission */
+@lua("szzl._http_get")
+fn http_get(url: str, id: i64) {
+	match A.instance() {
+		some app => PH.http_get(app, Lua.current_name(), url, id),
+		none => {}
+	}
+}

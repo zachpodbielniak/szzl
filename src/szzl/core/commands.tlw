@@ -28,7 +28,7 @@ struct Registry {
 	order: own [str],
 }
 
-new :: () -> own Registry
+pure new :: () -> own Registry
 new() = Registry { cmds = {}, order = [] }
 
 /* add or replace a command */
@@ -61,7 +61,7 @@ remove_owner(r, owner) {
 	r.order = keep;
 }
 
-has :: Registry -> str -> bool
+pure has :: Registry -> str -> bool
 has(r, name) = r.cmds.has(name)
 
 /* run a command; unknown names are an error result */
@@ -77,7 +77,7 @@ run(r, app, name, args) {
 }
 
 /* does a result mean failure */
-failed :: str -> bool
+pure failed :: str -> bool
 failed(res) = res.starts_with("error: ")
 
 /*
@@ -85,46 +85,48 @@ failed(res) = res.starts_with("error: ")
  * quotes grouping and backslash escaping inside double quotes:
  *   radio.search "deep house"  ->  ["radio.search", "deep house"]
  */
-split_line :: str -> own [str]
+pure split_line :: str -> own [str]
 split_line(line) {
+	let b = line.bytes();
 	var out: [str] = [];
-	var cur = buf_new();
+	var cur: [u8] = [];
 	var in_word = false;
 	var quote: u8 = 0;
 	var i = 0;
-	while i < line.len() {
-		let ch = line[i];
+	while i < b.len() {
+		let ch = b[i];
 		if quote != 0 {
 			if ch == quote {
 				quote = 0;
-			} else if ch == '\\' && quote == '"' && i + 1 < line.len() {
+			} else if ch == '\\' && quote == '"' && i + 1 < b.len() {
 				i += 1;
-				cur.push_byte(line[i]);
+				cur.push(b[i]);
 			} else {
-				cur.push_byte(ch);
+				cur.push(ch);
 			}
 		} else if ch == '"' || ch == '\'' {
 			quote = ch;
 			in_word = true;
 		} else if ch == ' ' || ch == '\t' {
 			if in_word {
-				out.push(cur.take());
+				out.push(bytes_slice(cur, 0, cur.len()));
+				cur.clear();
 				in_word = false;
 			}
 		} else {
-			cur.push_byte(ch);
+			cur.push(ch);
 			in_word = true;
 		}
 		i += 1;
 	}
 	if in_word {
-		out.push(cur.take());
+		out.push(bytes_slice(cur, 0, cur.len()));
 	}
 	return out;
 }
 
 /* the commands whose name starts with prefix (palette completion) */
-complete :: Registry -> str -> own [str]
+pure complete :: Registry -> str -> own [str]
 complete(r, prefix) {
 	var out: [str] = [];
 	for n in r.order {
@@ -137,7 +139,7 @@ complete(r, prefix) {
 }
 
 /* the commands whose name or help contains every word of q */
-search :: Registry -> str -> own [str]
+pure search :: Registry -> str -> own [str]
 search(r, q) {
 	var out: [str] = [];
 	let words = q.lower().split(" ");

@@ -10,12 +10,12 @@ module szzl.player.eq;
 let BANDS = "29 59 119 237 474 947 1.9k 3.8k 7.5k 15k";
 
 /* the preset names, in cycling order */
-names :: () -> own [str]
+pure names :: () -> own [str]
 names() = ["flat".dup(), "rock".dup(), "pop".dup(), "jazz".dup(), "classical".dup(), "bass".dup(), "treble".dup(),
 	"vocal".dup(), "electronic".dup(), "loudness".dup(), "late-night".dup(), "podcast".dup(), "custom".dup()]
 
 /* the ten gains of a preset; custom (or an unknown name) uses `custom` */
-gains :: str -> [f64] -> own [f64]
+pure gains :: str -> [f64] -> own [f64]
 gains(name, custom) {
 	let g: [f64] = match name {
 		"flat" => [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -53,7 +53,7 @@ gains(name, custom) {
 }
 
 /* the preset after `name` */
-next_name :: str -> own str
+pure next_name :: str -> own str
 next_name(name) {
 	let ns = names();
 	for i, n in ns {
