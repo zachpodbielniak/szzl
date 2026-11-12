@@ -25,19 +25,18 @@ import szzl.ui.input as IN;
 import szzl.ui.state as US;
 import szzl.ui.text as TX;
 
-/* the effect of one key */
+/*
+ * the effect of one key: Run a command line (showing a successful,
+ * non-empty result when `say`), Call a command with arguments, switch
+ * Theme (the picker previews and restores), apply an Eq preset and say
+ * which, Say a status message, Repaint the whole terminal, or Nothing
+ */
 type Action = Nothing
-	/* run a command line; show a successful non-empty result when `say` */
 	| Run { line: own str, say: bool }
-	/* run a command with these arguments */
 	| Call { cmd: own str, args: own [str] }
-	/* switch theme (the picker previews and restores) */
 	| Theme { id: own str }
-	/* apply an EQ preset and say which */
 	| Eq { name: own str }
-	/* a status message */
 	| Say { text: own str }
-	/* repaint the whole terminal */
 	| Repaint;
 
 /* drop the last character (UTF-8 aware) */

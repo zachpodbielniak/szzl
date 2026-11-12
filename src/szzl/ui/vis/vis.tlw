@@ -19,7 +19,6 @@ module szzl.ui.vis.vis;
 import szzl.theme.theme as TH;
 import szzl.ui.screen as SC;
 
-
 /* the built-in modes, in cycling order */
 pure builtin_names :: () -> own [str]
 builtin_names() = ["bars".dup(), "mirror".dup(), "wave".dup(), "dots".dup(), "none".dup()]
