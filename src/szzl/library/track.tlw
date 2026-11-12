@@ -84,12 +84,12 @@ from_location(loc) {
 }
 
 /* a radio station */
-radio :: str -> str -> own Track
+pure radio :: str -> str -> own Track
 radio(url, name) = Track { uri = url.dup(), title = name.dup(), artist = "".dup(), album = "".dup(), duration_ms = 0,
 	kind = Radio, station = name.dup(), now = "".dup(), extra = {} }
 
 /* a copy (queues and views keep their own) */
-copy :: Track -> own Track
+pure copy :: Track -> own Track
 copy(t) {
 	var ex: {str: str} = {};
 	for k in t.extra.keys() {
@@ -100,14 +100,14 @@ copy(t) {
 }
 
 /* can the player seek in it */
-seekable :: Track -> bool
+pure seekable :: Track -> bool
 seekable(t) = match t.kind {
 	Local => true,
 	_ => t.duration_ms > 0,
 }
 
 /* "Artist - Title", the station and its song, or the title */
-display :: Track -> own str
+pure display :: Track -> own str
 display(t) {
 	if t.kind == Radio {
 		if t.now.len() > 0 {
@@ -125,7 +125,7 @@ display(t) {
 }
 
 /* the kind as a word (events, IPC, plugins) */
-kind_name :: Track -> own str
+pure kind_name :: Track -> own str
 kind_name(t) = match t.kind {
 	Local => "local".dup(),
 	Stream => "stream".dup(),
@@ -133,7 +133,7 @@ kind_name(t) = match t.kind {
 }
 
 /* the fields plugins and IPC see */
-fields :: Track -> own {str: str}
+pure fields :: Track -> own {str: str}
 fields(t) {
 	var m: {str: str} = {};
 	m["uri"] = t.uri.dup();
@@ -152,7 +152,7 @@ fields(t) {
 }
 
 /* m:ss or h:mm:ss */
-format_ms :: i64 -> own str
+pure format_ms :: i64 -> own str
 format_ms(ms) {
 	var s = ms / 1000;
 	if s < 0 {

@@ -57,20 +57,20 @@ struct UiState {
 	list_rows: i64,
 }
 
-new :: () -> own UiState
+pure new :: () -> own UiState
 new() = UiState { view = "queue".dup(), pos = {}, overlay = "none".dup(), input = "".dup(), prompt_label = "".dup(),
 	prompt_cmd = "".dup(), filter = {}, items = [], item_cursor = 0, item_scroll = 0, theme_before = "".dup(),
 	browse_dir = "".dup(), browse_entries = [], source_name = "".dup(), source_items = [], side_pane = true, zen = false,
 	list_rows = 10 }
 
 /* the cursor of a view (0 when new) */
-cursor :: UiState -> str -> i64
+pure cursor :: UiState -> str -> i64
 cursor(u, view) = match u.pos[view] {
 	some p => p.cursor,
 	none => 0,
 }
 
-scroll :: UiState -> str -> i64
+pure scroll :: UiState -> str -> i64
 scroll(u, view) = match u.pos[view] {
 	some p => p.scroll,
 	none => 0,
@@ -132,5 +132,5 @@ close(u) {
 }
 
 /* is a typing overlay open (keys go to the input, not the keymap) */
-typing :: UiState -> bool
+pure typing :: UiState -> bool
 typing(u) = u.overlay == "palette" || u.overlay == "search" || u.overlay == "prompt"

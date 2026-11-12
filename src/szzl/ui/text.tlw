@@ -145,7 +145,7 @@ center(s, n, unicode) {
 }
 
 /* does `hay` contain every whitespace-separated word of `needle`, any case */
-matches :: str -> str -> bool
+pure matches :: str -> str -> bool
 matches(hay, needle) {
 	let h = hay.lower();
 	for w in needle.lower().split(" ") {

@@ -166,7 +166,7 @@ warn(app, msg) {
 
 /* the fields of an event as plugins and IPC see them: its own fields,
  * the current track (track.*) and the playback state */
-event_fields :: App -> EV.Event -> own {str: str}
+pure event_fields :: App -> EV.Event -> own {str: str}
 event_fields(app, e) {
 	var m = EV.own_fields(e);
 	match Q.current(app.queue) {
@@ -200,13 +200,13 @@ emit(app, e) {
 /* ---- playback ---- */
 
 /* stopped, playing or paused */
-state :: App -> own str
+pure state :: App -> own str
 state(app) = match app.player {
 	some p => p.state.dup(),
 	none => "stopped".dup(),
 }
 
-volume :: App -> i64
+pure volume :: App -> i64
 volume(app) = match app.player {
 	some p => p.volume,
 	none => C.get_int(app.cfg, "audio.volume"),
@@ -345,7 +345,7 @@ set_muted(app, m) {
 	emit(app, VolumeChange);
 }
 
-muted :: App -> bool
+pure muted :: App -> bool
 muted(app) = match app.player {
 	some p => p.muted,
 	none => false,

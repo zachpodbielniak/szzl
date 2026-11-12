@@ -27,7 +27,7 @@ struct Server {
 	subs: own {i64: str},
 }
 
-new :: () -> own Server
+pure new :: () -> own Server
 new() = Server { path = "".dup(), subs = {} }
 
 /* the socket path from the config (empty: the default) */

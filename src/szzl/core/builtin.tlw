@@ -36,7 +36,7 @@ fn add(app: A.App, name: str, args: str, help: str, run: own fn(A.App, [str]) ->
 }
 
 /* the first argument, or d */
-fn arg0(args: [str], d: str) -> own str {
+pure fn arg0(args: [str], d: str) -> own str {
 	if args.len() > 0 {
 		return args[0].dup();
 	}
@@ -44,10 +44,10 @@ fn arg0(args: [str], d: str) -> own str {
 }
 
 /* the arguments joined back into one string */
-fn rest(args: [str]) -> own str = args.join(" ")
+pure fn rest(args: [str]) -> own str = args.join(" ")
 
 /* on/off/toggle arguments against the current value */
-fn switch_arg(args: [str], cur: bool) -> bool {
+pure fn switch_arg(args: [str], cur: bool) -> bool {
 	let a = arg0(args, "toggle");
 	if a == "on" || a == "true" || a == "1" {
 		return true;

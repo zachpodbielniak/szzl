@@ -29,17 +29,17 @@ struct Queue {
 	name: own str,
 }
 
-new :: () -> own Queue
+pure new :: () -> own Queue
 new() = Queue { tracks = [], pos = -1, upnext = [], shuffle = false, order = [], order_pos = -1, repeat = Off, name = "queue".dup() }
 
-repeat_name :: Repeat -> own str
+pure repeat_name :: Repeat -> own str
 repeat_name(r) = match r {
 	Off => "off".dup(),
 	All => "all".dup(),
 	One => "one".dup(),
 }
 
-repeat_parse :: str -> Repeat
+pure repeat_parse :: str -> Repeat
 repeat_parse(s) = match s {
 	"all" => All,
 	"one" => One,
@@ -47,18 +47,18 @@ repeat_parse(s) = match s {
 }
 
 /* off -> all -> one -> off */
-repeat_cycle :: Repeat -> Repeat
+pure repeat_cycle :: Repeat -> Repeat
 repeat_cycle(r) = match r {
 	Off => All,
 	All => One,
 	One => Off,
 }
 
-len :: Queue -> i64
+pure len :: Queue -> i64
 len(q) = q.tracks.len()
 
 /* the current track, if any */
-current :: Queue -> ?TR.Track
+pure current :: Queue -> ?TR.Track
 current(q) {
 	if q.pos < 0 || q.pos >= q.tracks.len() {
 		return none;

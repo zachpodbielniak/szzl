@@ -17,7 +17,7 @@ module szzl.ui.keymap;
 import szzl.config.config as C;
 
 /* the built-in bindings, in help order */
-defaults :: () -> own [(str, str)]
+pure defaults :: () -> own [(str, str)]
 defaults() = [
 	("space", "player.toggle"), ("s", "player.stop"), ("n", "player.next"), ("p", "player.prev"),
 	(">", "player.next"), ("<", "player.prev"),
@@ -41,7 +41,7 @@ defaults() = [
 ]
 
 /* the defaults with the config's keys.* applied */
-build :: C.Config -> own {str: str}
+pure build :: C.Config -> own {str: str}
 build(cfg) {
 	var m: {str: str} = {};
 	for kv in defaults() {
@@ -64,7 +64,7 @@ build(cfg) {
 }
 
 /* the keys bound to a command line, shortest first ("n", ">") */
-keys_for :: {str: str} -> str -> own [str]
+pure keys_for :: {str: str} -> str -> own [str]
 keys_for(km, cmd) {
 	var ks: [str] = [];
 	for len in 1..12 {

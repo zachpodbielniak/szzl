@@ -28,7 +28,7 @@ struct Config {
 }
 
 /* the defaults alone */
-defaults :: () -> own Config
+pure defaults :: () -> own Config
 defaults() {
 	var v: {str: str} = {};
 	for key in S.keys() {
@@ -38,7 +38,7 @@ defaults() {
 }
 
 /* list defaults are written with commas; store lists with LIST_SEP */
-fn normalize(kind: str, value: str) -> own str {
+pure fn normalize(kind: str, value: str) -> own str {
 	if kind == "list" && !value.contains(Y.LIST_SEP) {
 		var items: [str] = [];
 		for x in value.split(",") {
@@ -53,7 +53,7 @@ fn normalize(kind: str, value: str) -> own str {
 }
 
 /* the schema entry for a key */
-fn key_of(ks: [S.Key], name: str) -> ?S.Key {
+pure fn key_of(ks: [S.Key], name: str) -> ?S.Key {
 	for x in ks {
 		if x.name == name {
 			return some x;
@@ -116,23 +116,23 @@ load(path) {
 
 /* ---- typed getters ---- */
 
-get :: Config -> str -> own str
+pure get :: Config -> str -> own str
 get(cfg, name) = (cfg.values[name] ?? "").dup()
 
-get_int :: Config -> str -> i64
+pure get_int :: Config -> str -> i64
 get_int(cfg, name) = (cfg.values[name] ?? "0").parse_i64() ?? 0
 
-get_bool :: Config -> str -> bool
+pure get_bool :: Config -> str -> bool
 get_bool(cfg, name) = (cfg.values[name] ?? "false") == "true"
 
-get_f64 :: Config -> str -> f64
+pure get_f64 :: Config -> str -> f64
 get_f64(cfg, name) = (cfg.values[name] ?? "0").parse_f64() ?? 0.0
 
-get_list :: Config -> str -> own [str]
+pure get_list :: Config -> str -> own [str]
 get_list(cfg, name) = Y.list_of(cfg.values[name] ?? "")
 
 /* every key under a prefix, without it: under(cfg, "keys.") -> {"space": "player.toggle"} */
-under :: Config -> str -> own {str: str}
+pure under :: Config -> str -> own {str: str}
 under(cfg, prefix) {
 	var out: {str: str} = {};
 	for name in cfg.values.keys() {

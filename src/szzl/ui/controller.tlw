@@ -36,7 +36,7 @@ fn backspace(s: str) -> own str {
 }
 
 /* drop the last word */
-fn delete_word(s: str) -> own str {
+pure fn delete_word(s: str) -> own str {
 	let t = s.trim();
 	match t.rfind(" ") {
 		some i => return t[0..i + 1],

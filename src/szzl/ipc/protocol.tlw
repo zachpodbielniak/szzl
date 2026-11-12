@@ -94,7 +94,7 @@ struct Request {
 	events: own [str],
 }
 
-fn bad(msg: str) -> own Request = Request { kind = "invalid".dup(), cmd = msg.dup(), args = [], events = [] }
+pure fn bad(msg: str) -> own Request = Request { kind = "invalid".dup(), cmd = msg.dup(), args = [], events = [] }
 
 /* the strings of a JSON array member (non-strings are skipped) */
 fn strings_of(o: Json.Object, member: str) -> own [str] {

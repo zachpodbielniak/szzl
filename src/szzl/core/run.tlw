@@ -131,7 +131,7 @@ fn tick(app: A.App) -> bool {
 }
 
 /* the frame interval in ms (ui.fps, 1..120) */
-fn interval(app: A.App) -> u32 {
+pure fn interval(app: A.App) -> u32 {
 	var fps = C.get_int(app.cfg, "ui.fps");
 	if fps < 1 {
 		fps = 1;

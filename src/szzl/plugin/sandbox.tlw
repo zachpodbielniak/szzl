@@ -21,7 +21,7 @@ module szzl.plugin.sandbox;
 import tallow.lua as Lua;
 
 /* the permissions a plugin's header asks for (the first 20 lines) */
-permissions :: str -> own [str]
+pure permissions :: str -> own [str]
 permissions(text) {
 	var out: [str] = [];
 	for i, line in text.lines() {
@@ -54,7 +54,7 @@ permissions(text) {
 	return out;
 }
 
-fn has(ps: [str], p: str) -> bool {
+pure fn has(ps: [str], p: str) -> bool {
 	for x in ps {
 		if x == p {
 			return true;
@@ -64,7 +64,7 @@ fn has(ps: [str], p: str) -> bool {
 }
 
 /* the globals a plugin with these permissions loses */
-removed :: [str] -> own [str]
+pure removed :: [str] -> own [str]
 removed(perms) {
 	var out: [str] = ["debug".dup(), "os.exit".dup()];
 	if !has(perms, "io") {
@@ -88,5 +88,5 @@ apply(st, perms) {
 }
 
 /* may the plugin use the network */
-may_net :: [str] -> bool
+pure may_net :: [str] -> bool
 may_net(perms) = has(perms, "net")

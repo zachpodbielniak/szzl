@@ -30,7 +30,7 @@ extern include "yaml-glib.h";
 let LIST_SEP = "\x1f";
 
 /* split a flattened list value ("" is the empty list) */
-list_of :: str -> own [str]
+pure list_of :: str -> own [str]
 list_of(v) {
 	if v.len() == 0 {
 		return [];
@@ -39,7 +39,7 @@ list_of(v) {
 }
 
 /* join list items into a flattened value */
-list_value :: [str] -> own str
+pure list_value :: [str] -> own str
 list_value(xs) = xs.join(LIST_SEP)
 
 /* the text of a scalar node ("" for null) */
@@ -69,7 +69,7 @@ fn all_scalars(s: YamlGlib.Sequence) -> bool {
 }
 
 /* join a key path */
-fn join_key(prefix: str, k: str) -> own str {
+pure fn join_key(prefix: str, k: str) -> own str {
 	if prefix.len() == 0 {
 		return k.dup();
 	}
@@ -151,7 +151,7 @@ flatten_file(path) {
 }
 
 /* the item count of a flattened sequence of mappings ("stations" -> 3) */
-count_of :: {str: str} -> str -> i64
+pure count_of :: {str: str} -> str -> i64
 count_of(m, key) = (m["${key}.#"] ?? "0").parse_i64() ?? 0
 
 /* ---- writing ---- */
@@ -190,7 +190,7 @@ quote_list(xs) {
 }
 
 /* is s safe as a plain YAML key (letters, digits, - _ .) */
-plain_key :: str -> bool
+pure plain_key :: str -> bool
 plain_key(s) {
 	if s.len() == 0 {
 		return false;

@@ -54,12 +54,12 @@ new :: () -> own RadioState
 new() = RadioState { query = "".dup(), results = [], busy = false, favorites = [], last_url = "".dup(), last_name = "".dup(),
 	server = "".dup(), path = P.data_dir().path_join("radio.yaml") }
 
-copy :: Station -> own Station
+pure copy :: Station -> own Station
 copy(s) = Station { name = s.name.dup(), url = s.url.dup(), country = s.country.dup(), tags = s.tags.dup(),
 	codec = s.codec.dup(), bitrate = s.bitrate, votes = s.votes, uuid = s.uuid.dup() }
 
 /* the queue entry for a station */
-to_track :: Station -> own TR.Track
+pure to_track :: Station -> own TR.Track
 to_track(s) {
 	var t = TR.radio(s.url, s.name);
 	t.extra["country"] = s.country.dup();
@@ -73,7 +73,7 @@ to_track(s) {
 }
 
 /* one line for the list: name, country, codec/bitrate, tags */
-line :: Station -> own str
+pure line :: Station -> own str
 line(s) {
 	var meta: [str] = [];
 	if s.country.len() > 0 {
@@ -96,7 +96,7 @@ line(s) {
 }
 
 /* is the url a favourite */
-is_favorite :: RadioState -> str -> bool
+pure is_favorite :: RadioState -> str -> bool
 is_favorite(r, url) {
 	for f in r.favorites {
 		if f.url == url {

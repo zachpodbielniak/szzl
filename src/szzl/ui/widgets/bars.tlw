@@ -18,11 +18,11 @@ import szzl.ui.screen as SC;
 import szzl.ui.text as TX;
 
 /* a theme colour */
-col :: A.App -> str -> i64
+pure col :: A.App -> str -> i64
 col(app, role) = TH.color(app.theme, role)
 
 /* the background of the main area (-1 when the theme is transparent) */
-base_bg :: A.App -> i64
+pure base_bg :: A.App -> i64
 base_bg(app) = match app.theme.transparent {
 	true => -1,
 	false => col(app, "base"),
@@ -60,7 +60,7 @@ header(app, y, w) {
 }
 
 /* the state glyph */
-fn glyph(app: A.App) -> own str {
+pure fn glyph(app: A.App) -> own str {
 	let st = A.state(app);
 	if app.screen.unicode {
 		return match st {
@@ -77,7 +77,7 @@ fn glyph(app: A.App) -> own str {
 }
 
 /* the time text: "1:23 / 4:56", "-3:33 / 4:56", or "live" */
-time_text :: A.App -> own str
+pure time_text :: A.App -> own str
 time_text(app) {
 	if app.position_ms < 0 {
 		return "".dup();

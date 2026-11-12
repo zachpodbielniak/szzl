@@ -19,12 +19,12 @@ struct Key {
 	doc: own str,
 }
 
-fn k(name: str, kind: str, d: str, doc: str) -> own Key {
+pure fn k(name: str, kind: str, d: str, doc: str) -> own Key {
 	return Key { name = name.dup(), kind = kind.dup(), default_ = d.dup(), doc = doc.dup() };
 }
 
 /* the schema, in documentation order */
-keys :: () -> own [Key]
+pure keys :: () -> own [Key]
 keys() {
 	var ks: [Key] = [];
 	/* audio */
@@ -80,7 +80,7 @@ keys() {
 }
 
 /* is `name` a schema key or inside an open map */
-known :: [Key] -> str -> bool
+pure known :: [Key] -> str -> bool
 known(ks, name) {
 	if name.starts_with("keys.") || name.starts_with("plugins.settings.") {
 		return true;
@@ -94,7 +94,7 @@ known(ks, name) {
 }
 
 /* does `value` fit the key's type; the problem otherwise ("" when fine) */
-check :: Key -> str -> own str
+pure check :: Key -> str -> own str
 check(key, value) {
 	let kind = key.kind;
 	if kind == "int" {

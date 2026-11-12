@@ -29,7 +29,7 @@ import szzl.ui.widgets.list as L;
 import szzl.ui.widgets.sidepane as SP;
 
 /* the spectrum to draw (empty when stopped) */
-fn bands(app: A.App) -> own [f64] {
+pure fn bands(app: A.App) -> own [f64] {
 	match app.player {
 		some p => {
 			if p.state == "playing" || p.state == "paused" {

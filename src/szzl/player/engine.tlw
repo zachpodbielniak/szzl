@@ -265,5 +265,5 @@ set_eq(p, gains) {
 }
 
 /* is the equalizer available */
-has_eq :: Player -> bool
+pure has_eq :: Player -> bool
 has_eq(p) = p.eq != none

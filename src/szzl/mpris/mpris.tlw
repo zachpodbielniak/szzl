@@ -22,11 +22,11 @@ struct Mpris {
 	on: bool,
 }
 
-new :: () -> own Mpris
+pure new :: () -> own Mpris
 new() = Mpris { on = false }
 
 /* the state MPRIS properties are read from */
-status :: A.App -> own {str: str}
+pure status :: A.App -> own {str: str}
 status(app) {
 	var m: {str: str} = {};
 	let st = A.state(app);

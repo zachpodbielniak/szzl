@@ -28,7 +28,7 @@ struct Registry {
 	order: own [str],
 }
 
-new :: () -> own Registry
+pure new :: () -> own Registry
 new() = Registry { cmds = {}, order = [] }
 
 /* add or replace a command */
@@ -61,7 +61,7 @@ remove_owner(r, owner) {
 	r.order = keep;
 }
 
-has :: Registry -> str -> bool
+pure has :: Registry -> str -> bool
 has(r, name) = r.cmds.has(name)
 
 /* run a command; unknown names are an error result */
@@ -77,7 +77,7 @@ run(r, app, name, args) {
 }
 
 /* does a result mean failure */
-failed :: str -> bool
+pure failed :: str -> bool
 failed(res) = res.starts_with("error: ")
 
 /*
@@ -124,7 +124,7 @@ split_line(line) {
 }
 
 /* the commands whose name starts with prefix (palette completion) */
-complete :: Registry -> str -> own [str]
+pure complete :: Registry -> str -> own [str]
 complete(r, prefix) {
 	var out: [str] = [];
 	for n in r.order {
@@ -137,7 +137,7 @@ complete(r, prefix) {
 }
 
 /* the commands whose name or help contains every word of q */
-search :: Registry -> str -> own [str]
+pure search :: Registry -> str -> own [str]
 search(r, q) {
 	var out: [str] = [];
 	let words = q.lower().split(" ");

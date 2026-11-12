@@ -24,7 +24,7 @@ import szzl.playlist.m3u as M3U;
 import szzl.playlist.pls as PLS;
 
 /* is the location a playlist file szzl can read */
-is_playlist :: str -> bool
+pure is_playlist :: str -> bool
 is_playlist(loc) {
 	let l = loc.lower();
 	return l.ends_with(".m3u") || l.ends_with(".m3u8") || l.ends_with(".pls") || l.ends_with(".yaml") || l.ends_with(".yml");
@@ -83,7 +83,7 @@ parse(text, base, exts) {
 	return (name, out);
 }
 
-fn resolve(loc: str, base: str) -> own str {
+pure fn resolve(loc: str, base: str) -> own str {
 	if loc.contains("://") || loc.starts_with("/") {
 		return loc.dup();
 	}

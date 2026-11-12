@@ -322,7 +322,7 @@ reload(app) {
 }
 
 /* the plugin named name */
-find :: A.App -> str -> ?Plugin
+pure find :: A.App -> str -> ?Plugin
 find(app, name) {
 	for p in app.plugins {
 		if p.name == name {
@@ -333,7 +333,7 @@ find(app, name) {
 }
 
 /* does plugin p listen to event */
-fn listens(p: Plugin, event: str) -> bool {
+pure fn listens(p: Plugin, event: str) -> bool {
 	for e in p.events {
 		if e == event || e == "*" {
 			return true;
@@ -390,7 +390,7 @@ visualize(app, vis, w, h, bands) {
 }
 
 /* every visualizer plugins registered */
-visualizer_names :: A.App -> own [str]
+pure visualizer_names :: A.App -> own [str]
 visualizer_names(app) {
 	var out: [str] = [];
 	for p in app.plugins {
@@ -416,7 +416,7 @@ search_source(app, source, q) {
 }
 
 /* every source plugins registered */
-source_names :: A.App -> own [str]
+pure source_names :: A.App -> own [str]
 source_names(app) {
 	var out: [str] = [];
 	for p in app.plugins {
