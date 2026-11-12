@@ -1,0 +1,20 @@
+#+title: IPC
+#+description: Controlling szzl from outside: the control socket, the szzl ctl client, MPRIS and Emacs
+#+authors: Zach Podbielniak
+#+categories: szzl docs ipc
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+A running szzl (interface or =--daemon=) listens on a Unix socket for JSON lines and owns an MPRIS 2 name on the session bus. Both route into the same command registry as keys, so scripts, status bars, media keys and editors control exactly what you control at the keyboard, and subscribers receive every event as it happens.
+
+* Pages
+- [[file:protocol.org][Protocol]] :: requests, replies and event lines.
+- [[file:cli-client.org][CLI client]] :: =szzl ctl=, =szzl status=, =szzl subscribe=, and scripting with them.
+- [[file:mpris.org][MPRIS]] :: properties and methods, playerctl, media keys.
+- [[file:emacs.org][Emacs]] :: driving szzl from cmacs / GNU Emacs.
+
+Configuration: [[file:../configuration/ipc.org][IPC and MPRIS configuration]].
+
+Back to [[file:../00_index.org][the documentation index]].

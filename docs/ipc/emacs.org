@@ -1,0 +1,163 @@
+#+title: Driving szzl from Emacs
+#+description: Controlling szzl from cmacs or GNU Emacs over the control socket, with keys and a live mode-line string
+#+authors: Zach Podbielniak
+#+categories: szzl docs ipc emacs
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The control socket speaks JSON lines ([[file:protocol.org][protocol]]), which Emacs reaches with =make-network-process :family 'local= — no shell, no external client. The package below gives interactive commands (bindable under a prefix), a completing =szzl-command= that runs any szzl command, and a subscription that keeps =szzl-mode-line-string= current for the mode line (or a gowl bar fed from Emacs). It works the same in cmacs and GNU Emacs 29+ (=json-serialize= / =json-parse-string=).
+
+* The package
+#+begin_src emacs-lisp
+;;; szzl.el --- control the szzl music player -*- lexical-binding: t; -*-
+
+;; SPDX-License-Identifier: AGPL-3.0-or-later
+
+;;; Commentary:
+;; Talk to a running szzl over its control socket: run commands,
+;; and follow events to show what plays in the mode line.
+
+;;; Code:
+
+(require 'json)
+(require 'subr-x)
+
+(defgroup szzl nil
+  "Control the szzl music player."
+  :group 'multimedia
+  :prefix "szzl-")
+
+(defcustom szzl-socket
+  (or (getenv "SZZL_SOCKET")
+      (expand-file-name "szzl.sock" (or (getenv "XDG_RUNTIME_DIR") "/tmp")))
+  "Path of szzl's control socket."
+  :type 'file)
+
+(defcustom szzl-mode-line-format "♫ %s"
+  "Format of `szzl-mode-line-string'; %s is the track's display text."
+  :type 'string)
+
+(defvar szzl-mode-line-string ""
+  "What szzl plays, for `global-mode-string' or a bar.")
+(put 'szzl-mode-line-string 'risky-local-variable t)
+
+(defvar szzl--subscription nil
+  "The process subscribed to szzl's events, if any.")
+
+(defun szzl--request (request)
+  "Send REQUEST to szzl and return the parsed reply.
+REQUEST is an alist serialised as JSON, or a string sent as a bare command line."
+  (let* ((reply nil)
+         (proc (make-network-process
+                :name "szzl" :family 'local :service szzl-socket
+                :coding 'utf-8 :noquery t
+                :filter (lambda (_proc out) (setq reply (concat reply out))))))
+    (unwind-protect
+        (progn
+          (process-send-string proc (concat (if (stringp request) request (json-serialize request)) "\n"))
+          (while (and (process-live-p proc)
+                      (not (and reply (string-suffix-p "\n" reply))))
+            (accept-process-output proc 2))
+          (json-parse-string (string-trim (or reply "{}"))
+                             :object-type 'alist :null-object nil))
+      (delete-process proc))))
+
+(defun szzl-run (name &rest args)
+  "Run szzl command NAME with string ARGS; return its result or signal an error."
+  (let ((reply (szzl--request `((cmd . ,name) (args . ,(vconcat args))))))
+    (if (eq (alist-get 'ok reply) t)
+        (alist-get 'result reply)
+      (user-error "szzl: %s" (alist-get 'error reply)))))
+
+(defun szzl-command (line)
+  "Run a szzl command LINE, with completion on command names."
+  (interactive
+   (list (completing-read
+          "szzl: "
+          (mapcar (lambda (c) (alist-get 'name c))
+                  (alist-get 'commands (szzl--request '((commands . t))))))))
+  (let ((reply (szzl--request line)))
+    (message "szzl: %s" (or (alist-get 'result reply) (alist-get 'error reply) ""))))
+
+(defun szzl-toggle () "Play or pause." (interactive) (szzl-run "player.toggle"))
+(defun szzl-next () "Next track." (interactive) (szzl-run "player.next"))
+(defun szzl-prev () "Previous track." (interactive) (szzl-run "player.prev"))
+(defun szzl-volume-up () "Louder." (interactive) (message "szzl volume %s" (szzl-run "volume.up")))
+(defun szzl-volume-down () "Quieter." (interactive) (message "szzl volume %s" (szzl-run "volume.down")))
+
+(defun szzl-radio-tag (tag)
+  "Search szzl's radio for TAG."
+  (interactive "sRadio tag: ")
+  (szzl-run "radio.tag" tag))
+
+(defun szzl-add (location)
+  "Queue LOCATION (a file, directory, playlist or URL) in szzl."
+  (interactive "fAdd to szzl: ")
+  (szzl-run "queue.add" (expand-file-name location)))
+
+(defun szzl--event-filter (proc output)
+  "Update the mode line from event lines in OUTPUT of PROC."
+  (let ((buffered (concat (process-get proc 'szzl-partial) output)))
+    (while (string-match "\n" buffered)
+      (let* ((line (substring buffered 0 (match-beginning 0)))
+             (msg (ignore-errors (json-parse-string line :object-type 'alist)))
+             (fields (alist-get 'fields msg)))
+        (setq buffered (substring buffered (match-end 0)))
+        (when fields
+          (let ((state (alist-get 'state fields))
+                (shown (alist-get 'track.display fields)))
+            (setq szzl-mode-line-string
+                  (if (or (equal state "stopped") (null shown) (string-empty-p shown))
+                      ""
+                    (format szzl-mode-line-format shown)))
+            (force-mode-line-update t)))))
+    (process-put proc 'szzl-partial buffered)))
+
+(defun szzl-follow ()
+  "Subscribe to szzl's events and keep `szzl-mode-line-string' current."
+  (interactive)
+  (szzl-unfollow)
+  (setq szzl--subscription
+        (make-network-process
+         :name "szzl-events" :family 'local :service szzl-socket
+         :coding 'utf-8 :noquery t :filter #'szzl--event-filter
+         :sentinel (lambda (_p _e) (setq szzl-mode-line-string "") (force-mode-line-update t))))
+  (process-send-string
+   szzl--subscription
+   (concat (json-serialize '((subscribe . ["track.change" "track.title" "playback.state" "app.quit"]))) "\n")))
+
+(defun szzl-unfollow ()
+  "Stop following szzl's events."
+  (interactive)
+  (when (process-live-p szzl--subscription)
+    (delete-process szzl--subscription))
+  (setq szzl--subscription nil))
+
+(defvar-keymap szzl-prefix-map
+  :doc "Keys for szzl."
+  "SPC" #'szzl-toggle
+  "n" #'szzl-next
+  "p" #'szzl-prev
+  "+" #'szzl-volume-up
+  "-" #'szzl-volume-down
+  "r" #'szzl-radio-tag
+  "a" #'szzl-add
+  ":" #'szzl-command
+  "f" #'szzl-follow)
+
+(provide 'szzl)
+;;; szzl.el ends here
+#+end_src
+
+* Using it
+#+begin_src emacs-lisp
+(require 'szzl)
+(keymap-global-set "C-c m" szzl-prefix-map)      ; C-c m SPC, C-c m n, C-c m : ...
+(add-to-list 'global-mode-string '(:eval szzl-mode-line-string) t)
+(szzl-follow)                                     ; after szzl has started
+#+end_src
+- =C-c m := completes over every command, plugin commands included, and accepts a full command line (=radio.search "deep house"=).
+- In cmacs with gowl, =szzl-mode-line-string= can feed the bar, and szzl itself can run in a =gst= or vterm window: =szzl --daemon= in the background works too, since every command is reachable from here.
+- The subscription ends when szzl quits; call =szzl-follow= again after restarting it (or from a timer).

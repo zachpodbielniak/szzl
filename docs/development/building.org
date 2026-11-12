@@ -1,0 +1,60 @@
+#+title: Building
+#+description: The three-file make setup, every target and option, the tallow toolchain and the generated YamlGlib GIR
+#+authors: Zach Podbielniak
+#+categories: szzl docs development build
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+GNU make with three files: =config.mk= (every option, version, paths, flags, dependencies, =show-config=, =print-deps=), =rules.mk= (how each file is made, install, clean) and =Makefile= (the targets people type). The pipeline:
+#+begin_example
+src/**/*.tlw + build/<type>/gen/szzl/core/build_info.tlw + build/gir/YamlGlib-1.0.gir
+   │  tallow render -I src -I build/<type>/gen src/main.tlw
+   v
+build/<type>/szzl.c   (one C file, the whole program)
+   │  gcc -std=gnu89 -Wall -Wextra -Wformat=2 -Wshadow -Isrc/c  + pkg-config flags + libtallow-rt
+   v
+build/<type>/szzl
+#+end_example
+The build must stay warning-free.
+
+* Targets
+| Target | Does |
+|--------+------|
+| =make= / =make all= | =build/release/szzl= |
+| =make tests= (=test=) | build and run every test suite, then the docs check and ShellCheck ([[file:testing.org][testing]]) |
+| =make test-live= | tests that need the network |
+| =make check-deps= | tallow version, every pkg-config package, g-ir-scanner, the submodule; prints the Fedora packages when something is missing |
+| =make show-config= | version, build type, paths, tallow, runtime, GIR path, dependencies |
+| =make print-deps= | Fedora packages: tools, libraries, runtime |
+| =make fmt-check= | =tallow fmt --check= on the sources and tests |
+| =make install= / =uninstall= | with =PREFIX= (default =/usr/local=) and =DESTDIR= |
+| =make clean= | removes =build/<type>= |
+| =make clean-all= | removes =build/= (including the generated GIR) |
+| =make help= | the target summary |
+
+* Options
+| Variable | Default | Effect |
+|----------+---------+--------|
+| =DEBUG=1= | 0 | =-O0 -g3= into =build/debug= |
+| =ASAN=1= | 0 | AddressSanitizer |
+| =UBSAN=1= | 0 | UndefinedBehaviorSanitizer |
+| =V=1= | 0 | show commands |
+| =PREFIX=, =BINDIR=, =DATADIR=, =PKGDATADIR=, =APPSDIR=, =DESTDIR= | =/usr/local=… | install locations |
+| =TALLOW= | =tallow= on PATH, else =$(TALLOW_DIR)/build/release/tallow= | the compiler |
+| =TALLOW_DIR= | =../tallow= | a tallow source tree |
+Sanitizer builds share the build-type directory: run =make clean DEBUG=1= before switching =ASAN= on or off.
+
+* The tallow toolchain
+szzl requires tallow >= =TALLOW_MIN= (0.16.0). When =pkg-config tallow-rt-1.0= works (an installed tallow), its flags are used; otherwise the runtime comes from the source tree (=-I$(TALLOW_DIR)/src/runtime=, =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a=). =check-deps= compares versions with =sort -V=.
+
+* Generated files
+- =build/<type>/gen/szzl/core/build_info.tlw= :: from =src/szzl/core/build_info.tlw.in= by sed: =VERSION=, =VERSION_FULL= (with git hash and =-UNSTAGED= when dirty), =PLUGIN_API_VERSION=, =PKGDATADIR=, the source tree's =data= and =plugins/examples= paths. Rewritten only when its content changes, so builds stay incremental.
+- =build/gir/YamlGlib-1.0.gir= :: yaml-glib installs no GIR, so =make -C deps/yaml-glib BUILD_GIR=1 gir= builds one (and, as a side effect, the library in the submodule's own =build/=), copied here; =TALLOW_GIR_PATH= points tallow at it. The GIR names no C header, so =szzl.config.yaml= adds =extern include "yaml-glib.h"= and =uses pkg "yaml-glib-1.0"=.
+
+* Dependencies
+=DEPS_REQUIRED=: glib-2.0, gobject-2.0, gio-2.0, gio-unix-2.0, json-glib-1.0, libsoup-3.0, gstreamer-1.0, yaml-glib-1.0, luajit. Fedora packages: [[file:../getting-started/installing.org][installing]]. Never install packages on an image-based host by hand; add them to the image.
+
+* C helpers
+=src/c/*.h= are included by the generated C through =extern include=; =-Isrc/c= is in =CFLAGS=. They are static (the program is one translation unit). See [[file:tallow-gaps.org][Tallow gaps]].

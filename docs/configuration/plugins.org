@@ -1,0 +1,36 @@
+#+title: Plugin configuration
+#+description: Enabling plugins, extra directories, disabling, trust, and per-plugin settings
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration plugins
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Plugins are Lua files loaded at start ([[file:../plugins/00_index.org][plugins]]). The =plugins.*= keys switch them on or off, add directories, disable single plugins, decide whether approval is required, and carry each plugin's settings. Reference: [[file:reference.org::#plugins][plugins]].
+
+#+begin_src yaml
+plugins:
+  enabled: true
+  dirs: ["~/src/szzl-plugins"]   # searched after ~/.config/szzl/plugins
+  disabled: [notify-send]        # never loaded
+  require_trust: true            # only plugins approved with `szzl plugins trust`
+  settings:
+    now-playing:
+      file: "~/.cache/szzl/now-playing.txt"
+      format: "{artist} - {title}"
+    auto-eq:
+      default: flat
+#+end_src
+
+* Discovery
+Each directory is searched for =NAME.lua= and =NAME/init.lua=; the first plugin with a name wins (the config directory's =plugins/= comes first). =szzl plugins list= shows every plugin found with its status (=ok=, =untrusted=, =disabled=, =error: …=), its permissions and its path.
+
+* Trust
+With =require_trust= (the default), a plugin is loaded only when the SHA-256 of its current text matches the one recorded by =szzl plugins trust NAME= in =$XDG_DATA_HOME/szzl/trust.yaml=. Editing the file needs a new approval. At start, unapproved plugins are named on the status line. See [[file:../plugins/sandbox-and-trust.org][sandbox and trust]].
+
+* Settings
+=plugins.settings.NAME= is a map of strings the plugin reads as =szzl.settings=. Values are always strings; the plugin converts numbers itself. A plugin can also read any config key with =szzl.config("ui.theme")=.
+
+* At run time
+=plugins.reload= (or =:plugins.reload=) unloads every plugin and loads them again, picking up edited files (if still trusted) and new ones. =plugins.list= shows the loaded ones.

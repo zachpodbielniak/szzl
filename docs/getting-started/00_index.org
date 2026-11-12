@@ -1,0 +1,14 @@
+#+title: Getting started
+#+description: Installing szzl, running it the first time, and a short tour
+#+authors: Zach Podbielniak
+#+categories: szzl docs getting-started
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Pages
+- [[file:installing.org][Installing]] :: Fedora packages, tallow 0.16, the submodule, building and installing.
+- [[file:first-run.org][First run]] :: playing something, where files go, the config file.
+- [[file:quick-tour.org][Quick tour]] :: the screen, the views, the keys that matter, radio, plugins, scripting.
+
+Back to [[file:../00_index.org][the documentation index]].

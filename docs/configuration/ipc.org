@@ -1,0 +1,27 @@
+#+title: IPC and MPRIS configuration
+#+description: The control socket and the MPRIS D-Bus player
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration ipc
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl listens on a Unix socket for JSON commands ([[file:../ipc/protocol.org][protocol]]) and publishes itself on the session bus as an MPRIS 2 player ([[file:../ipc/mpris.org][MPRIS]]). Both are on by default. Reference: [[file:reference.org::#ipc][ipc]], [[file:reference.org::#mpris][mpris]].
+
+#+begin_src yaml
+ipc:
+  enabled: true
+  socket: ""          # empty: $SZZL_SOCKET, else $XDG_RUNTIME_DIR/szzl.sock
+mpris:
+  enabled: true
+#+end_src
+
+* The socket
+- Mode 0600: only your user can connect.
+- A stale socket file from a crashed szzl is replaced at start. Two instances on the same path would fight over it: give a second one =--socket PATH= (or =--no-ipc=).
+- The client commands (=szzl ctl=, =status=, =subscribe=) read the same setting, so pass the same =--socket= or =SZZL_SOCKET= to them.
+- Removed when szzl quits.
+
+* MPRIS
+Owns =org.mpris.MediaPlayer2.szzl= on the session bus. A second szzl does not wait for the name, so only the first instance is reachable by media keys. =--no-mpris= turns it off for one run.

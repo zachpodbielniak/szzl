@@ -1,0 +1,33 @@
+#+title: Logging configuration
+#+description: The log file and its level
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration logging
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The interface owns the terminal, so szzl writes what happens to a plain text log instead. Reference: [[file:reference.org::#log][log]].
+
+#+begin_src yaml
+log:
+  level: info        # error, warning, info, debug
+  file: ""           # empty: $XDG_STATE_HOME/szzl/szzl.log
+#+end_src
+
+* Format
+One line per message: an ISO 8601 local timestamp, the level, the text.
+#+begin_example
+2026-11-12T00:53:35.598755-05 INFO plugin auto-eq loaded (permissions: )
+2026-11-12T00:52:24.007057-05 WARNING radio: HTTP 502 from https://de1.api.radio-browser.info
+#+end_example
+- error, warning :: playback errors, config problems, plugin failures (also shown on the status line).
+- info :: start and stop, notifications, plugins loaded, radio searches.
+- debug :: every command run and every event emitted; useful when writing plugins.
+Without the interface (=--daemon=, subcommands) notifications and warnings are also printed to stderr as =szzl: …=.
+
+* Following it
+#+begin_src sh
+tail -f ~/.local/state/szzl/szzl.log
+szzl --log-level debug ~/Music
+#+end_src

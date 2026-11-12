@@ -1,0 +1,172 @@
+#+title: Commands
+#+description: Every built-in szzl command, its arguments and what it does, and the command-line syntax
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage commands
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Everything szzl does is a named command, registered in =src/szzl/core/builtin.tlw= (plugins add theirs with =szzl.command=). Keys, the =:= palette, =szzl ctl=, the socket, MPRIS and plugins all run the same commands, so anything one front end can do the others can too. A command returns a short result (a state, a number, a name); a result starting with =error: = is a failure, shown on the status line and returned as =ok: false= over IPC.
+
+* Running commands
+- In szzl :: =:= then the command line, e.g. =:radio.tag jazz=. Tab completes names.
+- From a shell :: =szzl ctl radio.tag jazz=.
+- Over the socket :: ={"cmd": "radio.tag", "args": ["jazz"]}= or the bare line =radio.tag jazz=.
+- From a key :: =keys: { T: "radio.tag jazz" }=.
+- From a plugin :: =szzl.run("radio.tag jazz")=.
+- Listing :: =szzl commands=, =szzl ctl= with ={"commands": true}= over IPC (includes plugin commands), or =?=.
+
+* Command lines
+:PROPERTIES:
+:CUSTOM_ID: command-lines
+:END:
+A command line is the command name then its arguments, split on spaces and tabs. ="double quotes"= and ='single quotes'= group words; inside double quotes =\"= and =\\= escape. Adjacent quoted and plain parts join into one word (='it''s'= is =its=).
+#+begin_src sh
+radio.search "deep house"
+config.set ui.title "♫ zen"
+queue.add ~/Music/a.flac "https://example.com/live stream"
+#+end_src
+
+* Commands
+** Playback
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =player.toggle= |  | play or pause (starts the queue when stopped) |
+| =player.play= |  | play (resume, or start the queue) |
+| =player.pause= |  | pause |
+| =player.stop= |  | stop |
+| =player.next= |  | next track (play-next queue first, then shuffle or order) |
+| =player.prev= |  | previous track, or the start of this one after 3 s |
+| =player.restart= |  | the start of the track |
+| =player.seek= | =<seconds>= | move by seconds (negative goes back) |
+| =player.seek_to= | =<seconds\vert{}percent%>= | jump to a time, or a percentage of the track |
+| =player.seek_forward= |  | forward audio.seek_step seconds |
+| =player.seek_back= |  | back audio.seek_step seconds |
+| =player.seek_forward_large= |  | forward audio.seek_step_large seconds |
+| =player.seek_back_large= |  | back audio.seek_step_large seconds |
+** Volume
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =volume.up= | =[step]= | louder by audio.volume_step (or step) |
+| =volume.down= | =[step]= | quieter by audio.volume_step (or step) |
+| =volume.set= | =<0-100>= | set the volume |
+| =volume.mute= | =[on\vert{}off]= | mute or unmute |
+** Shuffle and repeat
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =playback.shuffle= | =[on\vert{}off]= | shuffle on, off or toggle |
+| =playback.repeat= | =[off\vert{}all\vert{}one]= | set or cycle the repeat mode |
+** Equalizer
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =eq.next= |  | the next equalizer preset |
+| =eq.set= | =<preset>= | an equalizer preset by name |
+** Queue
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =queue.add= | =<path\vert{}url>...= | add files, directories, playlists or URLs |
+| =queue.play_uri= | =<path\vert{}url>= | add a location and play it now |
+| =queue.clear= |  | empty the queue (and stop) |
+| =queue.remove= | =[index]= | remove the selected (or given) track |
+| =queue.play= | =<index>= | play queue entry index |
+| =queue.next_toggle= | =[index]= | queue the selected track to play next (again: unqueue) |
+| =queue.move_up= |  | move the selected track up |
+| =queue.move_down= |  | move the selected track down |
+| =queue.jump_current= |  | put the cursor on the playing track |
+| =queue.save= | =<file>= | save the queue (.m3u, .pls or .yaml; a bare name goes to the data dir) |
+| =queue.load= | =<file>= | replace the queue with a playlist file |
+** Radio
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =radio.search= | =<name>= | search Radio Browser by station name |
+| =radio.tag= | =<tag>= | search Radio Browser by tag (jazz, lofi, news) |
+| =radio.country= | =<code>= | stations of a country (ISO code: DE, US, JP) |
+| =radio.top= |  | the most voted stations |
+| =radio.favorites= |  | show favourite stations |
+| =radio.favorite= |  | toggle the selected (or playing) station as a favourite |
+** Views
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =view.queue= |  | show the queue |
+| =view.radio= |  | show the radio results |
+| =view.browse= | =[dir]= | browse files (library.dirs first) |
+| =view.next= |  | the next view |
+| =view.prev= |  | the previous view |
+** Cursor
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =cursor.up= |  | cursor up |
+| =cursor.down= |  | cursor down |
+| =cursor.page_up= |  | cursor up a page |
+| =cursor.page_down= |  | cursor down a page |
+| =cursor.top= |  | cursor to the first row |
+| =cursor.bottom= |  | cursor to the last row |
+| =cursor.select= |  | play / open the selected row |
+| =cursor.add= |  | add the selected row to the queue without playing |
+** Browser
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =browse.up= |  | the parent directory in the browser |
+** Plugin sources
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =source.search= | =<source> <query>= | search a plugin source and show the results |
+** Themes
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =theme.set= | =<name>= | switch theme |
+| =theme.next= |  | the next theme |
+** Visualizer
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =vis.next= |  | the next visualizer |
+| =vis.set= | =<name>= | a visualizer by name |
+** Interface
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =ui.palette= |  | the command line (tab completes) |
+| =ui.search= |  | filter the current list as you type |
+| =ui.prompt= | =<command> <label...>= | ask for text, then run command with it |
+| =ui.help= |  | keys and commands |
+| =ui.themes= |  | pick a theme (previews as you move) |
+| =ui.eq= |  | pick an equalizer preset |
+| =ui.info= |  | details of the selected or playing track |
+| =ui.zen= |  | the full-screen visualizer |
+| =ui.side_pane= | =[on\vert{}off]= | show or hide the side pane |
+| =ui.redraw= |  | repaint the whole screen |
+| =ui.close= |  | close the open overlay |
+** Configuration
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =config.get= | =<key>= | a configuration value |
+| =config.set= | =<key> <value>= | change a configuration value until szzl exits |
+| =config.reload= |  | read config.yaml again (theme, keys, settings) |
+** Plugins
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =plugins.list= |  | loaded plugins |
+| =plugins.reload= |  | unload and load every plugin again |
+** Messages
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =notify= | =<text>= | show text on the status line |
+** Status
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =status= |  | the player state as JSON |
+** Application
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =app.quit= |  | quit szzl |
+
+* Notes on some commands
+- =player.toggle= starts the queue when nothing is loaded (the current entry, else the first). =player.prev= restarts the track when more than 3 s have played.
+- =player.seek= and =player.seek_to= need a seekable track; =player.seek_to 50%= jumps to the middle.
+- =queue.add= takes files, directories (recursive with =library.recursive=), playlists and URLs; =queue.play_uri= adds and plays (MPRIS =OpenUri= uses it).
+- =queue.remove=, =queue.next_toggle= without an index act on the selected row of the queue view; in other views =queue.next_toggle= adds the selected row instead.
+- =queue.save NAME= without a =/= saves to =$XDG_DATA_HOME/szzl/playlists/NAME= (=.yaml= is added unless the name ends in a playlist extension); the extension picks the format.
+- =radio.favorite= toggles the selected station in the radio view, else the playing station.
+- =ui.prompt CMD LABEL…= opens a prompt labelled LABEL and runs =CMD ANSWER= on enter; the default keys =R=, =T=, =o= and =w= use it.
+- =config.set= validates like the config file and rebuilds the keymap; it lasts until szzl exits. =config.reload= rereads the file.
+- =status= returns the same JSON object as =szzl status=.

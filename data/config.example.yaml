@@ -1,0 +1,121 @@
+# szzl configuration: every key with its default and what it does.
+# Copy this file to ~/.config/szzl/config.yaml and keep only what you change;
+# anything left out uses the default. Reference: docs/configuration/reference.org
+
+audio:
+  # start volume, 0-100 (int)
+  volume: 70
+  # how much volume.up / volume.down change the volume (int)
+  volume_step: 5
+  # start muted (bool)
+  muted: false
+  # GStreamer audio sink description, e.g. "pulsesink" or "alsasink device=hw:1" (empty: autoaudiosink) (str)
+  sink: ""
+  # equalizer preset at start (flat, rock, pop, jazz, classical, bass, treble, vocal, electronic, loudness, late-night, podcast, custom) (str)
+  eq_preset: "flat"
+  # the ten bands of the custom preset in dB (-24..12), 29 Hz to 15 kHz (list)
+  eq_custom: ["0", "0", "0", "0", "0", "0", "0", "0", "0", "0"]
+  # seconds moved by player.seek_forward / player.seek_back (int)
+  seek_step: 5
+  # seconds moved by player.seek_forward_large / player.seek_back_large (int)
+  seek_step_large: 30
+
+playback:
+  # start with shuffle on (bool)
+  shuffle: false
+  # start repeat mode (enum:off|all|one)
+  repeat: "off"
+  # start playing the first track given on the command line (bool)
+  autoplay: true
+  # play the last radio station at start when nothing else is given (bool)
+  resume_radio: false
+
+ui:
+  # theme name (a file name in a themes directory, without .yaml) (str)
+  theme: "catppuccin-mocha"
+  # visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer (str)
+  visualizer: "bars"
+  # height of the visualizer in rows (int)
+  vis_rows: 6
+  # frames per second while playing (redraws are skipped when nothing changed) (int)
+  fps: 30
+  # show the signal-chain side pane (bool)
+  side_pane: true
+  # width of the side pane in columns (int)
+  side_pane_width: 28
+  # show the key hint line at the bottom (bool)
+  hints: true
+  # draw with Unicode blocks and symbols (false: ASCII only) (bool)
+  unicode: true
+  # text at the left of the title bar (str)
+  title: "szzl"
+  # show the time left instead of the time played (bool)
+  time_remaining: false
+
+library:
+  # music directories offered by the browser and used when szzl starts without arguments (list)
+  dirs: ["~/Music"]
+  # file extensions treated as audio (list)
+  extensions: ["mp3", "flac", "ogg", "oga", "opus", "m4a", "aac", "wav", "wv", "ape", "mka", "webm", "mp4", "aiff", "alac"]
+  # descend into subdirectories when adding a directory (bool)
+  recursive: true
+  # order of tracks added from a directory (enum:path|name|none)
+  sort: "path"
+
+radio:
+  # Radio Browser API server (str)
+  api: "https://de1.api.radio-browser.info"
+  # stations per search (int)
+  limit: 100
+  # skip stations Radio Browser marks as broken (bool)
+  hide_broken: true
+  # order of search results (enum:votes|clickcount|name|bitrate)
+  order: "votes"
+  # ISO 3166 country code that narrows every search (empty: worldwide) (str)
+  country: ""
+  # User-Agent sent to Radio Browser (str)
+  user_agent: "szzl"
+
+plugins:
+  # load Lua plugins (bool)
+  enabled: true
+  # extra plugin directories (the config directory's plugins/ is always searched) (list)
+  dirs: []
+  # plugin names never loaded (list)
+  disabled: []
+  # load only plugins whose SHA-256 was approved with `szzl plugins trust` (bool)
+  require_trust: true
+
+ipc:
+  # listen on the control socket (bool)
+  enabled: true
+  # socket path (empty: $XDG_RUNTIME_DIR/szzl.sock) (str)
+  socket: ""
+
+mpris:
+  # publish org.mpris.MediaPlayer2.szzl on the session bus (bool)
+  enabled: true
+
+log:
+  # the least severe message written to the log (enum:error|warning|info|debug)
+  level: "info"
+  # log file (empty: $XDG_STATE_HOME/szzl/szzl.log) (str)
+  file: ""
+
+# Key bindings: a key name and the command line it runs. These are added
+# to (or replace) the defaults; "none" unbinds a key. `szzl commands` lists
+# every command, docs/usage/keybindings.org every key name.
+keys:
+  F: "radio.search \"lofi\""
+  "C-n": player.next
+  "C-p": player.prev
+  # q: none
+
+# Per-plugin settings, read by plugins as szzl.settings.<name>.
+# plugins:
+#   settings:
+#     now-playing:
+#       file: "~/.cache/szzl/now-playing.txt"
+#       format: "{artist} - {title}"
+#     auto-eq:
+#       default: flat

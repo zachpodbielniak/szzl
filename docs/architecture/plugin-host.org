@@ -1,0 +1,35 @@
+#+title: Plugin host
+#+description: How szzl loads Lua plugins and calls into them: states, sandbox, the prelude, @lua functions, dispatch
+#+authors: Zach Podbielniak
+#+categories: szzl docs architecture plugins
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The host (=src/szzl/plugin/host.tlw=) is built on tallow 0.16's Lua host feature: =tallow.lua='s =LuaState= (one LuaJIT state per plugin), =inline lua in st (…) -> T { … }= (run Lua in a given state with typed values crossing by copy) and =@lua("szzl.name")= functions (Tallow functions installed in every state). Lua functions never cross into C: callbacks stay in the plugin's own state, kept by a Lua prelude, and szzl calls well-known entry points.
+
+* Loading (load_all)
+1. =survey= finds =NAME.lua= and =NAME/init.lua= in the plugin directories, reads each file, its permissions header and SHA-256, and marks it =ok=, =disabled= or =untrusted=.
+2. For each =ok= plugin =load_one=: =Lua.new(name)= (standard libraries + every =@lua= export) → the sandbox removes globals ([[file:../plugins/sandbox-and-trust.org][sandbox]]) and =szzl._http_get= without =net= → a head chunk sets =szzl.name=, =api_version=, =version=, =permissions=, =settings= → the prelude → the =Plugin= record (name, path, state, permissions, registered visualizers, sources, listened events) is added to =app.plugins= → =dofile= the plugin. A failure unloads it and is reported.
+3. Untrusted plugins are named on the status line.
+
+* The prelude
+Lua code run in every state before the plugin. It keeps tables of handlers, commands, visualizers, sources and pending HTTP callbacks and defines:
+- =szzl.on=, =szzl.command=, =szzl.visualizer=, =szzl.source=, =szzl.http_get= (when allowed): store the Lua function, then tell szzl through an =@lua= registration function (=_listen=, =_register_command=, =_register_visualizer=, =_register_source=, =_http_get=).
+- =szzl._dispatch(event, fields)=, =_run_command(name, args)=, =_vis(name, w, h, bands)=, =_search(name, query)=, =_http_done(id, status, body)=: entry points szzl calls with =inline lua in st=. Each protects the user function with =pcall=.
+
+* Calling in
+| szzl side | Lua side |
+|-----------+----------|
+| =PH.dispatch(app, name, fields)= for each event, only plugins whose =events= list holds the name or =*= | =szzl._dispatch= |
+| a plugin command's closure =PH.run_command= | =szzl._run_command= → string |
+| =PH.visualize= each frame | =szzl._vis= → list of rows |
+| =PH.search_source= | =szzl._search= → ="uri\ttitle\tartist"= lines |
+| HTTP completion =PH.http_done= | =szzl._http_done= |
+
+* Calling out
+The =@lua= functions in =src/szzl/plugin/api.tlw= (=szzl.notify=, =run=, =bind=, =track=, =status=, =config=, =enqueue=, =emit= and the registration entry points) reach the App through =A.instance()= and know which plugin calls through =Lua.current_name()= (the state's name). Arguments are type-checked by the generated wrappers; a wrong type or a Tallow =GError= becomes a Lua error.
+
+* Unloading
+=PH.unload= removes the plugin's commands (=CM.remove_owner=) and its record; dropping the record closes its Lua state. =plugins.reload= unloads all and runs =load_all= again.

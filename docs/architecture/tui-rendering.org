@@ -1,0 +1,40 @@
+#+title: TUI rendering
+#+description: The terminal layer, the cell screen and its diff flush, the layout tiers, widgets and input decoding
+#+authors: Zach Podbielniak
+#+categories: szzl docs architecture ui
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Each frame is drawn completely into an in-memory cell buffer, then only the cells that differ from what the terminal shows are written. Drawing code stays simple (redraw everything, every time) while the terminal sees little traffic: a still screen costs nothing, a playing visualizer rewrites only its own cells.
+
+* The terminal (ui/term.tlw, src/c/szzl-term.h)
+- =enter= :: saves termios, sets raw mode (no echo, no canonical mode, no signals from keys, no output processing, non-blocking reads), switches to the alternate screen, hides the cursor and enables bracketed paste. Restores are registered with =atexit= and in handlers for SIGSEGV, SIGABRT, SIGBUS, SIGFPE, so a crash never leaves the shell in raw mode.
+- Signals :: SIGINT, SIGTERM and SIGHUP set a flag the frame timer reads (and quits); SIGWINCH sets a resize flag; SIGPIPE is ignored. In raw mode Ctrl+C is a key (=C-c=, bound to =app.quit=).
+- Size :: =TIOCGWINSZ= each frame; a change resizes the screen and repaints.
+- I/O :: =read_input= drains stdin without blocking (NUL arrives as 0x80 → =C-space=); =write_out= writes a whole frame, retrying on EINTR.
+
+* The screen (ui/screen.tlw)
+Parallel arrays per cell: the character (one grapheme; =""= for the right half of a wide character), foreground and background (24-bit, -1 for the terminal default) and attributes (bold 1, dim 2, italic 4, underline 8, reverse 16), and the same for what the terminal shows. =flush= walks the cells, skips unchanged ones, moves the cursor only where a run of changes starts, and sends SGR only when colours or attributes change. =full= forces a repaint (resize, theme change, =C-l=). Text goes through =ui/text.tlw=, which splits UTF-8 into cells with GLib's Unicode tables (wide characters take two cells, combining marks join their base, control characters become =?=) and fits text with an ellipsis.
+
+* Layout (ui/render.tlw)
+| Tier | When | Shows |
+|------+------+-------|
+| full | ≥ 60 columns and ≥ 16 rows | title bar, now playing, visualizer (=ui.vis_rows=, at most a third), seek bar, list (+ side pane from 70 columns), status, hints |
+| compact | smaller | now playing, seek bar, list, status, hints |
+| minimal | < 20x6 | now playing, seek bar, status |
+| zen | =ui.zen= | visualizer, now playing, seek bar |
+Overlays are drawn last, over everything: framed boxes centred on screen (help, themes, eq, info) or the palette's completions above the status line.
+
+* Widgets
+- =widgets/bars.tlw= :: title bar, now-playing line, seek bar (played/knob/rest or the live line), status line (messages, or the palette/search/prompt input with its cursor), key hints from the live keymap.
+- =widgets/list.tlw= :: tabs, the view title, rows from =ui/views.tlw= with cursor, playing, play-next and favourite markers, details right-aligned, scrolling.
+- =widgets/sidepane.tlw= :: the signal chain and track details.
+- =vis/vis.tlw= :: built-in visualizers; plugin visualizers are drawn as text rows.
+
+* When frames are drawn
+The App's =dirty= flag is set by every =emit=, command and status change. The frame timer (=ui.fps=) redraws when dirty, and every tick while music plays with a visualizer. Key input is answered immediately: after handling keys the stdin watch draws and flushes without waiting for the timer.
+
+* Input (ui/input.tlw, ui/controller.tlw)
+=IN.decode= is a pure function from a chunk of bytes to key names: printable UTF-8 characters, control bytes (=C-a= …, =enter=, =tab=, =backspace=), CSI and SS3 sequences (arrows, home/end, page keys, F1-F12, =~= sequences, modifiers from =1;N= as =C-= =M-= =S-= prefixes), Alt as an ESC prefix (=M-x=), a lone ESC, and bracketed paste as one =paste:TEXT= key. Unknown sequences are dropped. The controller sends keys to the open prompt (editing, completion), the open list overlay (movement, pick, close) or the keymap.

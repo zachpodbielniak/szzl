@@ -1,0 +1,72 @@
+#+title: Command line
+#+description: Every szzl option and subcommand, and how the command line overrides the config file
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration cli
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+#+begin_example
+szzl [OPTIONS] [FILE|DIR|PLAYLIST|URL ...]
+szzl [OPTIONS] SUBCOMMAND [ARGS ...]
+#+end_example
+Options override the config file for this run (=src/szzl/cli/options.tlw=). Everything else is a location to queue, unless the first non-option word is a subcommand (=src/szzl/cli/client.tlw=), in which case every later word belongs to the subcommand. =--= ends options: everything after it is a location, even =-weird= or =ctl=.
+
+* Options
+| Option | Effect | Config key |
+|--------+--------+------------|
+| =-h=, =--help= | help with examples, exit 0 | |
+| =-V=, =--version= | =szzl VERSION-SHA (plugin API N)= | |
+| =--license= | the AGPL-3.0-or-later notice | |
+| =-c FILE=, =--config FILE=, =--config=FILE= | read FILE instead of =~/.config/szzl/config.yaml= | |
+| =-d=, =--daemon= | no interface: play, listen on IPC and MPRIS until SIGINT/SIGTERM/SIGHUP or =app.quit= | |
+| =-t NAME=, =--theme NAME= | theme | =ui.theme= |
+| =--volume N= | start volume | =audio.volume= |
+| =--shuffle= | start shuffled | =playback.shuffle= |
+| =--repeat MODE= | off, all, one | =playback.repeat= |
+| =--vis NAME= | visualizer | =ui.visualizer= |
+| =--eq NAME= | equalizer preset | =audio.eq_preset= |
+| =--sink DESC= | GStreamer audio sink | =audio.sink= |
+| =--socket PATH= | control socket | =ipc.socket= |
+| =--log-level LEVEL= | error, warning, info, debug | =log.level= |
+| =--set KEY=VALUE= | any key | KEY |
+| =--ascii= | no Unicode symbols | =ui.unicode=false= |
+| =--no-plugins= | do not load plugins | =plugins.enabled=false= |
+| =--no-ipc= | no control socket | =ipc.enabled=false= |
+| =--no-mpris= | no MPRIS | =mpris.enabled=false= |
+| =--no-autoplay= | queue without playing | =playback.autoplay=false= |
+Options with a value also accept =--opt=VALUE=. An unknown option, a missing value or a =--set= without === is an error (exit 2). Overrides are validated like =config.set=: a bad value is an error, not a warning.
+
+* Subcommands
+| Subcommand | Does |
+|------------+------|
+| =ctl COMMAND [ARGS…]= | runs a command in the running szzl, prints the JSON reply |
+| =status [--json]= | prints the running szzl's status object (always JSON) |
+| =subscribe [EVENT…]= | prints events as JSON lines until szzl quits (all events when none are named) |
+| =commands= | every built-in command with arguments and help |
+| =events= | every event name |
+| =plugins list= | plugins found: name, status, permissions, path |
+| =plugins trust NAME= | approve the current text of a plugin |
+| =plugins untrust NAME= | withdraw the approval |
+| =plugins dir= | the user plugin directory |
+| =themes= | every theme szzl can find |
+| =config path= / =defaults= / =keys= / =check= | the config file in use / every key as YAML / the key table / problems in the file (exit 1 if any) |
+The IPC subcommands use the socket from the configuration (=ipc.socket=, =--socket=, =SZZL_SOCKET=) and fail with =cannot reach szzl at PATH= when nothing listens. Details: [[file:../ipc/cli-client.org][client]].
+
+* Exit status
+- 0 :: success.
+- 1 :: a runtime failure (a subcommand error, =config check= found problems, raw mode unavailable).
+- 2 :: a command-line error, a bad override, or no terminal for the interface.
+
+* Examples
+#+begin_src sh
+szzl ~/Music/Coltrane
+szzl --shuffle --repeat all ~/Music
+szzl -t nord --vis mirror night.m3u
+szzl --set radio.country=DE --set ui.fps=60
+szzl -- -file-starting-with-dash.flac
+szzl --daemon ~/Music &
+szzl ctl radio.search "deep house"
+szzl plugins trust now-playing
+#+end_src

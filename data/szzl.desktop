@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=szzl
+GenericName=Music Player
+Comment=Sound-Zone Zen Loader: a terminal music and internet radio player
+Exec=szzl %U
+Terminal=true
+Icon=audio-x-generic
+Categories=AudioVideo;Audio;Player;ConsoleOnly;
+Keywords=music;radio;player;mpris;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/x-wav;audio/mp4;audio/aac;audio/opus;audio/x-mpegurl;audio/x-scpls;

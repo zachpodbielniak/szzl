@@ -1,0 +1,46 @@
+#+title: Internet radio
+#+description: Searching Radio Browser, playing and saving stations, and live stream titles
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage radio
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl searches [[https://www.radio-browser.info][Radio Browser]] (tens of thousands of stations) in the background with libsoup, shows results in the radio view (=2=), plays stations through the same pipeline as files (ICY titles, HLS, AAC), and keeps favourites in =$XDG_DATA_HOME/szzl/radio.yaml=. Settings: [[file:../configuration/radio.org][radio configuration]].
+
+* Searching
+| Key | Command | Searches |
+|-----+---------+----------|
+| =R= | =radio.search NAME= | station names |
+| =T= | =radio.tag TAG= | tags (jazz, lofi, ambient, news, classical …) |
+| | =radio.country CODE= | a country (ISO 3166: DE, US, JP) |
+| | =radio.top= | the most voted stations |
+| =F= | =radio.favorites= | your favourites |
+Results replace the radio view: each row shows name · country · codec bitrate · tags, the votes on the right, =★= for favourites and =▶= for the playing station. Only one search runs at a time; the view title says "searching …" meanwhile, and errors (no network, HTTP status) appear on the status line.
+
+* Playing
+=enter= on a result adds the station to the queue and plays it, and counts a click with Radio Browser. =A= adds without playing. Stations behave like streams: no seeking, "● live · codec · kb/s" on the seek bar, the time counts up.
+
+* Stream titles
+Stations that send ICY metadata (most MP3/AAC Icecast and Shoutcast streams) update the song as it changes: the now-playing line shows "Station | Artist - Song", the side pane shows =stn= and =song=, and a =track.title= event goes to plugins, IPC subscribers and MPRIS. The station name falls back to the stream's =icy-name= when it had none.
+
+* Favourites
+=f= toggles the selected station (radio view) or the playing station as a favourite; the file is written at once. =F= lists them. The last station played is also remembered there; with =playback.resume_radio: true= szzl queues it when started without arguments.
+#+begin_src yaml
+# ~/.local/share/szzl/radio.yaml (written by szzl)
+last:
+  url: "https://ice6.somafm.com/groovesalad-128-mp3"
+  name: "SomaFM Groove Salad (128k MP3)"
+favorites:
+  - name: "SomaFM Groove Salad (128k MP3)"
+    url: "https://ice6.somafm.com/groovesalad-128-mp3"
+    country: "US"
+    tags: "ambient,chillout,downtempo"
+    codec: "MP3"
+    bitrate: 128
+    uuid: "960cf833-0601-11e8-ae97-52543be04c81"
+#+end_src
+
+* Any stream
+Any URL GStreamer plays works without Radio Browser: =szzl https://…/stream.mp3=, =o= then a URL, =queue.add URL=. These are "stream" tracks (titles from ICY or the URL).

@@ -1,0 +1,36 @@
+#+title: Audio configuration
+#+description: Volume, the audio sink, the equalizer and seeking
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration audio
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+All sound goes through one GStreamer =playbin3= whose audio filter is =equalizer-10bands ! spectrum ! audioconvert= ([[file:../architecture/player-pipeline.org][pipeline]]). The =audio.*= keys set the start volume and mute, the output sink, the equalizer preset and the seek steps. Keys: [[file:reference.org::#audio][reference]].
+
+* Volume
+=audio.volume= (0-100) is the start volume; =volume.up= and =volume.down= move it by =audio.volume_step= (or by their argument). The value is applied cubically to playbin's linear =volume= property (=(v/100)^3=), so each step sounds about as large as the last. =audio.muted= starts muted; =m= toggles. MPRIS clients see and set the same volume as 0.0-1.0.
+
+* The sink
+=audio.sink= is a GStreamer description of where sound goes; empty means playbin's default (=autoaudiosink=, usually PipeWire or PulseAudio).
+#+begin_src yaml
+audio:
+  sink: "pipewiresink"                # PipeWire directly
+  # sink: "pulsesink device=alsa_output.usb-DAC.analog-stereo"
+  # sink: "alsasink device=hw:1"      # bypass the sound server
+  # sink: "fakesink sync=true"        # silence, real time (tests)
+#+end_src
+A description that does not parse leaves szzl without sound and says why on the status line.
+
+* Equalizer
+=audio.eq_preset= picks one of the presets in [[file:../usage/eq.org][the equalizer page]]; =custom= uses =audio.eq_custom=, ten gains in dB from -24 to 12:
+#+begin_src yaml
+audio:
+  eq_preset: custom
+  eq_custom: [4, 3, 1, 0, -1, 0, 1, 2, 3, 3]
+#+end_src
+Bands: 29, 59, 119, 237, 474, 947 Hz, 1.9, 3.8, 7.5 and 15 kHz. =e= cycles presets, =E= opens the picker, =eq.set NAME= chooses one.
+
+* Seeking
+=player.seek_forward= / =player.seek_back= (=→= =←=) move =audio.seek_step= seconds, the =_large= variants (=S-→= =S-←=) =audio.seek_step_large=. Seeks are flushing key-unit seeks. Live streams cannot seek ("this stream cannot seek").

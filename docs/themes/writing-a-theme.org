@@ -1,0 +1,36 @@
+#+title: Writing a theme
+#+description: Making your own szzl theme, testing it, and sharing it
+#+authors: Zach Podbielniak
+#+categories: szzl docs themes
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Steps
+1. Copy a bundled theme close to what you want into your theme directory under a new name:
+   #+begin_src sh
+   mkdir -p ~/.config/szzl/themes
+   cp /usr/local/share/szzl/themes/catppuccin-mocha.yaml ~/.config/szzl/themes/midnight.yaml
+   #+end_src
+2. Edit the colours. Keep the layers ordered: =crust= darkest (on dark themes), then =mantle=, =base=, =surface0= … so bars, the main area and selections stay distinct. Text roles should go from =overlay0= (faintest) to =text= (strongest).
+3. Try it live: run szzl, press =t=, move to =midnight= (it previews), or =:theme.set midnight=. After editing the file, =:theme.set midnight= again reloads it.
+4. Keep it: =ui.theme: midnight= in =config.yaml=.
+
+* A minimal theme
+Only what differs from Mocha is needed:
+#+begin_src yaml
+name: "Mocha, orange"
+colors:
+  accent: "#fab387"
+  accent2: "#f9e2af"
+spectrum: ["#f9e2af", "#fab387", "#f38ba8"]
+#+end_src
+
+* Checking
+A colour that is not =#rrggbb= is reported on the status line ("theme midnight: colors.text \"red\" is not #rrggbb") and Mocha's is used. A missing theme falls back to Mocha with a message. The test suite loads every bundled theme and requires no problems (=tests/theme/theme_test.tlw=); do the same for yours with =szzl -t midnight= and watch the status line.
+
+* Light themes
+Set =variant: light=, make =base= the lightest colour and =text= dark. =catppuccin-latte= is a complete example.
+
+* Overriding a bundled theme
+A file in =~/.config/szzl/themes= with a bundled name (=nord.yaml=) wins over the installed one.

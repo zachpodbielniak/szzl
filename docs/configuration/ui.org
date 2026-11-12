@@ -1,0 +1,44 @@
+#+title: Interface and playback configuration
+#+description: Theme, visualizer, layout, Unicode, title, time display and playback start-up keys
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration ui
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The =ui.*= keys shape the terminal interface; the =playback.*= keys decide how szzl starts playing. Reference: [[file:reference.org::#ui][ui]], [[file:reference.org::#playback][playback]].
+
+* Look
+#+begin_src yaml
+ui:
+  theme: catppuccin-mocha      # any file in a themes directory, without .yaml
+  visualizer: bars             # bars, mirror, wave, dots, none, or a plugin's
+  vis_rows: 6                  # at most a third of the height
+  unicode: true                # false: ASCII only (also --ascii)
+  title: szzl                  # text at the left of the title bar
+#+end_src
+Themes: [[file:../themes/00_index.org][themes]]. Visualizers: [[file:../usage/visualizer.org][visualizer]].
+
+* Layout
+#+begin_src yaml
+ui:
+  side_pane: true              # the signal-chain pane (b toggles)
+  side_pane_width: 28          # never more than half the width
+  hints: true                  # the key hint line; false gives its row to the status line
+  time_remaining: false        # -3:33 / 4:56 instead of 1:23 / 4:56
+#+end_src
+Size tiers ([[file:../architecture/tui-rendering.org][rendering]]): full layout from 60x16; below that, the compact tier drops the title bar, visualizer and side pane; below 20x6 only the now-playing line, seek bar and status line remain. The side pane also needs 70 columns.
+
+* Frame rate
+=ui.fps= (1-120, default 30) is how often the frame timer runs: it polls the position, reads terminal signals and redraws when something changed. While music plays with a visualizer on, every frame redraws, but only changed cells are written to the terminal. Keys redraw at once, independent of the frame rate.
+
+* Playback start-up
+#+begin_src yaml
+playback:
+  shuffle: false
+  repeat: off                  # off, all, one
+  autoplay: true               # play the first command-line location
+  resume_radio: false          # with no locations, queue the last radio station
+#+end_src
+=resume_radio= queues the station stored in =radio.yaml=; with =autoplay= it starts playing.

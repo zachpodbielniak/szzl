@@ -1,0 +1,34 @@
+#+title: Plugin visualizers
+#+description: Drawing a visualizer in Lua
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins visualizers
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+A plugin visualizer is a function szzl calls every frame while it is selected (=v= cycles to plugin visualizers after the built-in ones; =vis.set NAME= picks one). It gets the size of the visualizer area and the spectrum, and returns text rows.
+
+* The function
+#+begin_src lua
+szzl.visualizer("meter", function(w, h, bands)
+	-- bands: list of 64 numbers 0..1 (low to high frequency), empty when stopped
+	local peak = 0
+	for _, b in ipairs(bands) do if b > peak then peak = b end end
+	local rows = {}
+	for y = 1, h do rows[y] = "" end
+	rows[h] = string.rep("=", math.floor(peak * w))
+	return rows
+end)
+#+end_src
+- =w=, =h= :: the area in cells (in the zen screen, the terminal minus two rows).
+- =bands= :: 64 linear bands from GStreamer's spectrum element, already scaled to 0..1 (-70 dB to 0 dB). Use the lower three quarters for most music.
+- Return :: a list of strings, top row first; missing rows are blank, extra rows ignored, long rows cut to the width. Any UTF-8 is fine (wide characters count as two cells).
+
+* Colours
+Rows are coloured by szzl along the theme's spectrum gradient, top row hottest; the function only chooses characters.
+
+* Performance
+The function runs up to =ui.fps= times a second on the main loop. Build strings with =table.concat=, avoid allocations you do not need, and never block. An error is shown inside the area instead of the picture.
+
+See =plugins/examples/sparkle.lua= ([[file:examples.org][examples]]).

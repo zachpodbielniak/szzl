@@ -1,0 +1,70 @@
+#+title: Installing szzl
+#+description: Build dependencies (Fedora package names), the tallow compiler, building and installing
+#+authors: Zach Podbielniak
+#+categories: szzl docs install
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.16.0 or newer, and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
+
+* Fedora packages
+These are exactly the lists in =config.mk= (=FEDORA_DEPS_*=). On an image-based system (Silverblue, Immutablue) add them to the image build rather than installing on the host.
+
+** Build tools
+#+begin_src sh
+gcc make pkgconf-pkg-config git gobject-introspection-devel ShellCheck
+#+end_src
+=gobject-introspection-devel= provides =g-ir-scanner=, which builds =YamlGlib-1.0.gir= from the submodule.
+
+** Libraries
+#+begin_src sh
+glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel gstreamer1-plugins-base-devel luajit-devel libyaml-devel
+#+end_src
+=yaml-glib-1.0= itself is not a Fedora package: install it from [[https://gitlab.com/copyleft-games/yaml-glib][yaml-glib]] (=pkg-config yaml-glib-1.0= must succeed).
+
+** Runtime (GStreamer plugins)
+#+begin_src sh
+gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugin-libav
+#+end_src
+- base :: playbin3, decoders for Vorbis/Opus/FLAC containers, audioconvert.
+- good :: =equalizer-10bands=, =spectrum=, =souphttpsrc=, =icydemux=, mpg123. Without it szzl plays but warns that there is no equalizer or visualizer.
+- bad-free :: HLS (=hlsdemux2=).
+- libav :: AAC and other codecs in MP4/M4A.
+
+* Tallow
+szzl needs tallow >= 0.16.0 (=tallow.lua=, =@lua= and =inline lua in= for the plugin host). The Makefile uses an installed =tallow= when one is on =PATH=, otherwise the source tree at =TALLOW_DIR= (default =../tallow=):
+#+begin_src sh
+git clone https://git.podbielniak.com/zachpodbielniak/tallow ../tallow
+make -C ../tallow -j8
+# or another location:
+make TALLOW_DIR=~/src/tallow
+#+end_src
+When tallow is not installed, the runtime is linked from =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a= and its headers from =$(TALLOW_DIR)/src/runtime=.
+
+* Building
+#+begin_src sh
+git clone --recurse-submodules https://git.podbielniak.com/zachpodbielniak/szzl
+cd szzl
+git submodule update --init       # if cloned without --recurse-submodules
+make check-deps
+make -j8                           # build/release/szzl
+make tests                         # the hermetic test suite
+./build/release/szzl ~/Music
+#+end_src
+The build is warning-free with =-Wall -Wextra -Wformat=2 -Wshadow=; see [[file:../development/building.org][building]] for every target and option.
+
+* Installing
+#+begin_src sh
+make install PREFIX=$HOME/.local          # or PREFIX=/usr with DESTDIR for packaging
+make uninstall PREFIX=$HOME/.local
+#+end_src
+Installed files:
+- =$(PREFIX)/bin/szzl=
+- =$(PREFIX)/share/szzl/themes/*.yaml= (the bundled themes)
+- =$(PREFIX)/share/szzl/plugins/*.lua= (example plugins, not loaded until copied to your plugin directory)
+- =$(PREFIX)/share/szzl/config.example.yaml=
+- =$(PREFIX)/share/applications/szzl.desktop=
+
+An uninstalled build also finds its themes, because the source tree's =data/= is compiled in as a fallback theme directory.

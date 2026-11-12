@@ -1,0 +1,36 @@
+#+title: Plugin sources
+#+description: Adding a searchable music source from Lua
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins sources
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+A source is a named search function: szzl calls it with a query and shows what it returns in the source view (the fourth tab, which appears once a source has results). This is how services szzl does not know reach the queue: a channel list, a self-hosted server, a local index.
+
+* Registering
+#+begin_src lua
+szzl.source("myradio", function(query)
+	return {
+		{ uri = "https://stream.example/a.mp3", title = "Channel A", artist = "My Radio" },
+		{ uri = "https://stream.example/b.mp3", title = "Channel B" },
+	}
+end)
+#+end_src
+- =query= is the text after the source name.
+- Return a list of tables; =uri= is required (entries without it are dropped), =title= defaults to the URI, =artist= to empty.
+- The function runs synchronously on szzl's main loop: keep it fast (no blocking network). For remote data, fetch it ahead of time with =szzl.http_get= (=net= permission) into a Lua table and search that.
+
+* Searching
+#+begin_src sh
+:source.search myradio jazz          # in szzl
+szzl ctl source.search myradio jazz  # from a shell
+#+end_src
+The result is the number of items; the view switches to the source. =enter= plays an item (it is queued as a stream with =extra.source= set to the source name), =A= adds it.
+Bind it to a key: =szzl.bind("M", 'ui.prompt "source.search myradio" My radio')= — note that =ui.prompt= takes the command as its first word, so wrap a two-word command in a plugin command instead:
+#+begin_src lua
+szzl.command("myradio.search", function(args) return szzl.run("source.search myradio " .. table.concat(args, " ")) end, "search My Radio")
+szzl.bind("M", "ui.prompt myradio.search My radio")
+#+end_src
+See =plugins/examples/somafm.lua= ([[file:examples.org][examples]]).

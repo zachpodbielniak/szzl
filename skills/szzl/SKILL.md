@@ -1,0 +1,86 @@
+---
+name: szzl
+description: >
+  Drive, configure and extend szzl (Sound-Zone Zen Loader), the terminal music and internet radio
+  player: control a running szzl (szzl ctl/status/subscribe, the JSON socket, MPRIS), edit
+  ~/.config/szzl/config.yaml, write themes and Lua plugins, build and test the source tree.
+  Use for "szzl", "play music", "internet radio", "szzl plugin", "szzl theme".
+---
+
+# Skill: szzl
+
+szzl is a terminal music player written in Tallow: local files, playlists, internet radio (Radio Browser, ICY titles), a visualizer, an equalizer, YAML themes, Lua plugins, a control socket and MPRIS. Every action is a named command; keys, `szzl ctl`, MPRIS and plugins all run the same commands.
+
+## When to Use
+
+- The user wants music or radio played, skipped, searched, queued or saved, from a script or from this session.
+- Writing or fixing `~/.config/szzl/config.yaml`, a theme (`~/.config/szzl/themes/NAME.yaml`) or a plugin (`~/.config/szzl/plugins/NAME.lua`).
+- Working on the szzl source tree (read its `AGENTS.md` first).
+
+## Instructions
+
+### 1. Is szzl running?
+
+```bash
+szzl status                 # one JSON line: state, volume, track.* fields; error when not running
+szzl --version
+```
+Not running: start it in a terminal (`szzl ~/Music`) or headless (`szzl --daemon ~/Music &`). Never start the TUI from a non-interactive shell; use `--daemon`.
+
+### 2. Control it
+
+```bash
+szzl ctl player.toggle | player.next | player.prev | player.stop
+szzl ctl player.seek -10            # seconds; player.seek_to 50%
+szzl ctl volume.set 40              # volume.up / volume.down / volume.mute
+szzl ctl queue.add ~/Music/Album    # files, dirs, playlists, URLs; queue.play_uri URL plays now
+szzl ctl radio.search "groove salad"   # also radio.tag jazz, radio.country DE, radio.top
+szzl ctl view.radio && szzl ctl cursor.select   # play the first result
+szzl ctl radio.favorite             # star the playing station
+szzl ctl theme.set nord             # eq.set rock, vis.set mirror, playback.shuffle on, playback.repeat all
+szzl ctl queue.save night.m3u
+szzl commands                       # every built-in command with arguments and help
+szzl subscribe track.change track.title   # JSON event lines until the player exits
+```
+Replies are `{"ok": true, "result": "..."}` or `{"ok": false, "error": "..."}`. Raw protocol: one JSON object per line on `$XDG_RUNTIME_DIR/szzl.sock` (`{"cmd": NAME, "args": [...]}`, `{"status": true}`, `{"commands": true}`, `{"subscribe": [...]}`). Media keys and `playerctl` work through MPRIS (`org.mpris.MediaPlayer2.szzl`).
+
+### 3. Configure it
+
+- `szzl config defaults` prints every key with its default; `szzl config keys` lists them; `szzl config check` validates the file.
+- Sections: `audio`, `playback`, `ui`, `library`, `radio`, `plugins`, `ipc`, `mpris`, `log`, plus `keys:` (key -> command line, `none` unbinds) and `plugins.settings.<plugin>.<name>`.
+- One run only: `szzl --set ui.fps=60 -t gruvbox-dark --volume 30 ...`. Live: `szzl ctl config.set ui.theme nord`, `szzl ctl config.reload`.
+- Reference: `docs/configuration/reference.org` in the source tree.
+
+### 4. Themes
+
+A YAML file with `name`, `variant`, `colors` (base mantle crust surface0-2 overlay0-2 text subtext0-1 accent accent2 success warning error, `#rrggbb`), `spectrum` (three colours, low to high) and `transparent`. Missing colours fall back to Catppuccin Mocha. Put it in `~/.config/szzl/themes/` and `szzl ctl theme.set NAME`; `szzl themes` lists what szzl finds.
+
+### 5. Plugins
+
+```lua
+-- ~/.config/szzl/plugins/hello.lua
+-- szzl: permissions = net        (optional: io, exec, net)
+szzl.on("track.change", function(e) szzl.notify("now: " .. e["track.display"]) end)
+szzl.command("hello.say", function(args) return "hi " .. table.concat(args, " ") end, "say hi")
+szzl.bind("H", "hello.say there")
+```
+API: `szzl.on/command/bind/run/notify/log/track/status/config/enqueue/emit/visualizer/source/http_get`, `szzl.settings`, `szzl.name`, `szzl.api_version` (1). A plugin loads only after `szzl plugins trust NAME` (SHA-256 of the exact file); `szzl plugins list` shows status and permissions; `szzl ctl plugins.reload` reloads. Full API: `docs/plugins/api.org`.
+
+### 6. The source tree
+
+```bash
+make check-deps && make && make tests      # zero warnings, all tests
+make DEBUG=1 ASAN=1 UBSAN=1 tests          # memory and UB checks
+```
+Follow `AGENTS.md`: worktrees in `trees/`, Conventional Commits, docs in the same commit (a config key needs its `*** key` heading in `docs/configuration/reference.org` — `make tests` checks), versioning by annotated tags with the bump in the `--no-ff` merge commit. Never install host packages; report Fedora package names (`make print-deps`).
+
+## Output Format
+
+- Commands run and their JSON replies, summarised (what plays now, what changed).
+- For config, themes and plugins: the YAML or Lua written, where it went, and the command that applies it.
+
+## Constraints
+
+- Do not trust a plugin on the user's behalf without showing them what it does and which permissions it asks for.
+- Do not start the TUI from a non-interactive context; use `--daemon` and `szzl ctl`.
+- Do not edit `~/.config/szzl/config.yaml` without saying which keys change.

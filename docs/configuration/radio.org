@@ -1,0 +1,32 @@
+#+title: Radio configuration
+#+description: The Radio Browser server, result limits, ordering, country filter and user agent
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration radio
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Internet radio comes from [[https://www.radio-browser.info][Radio Browser]], a free, community-maintained directory. The =radio.*= keys choose the server and shape searches. Reference: [[file:reference.org::#radio][radio]]. Using it: [[file:../usage/radio.org][radio]].
+
+#+begin_src yaml
+radio:
+  api: "https://de1.api.radio-browser.info"   # any mirror
+  limit: 100                 # stations per search
+  hide_broken: true          # skip stations that failed Radio Browser's checks
+  order: votes               # votes, clickcount, name, bitrate
+  country: ""                # e.g. DE: narrow every name/tag search to one country
+  user_agent: szzl           # sent with every request
+#+end_src
+
+* What a search sends
+| Command | Request |
+|---------+---------|
+| =radio.search NAME= | =/json/stations/search?name=NAME&limit=…&order=…&reverse=true[&hidebroken=true][&countrycode=…]= |
+| =radio.tag TAG= | the same with =tag=TAG= |
+| =radio.country CODE= | =countrycode=CODE= (upper-cased; =radio.country= is not added) |
+| =radio.top= | =/json/stations/topvote/LIMIT= |
+With =order: name= the results are ascending; the other orders are descending. Playing a search result also requests =/json/url/UUID=, which counts a click as Radio Browser asks clients to do.
+
+* Mirrors
+If the default server is slow or down, pick another (=fi1=, =nl1=, =at1= ... =.api.radio-browser.info=), or change it for a session with =:config.set radio.api https://fi1.api.radio-browser.info=.

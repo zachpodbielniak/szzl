@@ -1,0 +1,44 @@
+#+title: Player pipeline
+#+description: szzl's GStreamer pipeline: playbin3, the equalizer and spectrum filter, the sink, the bus and what it reports
+#+authors: Zach Podbielniak
+#+categories: szzl docs architecture player
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+One =playbin3= (=playbin= on older GStreamer) plays everything: local files, HTTP(S) streams with ICY metadata, HLS. It is built once at start (=src/szzl/player/engine.tlw=) and reused: playing a track sets it to READY, changes =uri= and sets PLAYING.
+
+#+begin_example
+playbin3 ── uridecodebin3 (any source, any decoder)
+         └─ audio-filter: equalizer-10bands name=eq
+                          ! spectrum name=spectrum bands=64 threshold=-70 interval=33000000
+                                     post-messages=true message-magnitude=true
+                          ! audioconvert
+         └─ audio-sink:   autoaudiosink, or the bin from audio.sink
+#+end_example
+
+* The filter bin
+Built from a description with ghost pads. If it cannot be built (gstreamer1-plugins-good missing), szzl plays without EQ and spectrum and says so. The =eq= element's =band0..band9= properties are set from the active preset ([[file:../usage/eq.org][equalizer]]).
+
+* Volume, mute, seek, position
+- Volume :: playbin's =volume= property, set to =(v/100)^3= for v in 0..100; =mute= for mute.
+- Seek :: =gst_element_seek_simple= with FLUSH | KEY_UNIT, in ms. Live streams (no duration) refuse with a message.
+- Position, duration :: queried on each frame tick (=gst_element_query_position/duration=); duration is also refreshed on =duration-changed= and =async-done=, and remembered on the track for local files.
+
+* The bus
+=A.on_bus= (=src/szzl/core/app.tlw=) handles, by message type (decoded in =player/tags.tlw=):
+| Message | Effect |
+|---------+--------|
+| element "spectrum" | magnitudes scaled to 0..1 stored for the visualizer |
+| eos | =next(auto)=: the next track by the queue rules |
+| error | warning on the status line, an =error= event; next track unless it was the only one or repeat is one, else stop |
+| tag | local files: title, artist, album; streams: =title= is the current song (=track.title= event when it changes), =organization= the station name; codec, bitrate, genre, homepage into extras; duration |
+| duration-changed, async-done | duration refresh |
+| buffering | "buffering N%" on the status line |
+
+* What GStreamer brings
+Formats are whatever plugins are installed: mpg123 for MP3, FLAC, Vorbis, Opus, WAV, AAC/ALAC through libav, HLS through bad-free, ICY through icydemux, HTTP through souphttpsrc. szzl itself has no decoder code.
+
+* Not yet
+Gapless playback (=about-to-finish=), ReplayGain and crossfade are on the [[file:../roadmap.org][roadmap]]; today a track's end triggers the next =uri= after EOS.

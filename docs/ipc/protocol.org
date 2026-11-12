@@ -1,0 +1,61 @@
+#+title: Control socket protocol
+#+description: The JSON lines spoken on szzl's Unix socket: requests, replies, the status object and events
+#+authors: Zach Podbielniak
+#+categories: szzl docs ipc protocol reference
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The socket is a stream Unix socket at =$XDG_RUNTIME_DIR/szzl.sock= (or =ipc.socket=, =--socket=, =SZZL_SOCKET=), mode 0600. Each request is one line of UTF-8 text ending in =\n=; each request gets exactly one reply line. A connection may send any number of requests and stays open until either side closes it. Implementation: =src/szzl/ipc/protocol.tlw= (parsing, JSON), =server.tlw= (handling), =src/c/szzl-ipc.h= (socket and line I/O).
+
+* Requests
+| Request | Meaning |
+|---------+---------|
+| ={"cmd": "NAME", "args": ["a", "b"]}= | run a command; =args= optional; numbers in =args= are accepted and turned into text |
+| ={"status": true}= | the status object |
+| ={"commands": true}= | every registered command, plugin commands included |
+| ={"subscribe": ["track.change", "track.title"]}= | receive these events on this connection |
+| ={"subscribe": true}= or ={"subscribe": []}= | receive every event |
+| =player.next= | a bare command line (anything not starting with ={= or =[=), split like the =:= prompt |
+Only the first of =cmd=, =status=, =commands=, =subscribe= present is used, in that order.
+
+* Replies
+#+begin_src js
+{"ok": true, "result": "40"}                          // cmd / bare line
+{"ok": false, "error": "unknown command bogus (see :help)"}
+{"ok": true, "status": { ... }}                         // status
+{"ok": true, "commands": [{"name": "player.next", "args": "", "help": "next track ...", "owner": "builtin"}, ...]}
+{"ok": true, "subscribed": ["track.change"]}            // subscribe ([] means all)
+#+end_src
+A command's result is its short text result ([[file:../usage/commands.org][commands]]); a result starting with =error: = becomes =ok: false= with the rest as =error=. Invalid requests (not JSON, a JSON array, an object with none of the known members, an empty line) get =ok: false= with the reason.
+
+* The status object
+All values are strings (numbers and booleans as text), keys sorted:
+| Key | Value |
+|-----+-------|
+| =state= | =playing=, =paused=, =stopped= |
+| =volume= | 0-100 |
+| =muted=, =shuffle= | =true= / =false= |
+| =repeat= | =off=, =all=, =one= |
+| =position_ms= | position, -1 when stopped |
+| =duration_ms= | length, 0 when unknown or live |
+| =theme=, =eq=, =visualizer= | names |
+| =queue_length=, =queue_position= | counts, position -1 before anything played |
+| =track.uri=, =track.title=, =track.artist=, =track.album=, =track.duration_ms=, =track.kind=, =track.station=, =track.now=, =track.display=, =track.extra.*= | the current track ([[file:../plugins/api.org][same fields as szzl.track()]]); absent when there is none |
+
+* Events
+After subscribing, the connection receives lines like:
+#+begin_src js
+{"event": "track.change", "fields": {"index": "0", "state": "playing", "track.title": "So What", "track.artist": "Miles Davis", ..., "volume": "70"}}
+{"event": "track.title", "fields": {"title": "Aes Dana - Natti Natti", "track.station": "SomaFM Groove Salad", ...}}
+#+end_src
+The event names and fields are the ones plugins get ([[file:../plugins/api.org::#events][events]]). Replies to later requests on the same connection are interleaved with event lines; read each line and look for =event= or =ok=. A subscriber that cannot be written to is dropped.
+
+* Examples without szzl ctl
+#+begin_src sh
+sock=${XDG_RUNTIME_DIR}/szzl.sock
+echo player.toggle | socat - UNIX-CONNECT:"$sock"
+printf '{"cmd":"radio.tag","args":["jazz"]}\n' | nc -U -q1 "$sock"
+socat - UNIX-CONNECT:"$sock" <<<'{"subscribe": ["track.change"]}'   # follows until szzl quits
+#+end_src

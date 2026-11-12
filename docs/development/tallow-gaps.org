@@ -1,0 +1,45 @@
+#+title: Tallow gaps
+#+description: Every place szzl drops to C (inline c blocks and src/c helpers), why, and the tallow issues found while writing szzl
+#+authors: Zach Podbielniak
+#+categories: szzl docs development tallow
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl is Tallow except where Tallow (0.16) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+
+* C helper headers (src/c)
+These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
+| Header | Holds | Why | Removed by |
+|--------+-------+-----+------------|
+| =szzl-term.h= | saved termios, raw flag, signal flags; restore, signal handlers, =atexit= hook | handlers and =atexit= need C functions and globals | tallow terminal/signal support in its runtime |
+| =szzl-http.h= | one async GET with libsoup's callback API calling a Tallow closure | =await= results cannot be matched with =ok=/=err= (E0417), so a failed request in a fiber is lost | matching awaited results in tallow |
+| =szzl-ipc.h= | the GSocketService, per-client async line reading, client ids, writing, the client side | per-connection C callbacks and bookkeeping; same await limitation for =read_line_async= | the above plus callback-friendly GIO streams |
+| =szzl-mpris.h= | GDBus introspection XML, the =GDBusInterfaceVTable=, property building, signals | GDBus needs a C vtable struct of callbacks | tallow building C vtables from closures |
+All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=), taking their own references; the Tallow side keeps ownership of what it passes (an =inline c= binding is still freed by Tallow).
+
+* inline c blocks
+| Where | Does | Why |
+|-------+------+-----|
+| =ui/term.tlw= | raw mode, =TIOCGWINSZ=, non-blocking reads, full writes, signal flags | no termios/ioctl in tallow |
+| =ui/text.tlw= | UTF-8 cells and widths with GLib Unicode tables | no codepoint iteration in the prelude |
+| =player/tags.tlw= | message type, error text, state change, buffering, tag list fields, spectrum magnitudes | =GST_MESSAGE_TYPE= is a macro; tag lists and =GstValueList= need typed C getters |
+| =player/engine.tlw= | =g_object_set= of playbin =uri=/=volume=/=mute=/=audio-filter=/=audio-sink= and EQ =bandN=; =gst_bin_get_by_name=; making playbin with =ref_sink=; position/duration queries; seek | element-specific properties are not in the GIR; floating refs |
+| =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the GIR types the result as =Gst.Bin= while C returns =GstElement *=, and tallow 0.16 assigns it without a cast (=-Wincompatible-pointer-types=) |
+| =radio/browser.tlw= | calls =szzl_http_get= | see =szzl-http.h= |
+| =core/app.tlw= =slot= | the App instance slot (a static holding a reference) | no module-level mutable state in tallow; =@lua= functions take no App |
+| =core/log.tlw= | the log settings static and the =fopen=/=fprintf= append | no module state; no append in the prelude's =write_file= |
+| =ui/input.tlw= | formatting =C-%c= | convenience |
+| =ui/vis/vis.tlw= | =pow= | no =pow= on =f64= without =tallow.math= |
+| =ipc/server.tlw=, =mpris/mpris.tlw= | calls into the helpers | see above |
+
+* Tallow issues found
+Found while writing szzl; reported for tallow:
+- Aliasing of a borrowed field :: =set_eq(app, app.eq_preset)= passed a borrow of =app.eq_preset= to a function that assigns =app.eq_preset=, freeing the string the parameter still pointed to (a use-after-free found by ASan). The checker does not reject a borrow of a field passed to a function that may reassign that field. szzl copies the argument first.
+- =match= with only a =_= arm :: =match x { _ => 0 }= leaves an unused temporary in the C (=-Wunused-but-set-variable=). Avoided in szzl.
+- Method call on a qualified constant :: =BI.SRCDATADIR.path_join("x")= parses as a call of a module function =path_join= in =BI=. Bind the constant to a local first.
+- GIR return type mismatch :: see =parse_bin= above.
+- =await= cannot be matched :: see =szzl-http.h=.
+- Qualified sum variants :: =EV.TrackChange { … }= is not accepted; szzl imports modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and writes variants unqualified.
+- No mutable module state :: worked around with function-local statics in =inline c=.

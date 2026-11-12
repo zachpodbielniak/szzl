@@ -1,0 +1,22 @@
+#+title: Plugins
+#+description: Extending szzl with Lua (LuaJIT) plugins: getting started, the API, sandbox and trust, sources, visualizers, examples
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+A plugin is a Lua file. Each one runs in its own LuaJIT state (through Tallow's =tallow.lua= host, tallow 0.16), sandboxed to what its header asks for, and talks to szzl through the =szzl= table: it reacts to events, adds commands any front end can run, binds keys, draws visualizers, provides searchable sources, runs commands and reads state. Nothing runs until you approve the file's exact text. Plugin API version: 1.
+
+* Pages
+- [[file:getting-started.org][Getting started]] :: a first plugin, installing, trusting, reloading, debugging.
+- [[file:api.org][API]] :: every =szzl.*= function and field, every event and its fields.
+- [[file:sandbox-and-trust.org][Sandbox and trust]] :: permissions and approval.
+- [[file:sources.org][Sources]] :: adding a searchable music source.
+- [[file:visualizers.org][Visualizers]] :: drawing in Lua.
+- [[file:examples.org][Examples]] :: the plugins in =plugins/examples/=.
+
+Configuration keys: [[file:../configuration/plugins.org][plugin configuration]]. How it works inside: [[file:../architecture/plugin-host.org][plugin host]].
+
+Back to [[file:../00_index.org][the documentation index]].

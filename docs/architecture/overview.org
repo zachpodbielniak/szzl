@@ -1,0 +1,81 @@
+#+title: Architecture overview
+#+description: The szzl module tree, the command and event core, the main loop and start-up order
+#+authors: Zach Podbielniak
+#+categories: szzl docs architecture
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl is a Tallow program: =src/main.tlw= and the modules under =src/szzl/= render to one C file which gcc builds against libtallow-rt, GLib/GIO, GStreamer, libsoup, json-glib, yaml-glib and LuaJIT. A handful of small C headers in =src/c/= hold what Tallow cannot express yet ([[file:../development/tallow-gaps.org][Tallow gaps]]). Module names match paths: =szzl.player.engine= is =src/szzl/player/engine.tlw=.
+
+The design rests on two ideas:
+- Everything is a command :: every action has a name in one registry; keys, the =:= palette, IPC, MPRIS and plugins only ever run commands.
+- Everything that happens is an event :: one =emit= tells the UI, plugins, IPC subscribers and MPRIS.
+
+#+begin_example
+ keys ─┐                                     ┌─> UI redraw (dirty flag)
+ :     ├─> commands ─> App operations ─> emit ├─> plugins (szzl.on)
+ IPC  ─┤   (registry)   (play, seek, …)       ├─> IPC subscribers (JSON lines)
+ MPRIS ┤                     │                └─> MPRIS PropertiesChanged / Seeked
+ Lua  ─┘                     v
+                         GStreamer ─ bus ─> tags, EOS, errors, spectrum ─> emit
+#+end_example
+
+* Module tree
+#+begin_example
+src/main.tlw                     CLI dispatch: options -> config -> TUI, daemon or subcommand
+src/szzl/
+  core/      app.tlw           the App object (@gtype): state + shared operations + emit
+             builtin.tlw       every built-in command
+             commands.tlw      the registry, command-line splitting, completion
+             events.tlw        the Event sum type, names, fields
+             run.tlw           start-up, the frame timer, TUI and daemon loops
+             log.tlw paths.tlw build_info.tlw.in (generated into build/<type>/gen)
+  cli/       options.tlw       argument parsing, --help, --license
+             client.tlw        ctl, status, subscribe, plugins, themes, config, commands, events
+  config/    schema.tlw        every key: type, default, doc
+             config.tlw        layers, validation, typed getters
+             yaml.tlw          YAML (YamlGlib GIR) flattening and writing helpers
+  player/    engine.tlw        playbin3, filter bin, volume, seek, EQ
+             tags.tlw          bus message decoding (inline C)
+             eq.tlw            presets
+  library/   track.tlw queue.tlw scan.tlw
+  playlist/  m3u.tlw pls.tlw yaml_playlist.tlw (+ loader by extension)
+  radio/     browser.tlw       Radio Browser requests and JSON
+             station.tlw       stations, favourites file
+  theme/     theme.tlw         theme files, built-in Mocha, gradients
+  ui/        term.tlw          raw mode, size, signals (over src/c/szzl-term.h)
+             screen.tlw        cell buffer and diff flush
+             text.tlw          UTF-8 cells and widths
+             input.tlw         bytes -> key names
+             keymap.tlw        defaults + keys.*
+             state.tlw         views, overlays, cursors, input
+             views.tlw         rows of each view, select / add
+             controller.tlw    what a key does
+             render.tlw        layout of one frame
+             widgets/          bars.tlw (title, now playing, seek, status, hints), list.tlw, sidepane.tlw
+             overlays/         overlays.tlw (help, themes, eq, info, palette completions)
+             vis/              vis.tlw (built-in visualizers)
+  plugin/    host.tlw          discovery, loading, the Lua prelude, dispatch
+             api.tlw           the @lua functions (szzl.*)
+             sandbox.tlw trust.tlw
+  ipc/       protocol.tlw server.tlw
+  mpris/     mpris.tlw
+src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h
+#+end_example
+
+* The App
+=szzl.core.app.App= is one GObject (=@gtype(final)=) owning the configuration, theme, queue, the GStreamer player (absent in tests and subcommands), the command registry, the keymap, UI state and screen, radio state, plugins, IPC and MPRIS state, the libsoup session and the main loop. Front ends receive it as an argument; Lua's =@lua= functions, which have no arguments of their own, reach it through =A.instance()=, a slot holding a reference.
+
+* Commands
+=CM.Registry= maps names to =Command= records (name, argument hint, help, owner, a closure =fn(App, [str]) -> own str=). =A.run= runs one and shows failures; =A.run_line= splits a command line first. Plugins add commands owned by their name, removed when they unload.
+
+* Events
+=EV.Event= is a sum type (=TrackChange=, =StateChange=, =StreamTitle=, …, =Custom= for plugin events). =A.emit= sets the dirty flag, builds the field map (the event's own fields + =track.*= + state + volume) and hands it to =PH.dispatch=, =IPC.broadcast= and =MP.changed=.
+
+* One main loop
+Everything runs on the default GLib main context: the GStreamer bus watch, the stdin watch, the frame timer (=ui.fps=), the IPC socket service, GDBus, libsoup requests. There are no threads of szzl's own (GStreamer has its streaming threads; their results arrive through the bus).
+
+* Start-up
+=RUN.setup=: logging, =A.set_instance=, built-in commands, keymap, side pane, radio favourites, GStreamer (=A.start_player=, bus watch, volume, mute, EQ), plugins, IPC, MPRIS, command-line locations, =resume_radio=, the =app.start= event, then autoplay. The TUI adds raw mode, the stdin watch (keys are answered with an immediate redraw) and the frame timer; the daemon only the timer (signals, position).

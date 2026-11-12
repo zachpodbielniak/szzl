@@ -1,0 +1,34 @@
+#+title: Key binding configuration
+#+description: Rebinding keys with the keys map in config.yaml
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration keys
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The =keys:= map binds key names to command lines. It starts from the defaults ([[file:../usage/keybindings.org][keybindings]]); each entry adds a binding or replaces the default for that key, and =none= removes one. Values are whole command lines, so they can carry arguments and quoting ([[file:../usage/commands.org::#command-lines][command lines]]).
+
+* Examples
+#+begin_src yaml
+keys:
+  # arguments and quotes
+  F: "radio.search \"lofi\""
+  "C-r": "radio.tag \"drum and bass\""
+  # Emacs-ish movement next to the vim keys
+  "C-n": cursor.down
+  "C-p": cursor.up
+  # a theme on a key
+  "M-n": "theme.set nord"
+  # ask for input, then run a command with it
+  P: "ui.prompt queue.load Load playlist"
+  # free q, quit with C-q only
+  q: none
+  "C-q": app.quit
+#+end_src
+
+* Notes
+- Key names follow [[file:../usage/keybindings.org::#key-names][the key-name syntax]]: =space=, =enter=, =C-x=, =M-x=, =S-left=, =f5=, single characters.
+- A binding to a command that does not exist fails when pressed, with =unknown command= on the status line; the test suite checks that every default binding names a registered command.
+- Plugins add bindings with =szzl.bind(key, line)=; =config.set keys.X CMD= binds at run time and =config.reload= rebuilds the keymap from the file.
+- While the =:=, =/= or a prompt is open, keys type text instead of running bindings.

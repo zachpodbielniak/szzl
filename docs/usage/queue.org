@@ -1,0 +1,37 @@
+#+title: The queue
+#+description: How szzl decides what plays next: order, play-next, shuffle and repeat
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage queue
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The queue (=src/szzl/library/queue.tlw=) is the list of tracks in order, a cursor on the playing one, a play-next list, a shuffle order and a repeat mode. The rules below are pure functions with their own tests (=tests/library/queue_test.tlw=).
+
+* What plays next
+When a track ends by itself, or on =n= / =player.next=:
+1. Repeat one :: if the track ended by itself, it plays again. A key press always moves on.
+2. Play-next :: entries queued with =a= (=queue.next_toggle=) play first, in the order you queued them; their number shows in the marker column.
+3. Shuffle :: the next entry of the shuffled order.
+4. In order :: the following track.
+At the end: with repeat =all= the queue wraps (shuffle reshuffles), with =off= playback stops and =queue.end= is emitted.
+
+* Previous
+=p= restarts the current track when more than 3 s played; otherwise it goes back in the shuffled order (when shuffled) or to the previous track, wrapping to the last with repeat on.
+
+* Shuffle
+Turning shuffle on (=z=, =playback.shuffle on=) builds a Fisher-Yates permutation of all tracks with the current one first, so you hear each once before any repeats. Tracks added while shuffled are slotted at a random place ahead of the current position. Picking a row with =enter= moves the shuffled position to it.
+
+* Editing
+| Key | Command | Effect |
+|-----+---------+--------|
+| =a= | =queue.next_toggle= | play the selected track next (again: unqueue) |
+| =x= =delete= | =queue.remove= | remove the selected track (stops if it was playing) |
+| =J= =K= | =queue.move_down= / =queue.move_up= | move the selected track |
+| =c= | =queue.jump_current= | cursor to the playing track |
+| | =queue.clear= | stop and empty the queue |
+Removing keeps the cursor on the same track and renumbers the play-next list.
+
+* Errors
+A track that fails (a missing file, a dead stream) is reported; szzl moves on to the next one unless it is the only track or repeat is =one=, in which case it stops.

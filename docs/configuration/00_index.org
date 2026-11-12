@@ -1,0 +1,56 @@
+#+title: Configuration
+#+description: How szzl's configuration layers combine, where it lives, validation, reloading, and the per-section guides
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl works with no configuration at all. Every key has a default in =src/szzl/config/schema.tlw=; a YAML file overrides the ones you set; the command line overrides those for one run; and =config.set= changes values while szzl runs. Internally the configuration is one flat map of dotted keys (=ui.theme=, =keys.space=), read through typed getters, so a new key needs only a schema line.
+
+* Pages
+- [[file:reference.org][Reference]] :: every key: type, default, values, effect, example.
+- [[file:audio.org][Audio]] :: volume, sink, equalizer, seeking.
+- [[file:ui.org][Interface]] :: theme, visualizer, layout, Unicode, playback start-up.
+- [[file:keys.org][Keys]] :: rebinding with =keys:=.
+- [[file:library.org][Library]] :: music directories and extensions.
+- [[file:radio.org][Radio]] :: Radio Browser server, limits, ordering, country.
+- [[file:plugins.org][Plugins]] :: enabling, directories, trust, per-plugin settings.
+- [[file:ipc.org][IPC and MPRIS]] :: the control socket and the D-Bus player.
+- [[file:logging.org][Logging]] :: the log file and level.
+- [[file:example-config.org][Example config]] :: =data/config.example.yaml= explained.
+- [[file:cli.org][Command line]] :: every option and subcommand, and how they override the file.
+
+* Layers
+From lowest to highest priority:
+1. Defaults :: the schema.
+2. The config file :: =$XDG_CONFIG_HOME/szzl/config.yaml= (=~/.config/szzl/config.yaml=), or =--config FILE=. A missing file is not an error.
+3. The command line :: =--theme=, =--volume=, =--shuffle= ... and =--set KEY=VALUE= for any key ([[file:cli.org][cli]]). A bad value here is an error (exit status 2), unlike in the file.
+4. Run time :: =config.set KEY VALUE= (from =:=, =szzl ctl= or a plugin's =szzl.run=) until szzl exits. =config.reload= reads the file again, rebuilds the keymap and reapplies the theme; it drops earlier =config.set= changes and command-line overrides.
+
+* Where things live
+| Path | Default | Override |
+|------+---------+----------|
+| config directory | =$XDG_CONFIG_HOME/szzl= | =SZZL_CONFIG_DIR= |
+| config file | =<config dir>/config.yaml= | =--config FILE= |
+| data directory | =$XDG_DATA_HOME/szzl= | =SZZL_DATA_DIR= |
+| log | =$XDG_STATE_HOME/szzl/szzl.log= | =log.file= |
+| socket | =$XDG_RUNTIME_DIR/szzl.sock= | =ipc.socket=, =--socket=, =SZZL_SOCKET= |
+Paths in values may start with =~/=.
+
+* Validation
+- A value that does not fit its key's type (a word where a number belongs, an enum value not listed) is reported and the default is kept.
+- A key the schema does not know is reported as =unknown config key K (kept for plugins)= and kept.
+- Keys under =keys.= and =plugins.settings.= are open maps and never warned about.
+- Lists may be YAML sequences or comma-separated strings.
+Warnings go to the log at start; =szzl config check= prints them and exits 1 if there are any.
+#+begin_src sh
+szzl config path       # which file is used
+szzl config check      # problems in it
+szzl config keys       # every key, type and default
+szzl config defaults   # every key as commented YAML
+#+end_src
+
+* YAML notes
+The file is parsed by yaml-glib (YamlGlib GIR). Mappings nest keys, sequences of scalars become lists. Quote strings that contain =:=, =#=, or start with special characters; key names like =C-n= are fine unquoted but quoting them never hurts.
