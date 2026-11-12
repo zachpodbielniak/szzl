@@ -1,0 +1,47 @@
+#+title: szzl
+#+description: Sound-Zone Zen Loader: a terminal music and internet radio player written in Tallow
+#+authors: Zach Podbielniak
+#+categories: szzl readme
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* szzl — Sound-Zone Zen Loader
+A terminal music player for local files, internet radio and streams, with a spectrum visualizer, an equalizer, colour themes (Catppuccin Mocha by default), Lua plugins, a JSON control socket and MPRIS. It takes cliamp's idea of a winamp in the terminal and bends it towards a keyboard-and-scripts workflow: every action is a named command, so keys, the =:= command line, =szzl ctl=, Emacs, media keys and plugins all drive the same thing.
+
+#+begin_example
+ ♫ szzl  Sound-Zone Zen Loader                         12 queued  ·  ⤮ shuffle  ·  Catppuccin Mocha
+ ▶ SomaFM Groove Salad | Aes Dana - Natti Natti (Androcell Rmx)                         live 3:12
+ ▁▂▃▅▆▇██▇▆▅▅▄▃▃▂▂▂▁▁▁
+ ─ ● live · MPEG-1 Layer 3 (MP3) · 128 kb/s ─────────────────────────────────────────────────────
+  queue  radio  browse                                                 100  │signal chain
+ Radio · tag: ambient                                                      │SRC  radio
+ ▶ SomaFM Groove Salad · US · MP3 128k · ambient chillout downtempo ▲4120  │VOL  ▮▮▮▮▮▮▮▮▮▮▯▯▯▯ 70
+ ★ SomaFM Drone Zone · US · MP3 128k · ambient drone space         ▲2911   │EQ   flat ▅▅▅▅▅▅▅▅▅▅
+#+end_example
+
+* Highlights
+- Local files and directories (anything GStreamer decodes), M3U/M3U8/PLS/YAML playlists, HTTP streams and HLS.
+- Internet radio from Radio Browser (search by name, tag or country, top voted), favourites, ICY "now playing" titles.
+- Spectrum visualizer (bars, mirror, wave, dots, or a plugin's), 10-band equalizer with presets, a full-screen zen mode.
+- Themes as YAML: Catppuccin Mocha/Macchiato/Frappé/Latte, Gruvbox, Nord, Dracula, Tokyo Night, Rosé Pine; live preview picker.
+- Lua plugins (LuaJIT), one sandboxed state each, approved by SHA-256: events, commands, key bindings, visualizers, sources.
+- =szzl ctl=, =szzl status=, =szzl subscribe= over a Unix socket speaking JSON lines; MPRIS for media keys and status bars.
+- Configuration in =~/.config/szzl/config.yaml=: every key documented, validated, overridable from the command line.
+
+* Quick start
+#+begin_src sh
+git submodule update --init
+make check-deps            # lists the Fedora packages if anything is missing
+make && make tests
+./build/release/szzl ~/Music
+./build/release/szzl ctl radio.tag jazz      # from another terminal
+#+end_src
+
+Inside: =space= play/pause, =n= / =p= next/previous, =R= radio search, =3= browse files, =t= themes, =v= visualizer, =:= command line, =?= every key and command.
+
+* Documentation
+The docs are org-mode under [[file:docs/00_index.org][docs/]]: getting started, the complete configuration reference, keys and commands, themes, the plugin API, the IPC protocol and Emacs integration, architecture, development and the roadmap.
+
+* License
+AGPL-3.0-or-later. See [[file:LICENSE][LICENSE]].

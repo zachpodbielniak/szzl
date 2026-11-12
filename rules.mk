@@ -1,0 +1,79 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# rules.mk - how each artifact is made. Options live in config.mk,
+# the targets people type in Makefile.
+
+# ── Generated sources ────────────────────────────────────────────────
+# build facts (version, data dirs) as a Tallow module, rewritten only when
+# they change so the C is not re-rendered on every make
+$(GENDIR)/szzl/core/build_info.tlw: src/szzl/core/build_info.tlw.in config.mk FORCE
+	@mkdir -p $(dir $@)
+	$(Q)sed -e 's|@VERSION@|$(VERSION)|g' \
+		-e 's|@VERSION_FULL@|$(VERSION_FULL)|g' \
+		-e 's|@PLUGIN_API_VERSION@|$(PLUGIN_API_VERSION)|g' \
+		-e 's|@PKGDATADIR@|$(PKGDATADIR)|g' \
+		-e 's|@SRCDATADIR@|$(abspath data)|g' \
+		-e 's|@SRCPLUGINDIR@|$(abspath plugins/examples)|g' \
+		$< > $@.tmp
+	$(Q)if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
+
+# the YamlGlib GIR, from the submodule (its library build is a side effect;
+# szzl links the system yaml-glib-1.0)
+$(YAMLGLIB_GIR): | $(YAMLGLIB_DIR)/Makefile
+	@mkdir -p $(GIRDIR)
+	@echo "  GIR     $@"
+	$(Q)$(MAKE) -s -C $(YAMLGLIB_DIR) BUILD_GIR=1 gir >/dev/null
+	$(Q)cp $(YAMLGLIB_DIR)/build/release/YamlGlib-1.0.gir $@
+
+$(YAMLGLIB_DIR)/Makefile:
+	@echo "deps/yaml-glib is missing: run 'git submodule update --init'" >&2
+	@exit 1
+
+# ── Program ──────────────────────────────────────────────────────────
+$(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR)
+	@mkdir -p $(dir $@)
+	@echo "  TALLOW  $@"
+	$(Q)$(TALLOW) render $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
+
+$(OUTDIR)/szzl: $(OUTDIR)/szzl.c
+	@echo "  CC      $@"
+	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
+
+# ── Tests ────────────────────────────────────────────────────────────
+# each tests/**/NAME.tlw renders with its test blocks and a GTest main
+# (tallow render --test) and builds with the program's own flags, so the
+# helpers in src/c and every pkg-config package are there
+$(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGLIB_GIR)
+	@mkdir -p $(dir $@)
+	@echo "  TALLOW  $@"
+	$(Q)$(TALLOW) render --test $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
+
+$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c
+	@echo "  CC      $@"
+	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
+
+# ── Install ──────────────────────────────────────────────────────────
+.PHONY: install uninstall clean clean-all FORCE
+install: $(OUTDIR)/szzl
+	install -Dm755 $(OUTDIR)/szzl $(DESTDIR)$(BINDIR)/szzl
+	install -d $(DESTDIR)$(PKGDATADIR)/themes $(DESTDIR)$(PKGDATADIR)/plugins
+	install -m644 $(THEMES) $(DESTDIR)$(PKGDATADIR)/themes/
+	install -m644 $(EX_PLUGINS) $(DESTDIR)$(PKGDATADIR)/plugins/
+	install -Dm644 data/config.example.yaml $(DESTDIR)$(PKGDATADIR)/config.example.yaml
+	install -Dm644 data/szzl.desktop $(DESTDIR)$(APPSDIR)/szzl.desktop
+
+uninstall:
+	rm -f $(DESTDIR)$(BINDIR)/szzl $(DESTDIR)$(APPSDIR)/szzl.desktop
+	rm -f $(addprefix $(DESTDIR)$(PKGDATADIR)/themes/,$(notdir $(THEMES)))
+	rm -f $(addprefix $(DESTDIR)$(PKGDATADIR)/plugins/,$(notdir $(EX_PLUGINS)))
+	rm -f $(DESTDIR)$(PKGDATADIR)/config.example.yaml
+	-rmdir $(DESTDIR)$(PKGDATADIR)/themes $(DESTDIR)$(PKGDATADIR)/plugins $(DESTDIR)$(PKGDATADIR)
+
+# clean removes this build type's outputs; clean-all every build type and
+# the generated GIR
+clean:
+	rm -rf -- build/$(BUILD_TYPE)
+
+clean-all:
+	rm -rf -- build
+
+FORCE:

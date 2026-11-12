@@ -1,0 +1,3 @@
+[submodule "deps/yaml-glib"]
+	path = deps/yaml-glib
+	url = https://gitlab.com/copyleft-games/yaml-glib.git

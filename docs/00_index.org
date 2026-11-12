@@ -1,0 +1,10 @@
+#+title: szzl documentation
+#+description: Where the szzl docs start
+#+authors: Zach Podbielniak
+#+categories: szzl docs
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.0.1
+
+* szzl documentation
+The scaffold: building (=make=, =make tests=, =make check-deps=) and the versioning rules live in [[file:../AGENTS.md][AGENTS.md]]; [[file:roadmap.org][the roadmap]] says what comes next.

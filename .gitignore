@@ -1,0 +1,11 @@
+# build outputs (make clean-all)
+build/
+# worktrees (git worktree add trees/<name>)
+trees/
+*.o
+*.d
+*.so
+*.a
+*.pc
+/core
+/core.[0-9]*

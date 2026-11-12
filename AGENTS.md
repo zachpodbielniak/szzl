@@ -1,0 +1,92 @@
+# szzl — notes for coding agents
+
+szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, internet radio (Radio Browser, ICY titles) and streams, with YAML configuration, colour themes (Catppuccin Mocha by default), a spectrum visualizer, an equalizer, Lua (LuaJIT) plugins, a JSON control socket and MPRIS. It is written in **Tallow** (`../tallow`): `tallow render` turns `src/` into one C file that gcc builds against libtallow-rt, GStreamer, libsoup, json-glib, yaml-glib and LuaJIT. Docs are org-mode in `docs/`; start at `docs/00_index.org`.
+
+## Build
+
+```bash
+git submodule update --init      # deps/yaml-glib (its GIR is generated at build time)
+make                             # build/release/szzl
+make DEBUG=1 ASAN=1 UBSAN=1      # build/debug/szzl with sanitizers
+make tests                       # hermetic tests + docs checks + shellcheck (must pass)
+make test-live                   # tests that need the network (Radio Browser)
+make show-config                 # effective configuration, tallow in use
+make check-deps                  # what is missing (never installs anything)
+make print-deps                  # Fedora packages to build and run
+make install PREFIX=/usr/local   # DESTDIR honoured; make uninstall
+```
+
+szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
+
+## Code Style
+
+- Tallow sources (`.tlw`): TAB indentation (4 wide), `/* */` comments only, `snake_case` functions and variables, `PascalCase` types, `UPPER_CASE` constants; explicit `own`/`borrow` on pointer-crossing signatures; every public function has a `name :: Type -> ...` signature and a comment; every file starts with the SPDX line `AGPL-3.0-or-later` and a header comment saying what the module is for.
+- Module path = file path: `module szzl.player.engine;` lives in `src/szzl/player/engine.tlw`. Only `src/main.tlw` sits at the root of `src/`.
+- C (`src/c/*.h`): gnu89, gcc, `/* */` only, GLib style, GTK-Doc comments; these headers exist only for what Tallow cannot express yet (see `docs/development/tallow-gaps.org`). Zero warnings in the generated C and in the helpers; fix code, never flags.
+- Lua (`plugins/examples/*.lua`): 1 tab indentation, SPDX header, a `-- szzl: permissions = ...` line when a plugin needs more than the default sandbox.
+- Data: YAML (config, themes, playlists, favourites, trust). Docs: org-mode, no hard-wrapped prose.
+
+## Key Files
+
+- `src/main.tlw` — command line, config load, run the TUI / daemon / a subcommand
+- `src/szzl/core/` — `app` (the App object and shared operations), `commands` (registry), `builtin` (every built-in command), `events`, `run` (startup and main loop), `paths`, `log`, `build_info.tlw.in`
+- `src/szzl/config/` — `schema` (every key: type, default, doc), `config` (layers and typed getters), `yaml` (YamlGlib GIR, flattening)
+- `src/szzl/player/` — `engine` (playbin3 + EQ + spectrum), `eq` (presets), `tags` (bus messages)
+- `src/szzl/library/`, `src/szzl/playlist/` — tracks, queue rules, directory scan; M3U, PLS, YAML playlists
+- `src/szzl/radio/` — Radio Browser client and stations/favourites
+- `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/`
+- `src/szzl/plugin/` — `host` (loading, prelude, dispatch), `api` (`@lua` functions), `sandbox`, `trust`
+- `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use
+- `data/themes/*.yaml`, `data/config.example.yaml`, `plugins/examples/*.lua`
+- `tests/**/*.tlw` (Tallow `test` blocks), `tests/fixtures/`, `tests/live/`, `tests/support/check-docs.sh`
+- `config.mk` / `rules.mk` / `Makefile` — build
+- `skills/szzl/` — the agent skill for driving and extending szzl
+
+## Rules
+
+- **Everything is a command.** New behaviour is a named command in `core/builtin.tlw` (or a plugin), reachable from keys, the palette, IPC, MPRIS and Lua alike; do not wire a feature to a key directly.
+- **Docs move with the code**, in the same commit: a config key changes `src/szzl/config/schema.tlw`, `docs/configuration/reference.org` (a `*** key` heading, which `make tests` checks) and `data/config.example.yaml` (regenerate the defaults part with `szzl config defaults`); a command changes `docs/usage/commands.org`; the IPC schema `docs/ipc/protocol.org`; the plugin API `docs/plugins/api.org`; a new `inline c` or `src/c` helper `docs/development/tallow-gaps.org`.
+- **Tallow gaps are fixed in tallow** (`../tallow`, its own AGENTS.md and release) when they block real work; the only C workarounds are the ones listed in `docs/development/tallow-gaps.org`, each with its reason.
+- Every bug fix comes with a test that fails before it (`tests/**`).
+- Plugins never run unapproved: keep `plugins.require_trust` defaulting to true and the sandbox removing what a plugin did not ask for.
+
+## Testing
+
+- `make tests` renders each `tests/**/NAME.tlw` with `tallow render --test` and builds it with the program's own flags (so `src/c` helpers and every package are available), runs them with a private `SZZL_CONFIG_DIR`/`SZZL_DATA_DIR`/`SZZL_SOCKET`, then runs `tests/support/check-docs.sh` (every docs directory has `00_index.org` and the org headers, every schema key has a reference heading and appears in `data/config.example.yaml`) and ShellCheck.
+- Hermetic tests never touch the network or the user's config; network tests go in `tests/live/` (`make test-live`).
+- Memory: `make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests`.
+- The TUI: run `build/release/szzl --sink "fakesink sync=true"` under a pty, or `--daemon` plus `szzl ctl` / `szzl status` for scripted checks.
+
+## Workflow
+
+- Work happens in a git worktree under `trees/<name>` on its own branch (`git worktree add trees/<name> -b <branch> master`), never in the main checkout.
+- Commits follow Conventional Commits (`feat(radio): ...`, `fix`, `docs`, `test`, `refactor`, `build`, `chore`). Do not push unless asked, except that a version bump is always pushed with its tag (see Versioning).
+- Never mutate the host system to get a package: report the Fedora package name instead and add it to `config.mk` (`FEDORA_DEPS_*`) and `docs/getting-started/installing.org`.
+
+## Versioning
+
+The version lives in `config.mk` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_MICRO`) and every release on master carries an annotated tag `v<MAJOR>.<MINOR>.<MICRO>` (e.g. `v0.1.0`) on the commit that sets it. `v0.0.1` is the initial scaffold.
+
+- **Micro** (+1): every change landing on master that changes what is built: bug fixes, patches, small features, options, polish (`fix`, `perf`, small `feat`, `refactor`). Changes that touch only docs, tests or tooling (`docs`, `test`, `ci`, `chore`) do not bump; they ride with the next release.
+- **Minor** (+1, micro back to 0): a major feature: a new subsystem, a milestone, or anything that breaks compatibility with earlier versions (config keys, the theme format, CLI flags or output, the IPC protocol, the plugin API, the keymap's command names).
+- **Major**: never bumped without asking the user first.
+- `PLUGIN_API_VERSION` (config.mk, `szzl.api_version` in Lua) is separate and not changed by these bumps; it changes only with an incompatible plugin contract.
+
+One bump per landing, the highest kind it contains: an integration that merges several branches bumps once (minor if any is a major feature, else micro).
+
+- **Every landing is released at once.** Each landing on master that changes the build bumps micro (or minor), is tagged and pushed immediately; nothing that changes the build waits on master untagged for a later release.
+- **Milestones set the minor.** `docs/roadmap.org` assigns versions to milestones (scaffold = 0.0.1, MVP = 0.1.0, ...). A milestone's completion bumps the minor to the version the roadmap gives it, micro back to 0. Branches merged before the milestone completes are micros of the previous minor. Tag the milestone right after `make clean all` and `make tests` pass with zero warnings; long opt-in suites (`make DEBUG=1 ASAN=1 UBSAN=1 tests`, `make test-live`) run afterwards, and every fix they need lands as its own tagged and pushed micro.
+- **Merging a branch** (the usual case): bump in the merge commit itself, so the tag marks the merge and the branch never carries a version:
+
+  ```bash
+  git merge --no-ff --no-commit feat/x     # resolve conflicts if any
+  $EDITOR config.mk                        # bump VERSION_MINOR or VERSION_MICRO
+  make clean all && make tests             # the targets the change needs
+  git commit                               # merge message names the new version
+  git tag -a v0.2.0 -m 'v0.2.0'
+  git push origin master v0.2.0
+  ```
+
+  Fast-forward merges have no commit to hold the bump; use `--no-ff`. A merge that lands only docs/tests may fast-forward and is not tagged.
+- **Working directly on master**: bump `config.mk` in the change's own commit (or, for a run of commits, in the last one), then tag that commit and push it with the tag.
+- Tag only a commit whose `config.mk` matches the tag, after its build and tests pass; never move or delete a pushed tag; a broken release is fixed by the next micro.
