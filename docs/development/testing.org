@@ -40,7 +40,7 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | =tests/live/radio_live_test.tlw= | (=make test-live=) a real tag search returns stations |
 
 * Fixtures
-=tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=) and =plugin_escape.lua= (probes the sandbox) and =plugin_reload.lua= (reloads every plugin from inside its own command and event handler). Tests find them through the source tree path compiled into =build_info=.
+=tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=), =plugin_escape.lua= (probes the sandbox) and =plugin_reload.lua= (reloads every plugin from inside its own command and event handler). Tests find them through the source tree path compiled into =build_info=.
 
 * The docs check
 =tests/support/check-docs.sh= runs after the suites: it is meant to require a heading in =docs/configuration/reference.org= for every schema key, every schema key in =data/config.example.yaml=, a =00_index.org= in every docs directory and the org headers on every page. ShellCheck runs on =tests/support/*.sh=.

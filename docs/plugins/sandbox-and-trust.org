@@ -7,10 +7,13 @@
 #+version: 0.1.0
 
 * Overview
-Two layers protect you from plugins: isolation (each plugin has its own Lua state with the dangerous parts removed unless it asked for them) and approval (a plugin runs only after you approved its exact text). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
+Three layers protect you from plugins: isolation (each plugin has its own Lua state with the dangerous parts removed unless it asked for them), approval (a plugin runs only after you approved its exact text) and szzl's own sandbox (the whole process, plugins included, may write only where a music player writes; [[file:../development/capabilities.org][capabilities]]). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
 
 * Isolation
 Each plugin gets its own LuaJIT state (=Lua.new(name)= from tallow.lua): no plugin sees another's globals, and a crash of one handler cannot corrupt another plugin. The standard libraries are opened, then =src/szzl/plugin/lua/sandbox.tlw= removes globals according to the permissions (read from the header by the language-neutral =src/szzl/plugin/permissions.tlw=).
+
+* The process sandbox
+szzl declares its capabilities and runs confined by Landlock and seccomp from the first line of =main=. A plugin cannot step outside that, whatever its permissions: with =io= it can read any file but write only under your home directory, =/tmp=, =/run/user=, =/run/media=, =/media=, =/mnt= and =/dev=, and programs it starts with =exec= inherit the same limits.
 
 * Permissions
 Declared in a comment within the first 20 lines:

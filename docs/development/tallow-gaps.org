@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-szzl is Tallow except where Tallow (0.16) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+szzl is Tallow except where Tallow (0.22, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
 
 * C helper headers (src/c)
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
@@ -26,7 +26,7 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 | =ui/term.tlw= | raw mode, =TIOCGWINSZ=, non-blocking reads, full writes, signal flags | no termios/ioctl in tallow |
 | =player/tags.tlw= | message type, error text, state change, buffering, tag list fields, spectrum magnitudes | =GST_MESSAGE_TYPE= is a macro; tag lists and =GstValueList= need typed C getters |
 | =player/engine.tlw= | =g_object_set= of playbin =uri=/=volume=/=mute=/=audio-filter=/=audio-sink= and EQ =bandN=; =gst_bin_get_by_name=; making playbin with =ref_sink=; position/duration queries; seek | element-specific properties are not in the GIR; floating refs |
-| =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the GIR types the result as =Gst.Bin= while C returns =GstElement *=, and tallow 0.16 assigns it without a cast (=-Wincompatible-pointer-types=) |
+| =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the result is a floating reference (=transfer floating=): tallow 0.22 takes it as borrowed (E0601) and =.ref()= would not sink it, so =gst_object_ref_sink= stays in C |
 | =radio/browser.tlw= | calls =szzl_http_get= | see =szzl-http.h= |
 | =core/app.tlw= =slot= | the App instance slot (a static holding a reference) | no module-level mutable state in tallow; =@lua= functions take no App |
 | =core/log.tlw= | the log settings static and the =fopen=/=fprintf= append | no module state; no append in the prelude's =write_file= |
@@ -34,11 +34,25 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 | =ipc/server.tlw=, =mpris/mpris.tlw= | calls into the helpers | see above |
 
 * Tallow issues found
-Found while writing szzl; reported for tallow:
-- Aliasing of a borrowed field :: =set_eq(app, app.eq_preset)= passed a borrow of =app.eq_preset= to a function that assigns =app.eq_preset=, freeing the string the parameter still pointed to (a use-after-free found by ASan). The checker does not reject a borrow of a field passed to a function that may reassign that field. szzl copies the argument first.
-- =match= with only a =_= arm :: =match x { _ => 0 }= leaves an unused temporary in the C (=-Wunused-but-set-variable=). Avoided in szzl.
-- Method call on a qualified constant :: =BI.SRCDATADIR.path_join("x")= parses as a call of a module function =path_join= in =BI=. Bind the constant to a local first.
-- GIR return type mismatch :: see =parse_bin= above.
-- =await= cannot be matched :: see =szzl-http.h=.
-- Qualified sum variants :: =EV.TrackChange { … }= is not accepted; szzl imports modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and writes variants unqualified.
-- No mutable module state :: worked around with function-local statics in =inline c=.
+Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
+
+** Still open
+- Purity hole: changes through a binding :: tallow 0.22 accepts as =pure= a function that changes its borrowed parameter through a =match= or =for= binding (=match u.pos["a"] { some p => { p.c = 99; } }=, =for p in u.xs { p.c = 98; }=). szzl's =US.fit_scroll= did exactly that while the fixpoint marked it pure; it now assigns the map entry and is not pure. Repro: a =pure fn bump(u: U)= with either body compiles and changes =u=.
+- No move out of a field :: =move s.u=, or binding an =own= tuple element and moving it on, is E0605/E0601: there is no =take= / =replace= for a field. State threading (=pure fn update(own S, E) -> own S=, tallow 0.17) therefore works on locals only, never on state kept in an object field (=app.ui=, =app.queue.nav=), and a pure function cannot return two owned things to be split. szzl's ways around it: transitions that read a borrowed state and return a fresh copy (=CTL.next_ui=, =Q.step_next= on a small =Nav=), a separate pure function for the effect (=CTL.action=), and for the JSON parser a one-element =own [Json]= the caller =pop()=s to own the value.
+- Buf is not pure :: =buf_push=, =buf_push_byte=, =buf_take= (and the other mutators) are not =pure=, even on a local =Buf=, so pure code cannot use =Buf=. szzl builds strings from =[str]= parts and =join("")=, or bytes in a =[u8]= and =bytes_slice=.
+- =s[i]= is O(n) :: =tlw_str_at= runs =strlen= on every index, so a byte loop over a string is quadratic. szzl's parsers index =s.bytes()= instead.
+- GIR functions cannot be pure :: a GIR call is an effect to the checker, with no way to declare one pure (=g_uri_escape_string=, =g_filename_to_uri=, =json_parser_*=). szzl has pure Tallow versions (=szzl.core.uri=, =szzl.core.json=); C helpers of its own are declared =pure extern fn= (=szzl-text.h=).
+- =own= parameters are immutable bindings :: assigning a new value to an =own= parameter (=f = SC.put(f, …)=) is E0407; the body starts with =var f = f0;=. Fields and elements of an =own= parameter may change.
+- The borrow checker does not see into GObjects :: the App is a GObject, so borrows of its fields are untracked: =set_eq(app, app.eq_preset)= (a use-after-free found by ASan earlier) and a plugin reloading the plugins from inside its own Lua call (a crash, now prevented by a call bracket in the host) both compile. szzl copies such arguments first and defers unloads.
+- Method call on a qualified constant :: =BI.SRCDATADIR.path_join("x")= and =LSB.COMMENT.dup()= parse as calls of a module function (E0301). Bind the constant to a local first, or make it a function.
+- Qualified sum variants :: =EV.TrackChange { … }= / =J.Arr { … }= are not accepted (E0306); szzl imports modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and writes variants unqualified.
+- No mutable module state :: top-level bindings are constants (E0201); worked around with function-local statics in =inline c=.
+- =await= cannot carry a =GError= :: an =async fn= cannot be fallible (E0209); see =szzl-http.h=.
+- =tallow build= / =tallow dap= take no C include directories :: with a FILE argument the manifest is ignored, and there is no =-I= for gcc, so =extern include "szzl-ipc.h"= is found only through =CPATH= ([[file:debugging.org][debugging]]).
+- GIR floating references :: see =parse_bin= above.
+
+** Closed
+- =match= with only a =_= arm left an unused temporary in the C: fixed by 0.22 (only a legitimately unused parameter remains).
+- =pow= on =f64= needed =tallow.math= or C: the =**= operator (0.15); =ui/vis/vis.tlw= uses it.
+- Cell splitting was an =inline c= block: it is a =pure extern fn= over =szzl-text.h= now, so text measuring is pure.
+- JSON through json-glib's GIR: replaced by the pure =szzl.core.json= (json-glib stays a dependency of yaml-glib).
