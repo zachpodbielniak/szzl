@@ -1,0 +1,5 @@
+[
+  {"stationuuid": "960cf833-0601-11e8-ae97-52543be04c81", "name": "SomaFM Groove Salad (128k MP3)", "url": "http://ice1.somafm.com/groovesalad-128-mp3", "url_resolved": "https://ice6.somafm.com/groovesalad-128-mp3", "countrycode": "US", "tags": "ambient,chillout,downtempo", "codec": "MP3", "bitrate": 128, "votes": 4120},
+  {"stationuuid": "11111111-0000-0000-0000-000000000000", "name": "  Padded Name FM  ", "url": "http://padded.example/live", "url_resolved": "", "countrycode": "DE", "tags": "", "codec": "AAC", "bitrate": 0, "votes": 0},
+  {"stationuuid": "22222222-0000-0000-0000-000000000000", "name": "No URL", "url": "", "url_resolved": ""}
+]
