@@ -128,6 +128,11 @@ fn flatten_into(n: YamlGlib.Node, prefix: str, out: {str: str}) {
 flatten_text :: str -> own {str: str} ! GError
 flatten_text(text) {
 	var out: {str: str} = {};
+	/* an empty text (an empty config file) is an empty map: its bytes are a
+	 * NULL array, which yaml_parser_load_from_data refuses with a critical */
+	if text.len() == 0 {
+		return out;
+	}
 	let p = YamlGlib.Parser.new();
 	p.load_from_data(text.bytes())?;
 	match p.get_root() {

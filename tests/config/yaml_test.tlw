@@ -26,6 +26,11 @@ test "null values are empty strings" {
 	assert((m["a"] ?? "x") == "");
 }
 
+test "an empty text is an empty map (an empty config file)" {
+	assert(Y.flatten_text("")?.len() == 0);
+	assert(Y.flatten_text("\n")?.len() == 0);
+}
+
 test "bad yaml is an error" {
 	match Y.flatten_text("a: [1, 2\n") {
 		ok _ => assert(false),
