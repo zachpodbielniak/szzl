@@ -1,0 +1,74 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.core.json: the pure JSON parser, writer and accessors */
+import szzl.core.json as J;
+import szzl.core.json;
+
+test "scalars, arrays and objects parse" {
+	let j = J.parse(" {\"a\": [1, 2.5, \"x\", true, null], \"b\": {\"c\": \"d\"}, \"n\": -3e2} ")?;
+	assert(J.is_object(j));
+	assert(J.strings(j, "a").join("|") == "1|2.5|x|true|");
+	assert(J.int_or(j, "n", 0) == -300);
+	assert(J.has(j, "b"));
+	assert(!J.has(j, "zz"));
+	assert(J.str_or(j, "zz", "dflt") == "dflt");
+	assert(J.str_or(j, "n", "not a string") == "not a string");
+	match J.member(j, "b") {
+		some b => assert(J.str_or(b, "c", "") == "d"),
+		none => assert(false),
+	}
+	assert(J.is_array(J.parse("[]")?));
+	assert(J.is_object(J.parse("{}")?));
+}
+
+test "string escapes and unicode" {
+	let j = J.parse("[\"tab\\there\", \"\\u00e9\\u4e2d\", \"\\ud83d\\ude00\", \"\\ud83d alone\", \"a\\/b\\\\c\\\"\"]")?;
+	let s = J.strings(j, "x");
+	assert(s.len() == 0);
+	match j {
+		Arr { items } => {
+			assert(J.text(items[0]) == "tab\there");
+			assert(J.text(items[1]) == "é中");
+			assert(J.text(items[2]) == "😀");
+			assert(J.text(items[3]) == "\xef\xbf\xbd alone");
+			assert(J.text(items[4]) == "a/b\\c\"");
+		}
+		_ => assert(false),
+	}
+}
+
+test "malformed text is an error with a position" {
+	for bad in ["", "[1, 2", "{\"a\" 1}", "[1] x", "\"abc", "{\"a\": }", "tru", "[\"\\q\"]", "{1: 2}", "[\"\\u12\"]"] {
+		match J.parse(bad) {
+			ok _ => assert(false),
+			err e => assert(e.message.starts_with("byte ")),
+		}
+	}
+}
+
+test "nesting deeper than the limit is refused" {
+	let deep = "${"[".repeat(300)}${"]".repeat(300)}";
+	match J.parse(deep) {
+		ok _ => assert(false),
+		err e => assert(e.message.contains("nested deeper")),
+	}
+	let ok_depth = "${"[".repeat(100)}${"]".repeat(100)}";
+	assert(J.is_array(J.parse(ok_depth)?));
+}
+
+test "writing quotes and round trips" {
+	assert(J.quote("a\"b\\c\n\x01é") == "\"a\\\"b\\\\c\\n\\u0001é\"");
+	var m: {str: str} = {};
+	m["b"] = "2\n".dup();
+	m["a"] = "é".dup();
+	let back = J.parse(J.object_of(m))?;
+	assert(J.str_or(back, "a", "") == "é");
+	assert(J.str_or(back, "b", "") == "2\n");
+	assert(J.array_of(["x", "y"]) == "[\"x\", \"y\"]");
+}
+
+test "utf8 encodes every length" {
+	assert(J.utf8(0x41) == "A");
+	assert(J.utf8(0xe9) == "é");
+	assert(J.utf8(0x4e2d) == "中");
+	assert(J.utf8(0x1f600) == "😀");
+}

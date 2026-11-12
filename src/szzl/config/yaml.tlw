@@ -157,30 +157,35 @@ count_of(m, key) = (m["${key}.#"] ?? "0").parse_i64() ?? 0
 /* ---- writing ---- */
 
 /* a double-quoted YAML scalar */
-quote :: str -> own str
+pure quote :: str -> own str
 quote(s) {
-	var b = buf_new();
-	b.push("\"");
-	for i in 0..s.len() {
-		let ch = s[i];
-		if ch == '"' {
-			b.push("\\\"");
-		} else if ch == '\\' {
-			b.push("\\\\");
-		} else if ch == '\n' {
-			b.push("\\n");
-		} else if ch == '\t' {
-			b.push("\\t");
-		} else {
-			b.push_byte(ch);
+	let b = s.bytes();
+	var parts: [str] = ["\"".dup()];
+	var run = 0;
+	for i in 0..b.len() {
+		let ch = b[i];
+		if ch == '"' || ch == '\\' || ch == '\n' || ch == '\t' {
+			if i > run {
+				parts.push(bytes_slice(b, run, i));
+			}
+			run = i + 1;
+			parts.push(match ch {
+				'"' => "\\\"".dup(),
+				'\\' => "\\\\".dup(),
+				'\n' => "\\n".dup(),
+				_ => "\\t".dup(),
+			});
 		}
 	}
-	b.push("\"");
-	return b.take();
+	if b.len() > run {
+		parts.push(bytes_slice(b, run, b.len()));
+	}
+	parts.push("\"".dup());
+	return parts.join("");
 }
 
 /* a flow sequence of quoted strings: ["a", "b"] */
-quote_list :: [str] -> own str
+pure quote_list :: [str] -> own str
 quote_list(xs) {
 	var parts: [str] = [];
 	for x in xs {
@@ -206,7 +211,7 @@ plain_key(s) {
 }
 
 /* a mapping key, quoted unless plain */
-key :: str -> own str
+pure key :: str -> own str
 key(s) {
 	if plain_key(s) {
 		return s.dup();

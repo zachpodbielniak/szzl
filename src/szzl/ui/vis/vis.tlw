@@ -19,7 +19,6 @@ module szzl.ui.vis.vis;
 import szzl.theme.theme as TH;
 import szzl.ui.screen as SC;
 
-extern include "math.h";
 
 /* the built-in modes, in cycling order */
 pure builtin_names :: () -> own [str]
@@ -52,7 +51,7 @@ is_builtin(n) {
 }
 
 /* the level of column x of w, from the bands on a log scale */
-level :: [f64] -> i64 -> i64 -> f64
+pure level :: [f64] -> i64 -> i64 -> f64
 level(bands, x, w) {
 	let n = bands.len();
 	if n == 0 || w <= 0 {
@@ -60,12 +59,8 @@ level(bands, x, w) {
 	}
 	/* use the lower 3/4 of the bands: the top is mostly empty */
 	let usable = (n * 3 / 4) as f64;
-	let lo = inline c (x, w, usable) -> f64 {
-		return pow(usable, (gdouble)x / (gdouble)w) - 1.0;
-	};
-	let hi = inline c (x, w, usable) -> f64 {
-		return pow(usable, (gdouble)(x + 1) / (gdouble)w) - 1.0;
-	};
+	let lo = usable ** ((x as f64) / (w as f64)) - 1.0;
+	let hi = usable ** (((x + 1) as f64) / (w as f64)) - 1.0;
 	var a = lo as i64;
 	var b = hi as i64;
 	if b <= a {

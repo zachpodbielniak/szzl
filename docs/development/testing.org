@@ -23,12 +23,14 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | File | Covers |
 |------+--------|
 | =tests/config/yaml_test.tlw= | flattening, lists, sequences of mappings, nulls, bad YAML, quoting |
-| =tests/config/config_test.tlw= | defaults, overrides, type errors, unknown keys, =set=, the defaults document round trip, a missing file |
+| =tests/config/config_test.tlw= | defaults, overrides, type errors, unknown keys, =set=, per-key verdicts, =from_flat=, the defaults document round trip, a missing file |
 | =tests/theme/theme_test.tlw= | hex parsing, fallbacks, every bundled theme loads cleanly, gradients |
 | =tests/library/queue_test.tlw= | order, repeat all/one, play-next, shuffle coverage, remove, prev, titles from file names, time formatting |
 | =tests/playlist/playlist_test.tlw= | M3U/EXTINF, PLS ordering, YAML playlists, round trips, detection |
 | =tests/ui/ui_test.tlw= | key decoding (control, CSI, SS3, Alt, UTF-8, paste), text widths and fitting, the screen diff |
 | =tests/player/player_test.tlw= | EQ presets and ranges, cycling, building the playbin with its filter (=fakesink=) |
+| =tests/core/json_test.tlw= | the pure JSON parser: scalars, nesting, escapes and surrogate pairs, malformed input with offsets, the depth limit, writing and round trips |
+| =tests/core/uri_test.tlw= | percent-encoding and decoding, =file://= URIs like GLib's, tracks located against a directory, titles from escaped names |
 | =tests/core/commands_test.tlw= | command-line splitting, every default key names a command, built-in commands, queue commands, rebinding, completion |
 | =tests/ipc/protocol_test.tlw= | request parsing, bad requests, JSON escaping |
 | =tests/cli/options_test.tlw= | locations, overrides, subcommands, help/version/license, =--=, errors |

@@ -1,0 +1,462 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.json - JSON as plain Tallow values, parsed and written by
+ * pure functions.
+ *
+ * szzl reads JSON in two places, control-socket requests and Radio
+ * Browser responses, and both decode into Json values here and then into
+ * szzl's own types with the accessors below. Everything in this module is
+ * `pure`: text in, values out, no GLib parser object, no I/O. That keeps
+ * the decoders in szzl.ipc.protocol and szzl.radio.browser pure too, and
+ * testable on strings.
+ *
+ * The parser follows RFC 8259: objects, arrays, strings (with \uXXXX
+ * escapes and surrogate pairs, written out as UTF-8), numbers, true,
+ * false and null, surrounded by optional whitespace. It works on the
+ * bytes of the text (O(1) indexing), nests at most MAX_DEPTH deep and
+ * reports the byte offset of the first problem. Object members keep
+ * their order; a repeated key is looked up as its first occurrence.
+ */
+module szzl.core.json;
+
+/* a JSON value */
+type Json = Null
+	| Bool { b: bool }
+	| Num { n: f64 }
+	| Str { s: own str }
+	| Arr { items: own [Json] }
+	| Obj { keys: own [str], vals: own [Json] };
+
+/*
+ * what one parse step produced: the value (the one element of `out`,
+ * popped by the caller to own it) and the offset just after it
+ */
+struct Step {
+	end: i64,
+	out: own [Json],
+}
+
+/* deeper nesting than this is refused (a hostile response cannot blow the stack) */
+let MAX_DEPTH = 256;
+
+/* ---- writing ---- */
+
+/* a JSON string literal: quotes, backslash escapes, \u00XX for controls */
+pure quote :: str -> own str
+quote(s) {
+	let b = s.bytes();
+	var parts: [str] = ["\"".dup()];
+	var run = 0;
+	for i in 0..b.len() {
+		let ch = b[i];
+		if ch == '"' || ch == '\\' || ch < 32 {
+			if i > run {
+				parts.push(bytes_slice(b, run, i));
+			}
+			run = i + 1;
+			parts.push(match ch {
+				'"' => "\\\"".dup(),
+				'\\' => "\\\\".dup(),
+				'\n' => "\\n".dup(),
+				'\r' => "\\r".dup(),
+				'\t' => "\\t".dup(),
+				_ => "\\u00${ch as i64:02x}",
+			});
+		}
+	}
+	if b.len() > run {
+		parts.push(bytes_slice(b, run, b.len()));
+	}
+	parts.push("\"".dup());
+	return parts.join("");
+}
+
+/* a JSON object of strings, keys sorted */
+pure object_of :: {str: str} -> own str
+object_of(m) {
+	var parts: [str] = [];
+	for k in m.keys() {
+		parts.push("${quote(k)}: ${quote(m[k] ?? "")}");
+	}
+	return "{${parts.join(", ")}}";
+}
+
+/* a JSON array of strings */
+pure array_of :: [str] -> own str
+array_of(xs) {
+	var parts: [str] = [];
+	for x in xs {
+		parts.push(quote(x));
+	}
+	return "[${parts.join(", ")}]";
+}
+
+/* ---- parsing ---- */
+
+/* the offset of the first non-whitespace byte at or after i */
+pure fn skip_ws(b: [u8], i: i64) -> i64 {
+	var j = i;
+	while j < b.len() && (b[j] == ' ' || b[j] == '\n' || b[j] == '\r' || b[j] == '\t') {
+		j += 1;
+	}
+	return j;
+}
+
+/* the value of a hex digit, -1 for anything else */
+pure fn hex_digit(c: u8) -> i64 {
+	if c >= '0' && c <= '9' {
+		return (c - '0') as i64;
+	}
+	if c >= 'a' && c <= 'f' {
+		return (c - 'a') as i64 + 10;
+	}
+	if c >= 'A' && c <= 'F' {
+		return (c - 'A') as i64 + 10;
+	}
+	return -1;
+}
+
+/* the four hex digits at i as a number, -1 when they are not four hex digits */
+pure fn hex4(b: [u8], i: i64) -> i64 {
+	if i + 4 > b.len() {
+		return -1;
+	}
+	var v = 0;
+	for k in i..i + 4 {
+		let d = hex_digit(b[k]);
+		if d < 0 {
+			return -1;
+		}
+		v = v * 16 + d;
+	}
+	return v;
+}
+
+/* a code point as UTF-8 */
+pure utf8 :: i64 -> own str
+utf8(cp) {
+	if cp < 0x80 {
+		return str_from_byte(cp as u8);
+	}
+	if cp < 0x800 {
+		return "${str_from_byte((0xc0 | (cp >> 6)) as u8)}${str_from_byte((0x80 | (cp & 0x3f)) as u8)}";
+	}
+	if cp < 0x10000 {
+		return "${str_from_byte((0xe0 | (cp >> 12)) as u8)}${str_from_byte((0x80 | ((cp >> 6) & 0x3f)) as u8)}${str_from_byte((0x80 | (cp & 0x3f)) as u8)}";
+	}
+	return "${str_from_byte((0xf0 | (cp >> 18)) as u8)}${str_from_byte((0x80 | ((cp >> 12) & 0x3f)) as u8)}${str_from_byte((0x80 | ((cp >> 6) & 0x3f)) as u8)}${str_from_byte((0x80 | (cp & 0x3f)) as u8)}";
+}
+
+/* the string whose opening quote is at i */
+pure fn string_at(b: [u8], i: i64) -> own Step ! GError {
+	var parts: [str] = [];
+	var run = i + 1;
+	var j = i + 1;
+	while j < b.len() {
+		let ch = b[j];
+		if ch == '"' {
+			if j > run {
+				parts.push(bytes_slice(b, run, j));
+			}
+			return Step { end = j + 1, out = [Str { s = parts.join("") }] };
+		}
+		if ch < 32 {
+			fail("byte ${j}: a control character in a string");
+		}
+		if ch != '\\' {
+			j += 1;
+			continue;
+		}
+		/* an escape: flush the plain run before it */
+		if j > run {
+			parts.push(bytes_slice(b, run, j));
+		}
+		if j + 1 >= b.len() {
+			break;
+		}
+		let e = b[j + 1];
+		var used = 2;
+		if e == 'u' {
+			var cp = hex4(b, j + 2);
+			if cp < 0 {
+				fail("byte ${j}: a bad \\u escape");
+			}
+			used = 6;
+			/* a surrogate pair is one code point; a lone half becomes U+FFFD */
+			if cp >= 0xd800 && cp < 0xdc00 {
+				let lo = match j + 7 < b.len() && b[j + 6] == '\\' && b[j + 7] == 'u' {
+					true => hex4(b, j + 8),
+					false => -1,
+				};
+				if lo >= 0xdc00 && lo < 0xe000 {
+					cp = 0x10000 + ((cp - 0xd800) << 10) + (lo - 0xdc00);
+					used = 12;
+				} else {
+					cp = 0xfffd;
+				}
+			} else if cp >= 0xdc00 && cp < 0xe000 {
+				cp = 0xfffd;
+			}
+			parts.push(utf8(cp));
+		} else {
+			parts.push(match e {
+				'"' => "\"".dup(),
+				'\\' => "\\".dup(),
+				'/' => "/".dup(),
+				'b' => "\x08".dup(),
+				'f' => "\x0c".dup(),
+				'n' => "\n".dup(),
+				'r' => "\r".dup(),
+				't' => "\t".dup(),
+				_ => fail("byte ${j}: an unknown escape \\${str_from_byte(e)}"),
+			});
+		}
+		j += used;
+		run = j;
+	}
+	fail("byte ${i}: an unterminated string");
+}
+
+/* the number at i */
+pure fn number_at(b: [u8], i: i64) -> own Step ! GError {
+	var j = i;
+	if j < b.len() && b[j] == '-' {
+		j += 1;
+	}
+	let digits = j;
+	while j < b.len() && ((b[j] >= '0' && b[j] <= '9') || b[j] == '.' || b[j] == 'e' || b[j] == 'E' || b[j] == '+' || b[j] == '-') {
+		j += 1;
+	}
+	if j == digits {
+		fail("byte ${i}: expected a value");
+	}
+	let text = bytes_slice(b, i, j);
+	let v = text.parse_f64() ?? fail("byte ${i}: a bad number ${text}");
+	return Step { end = j, out = [Num { n = v }] };
+}
+
+/* the word at i is `word` (true, false, null) */
+pure fn word_at(b: [u8], i: i64, word: str) -> bool {
+	let w = word.bytes();
+	if i + w.len() > b.len() {
+		return false;
+	}
+	for k in 0..w.len() {
+		if b[i + k] != w[k] {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* the array whose `[` is at i */
+pure fn array_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
+	var items: [Json] = [];
+	var j = skip_ws(b, i + 1);
+	if j < b.len() && b[j] == ']' {
+		return Step { end = j + 1, out = [Arr { items = items }] };
+	}
+	while true {
+		var st = value_at(b, j, depth + 1)?;
+		items.push(st.out.pop());
+		j = skip_ws(b, st.end);
+		if j >= b.len() {
+			break;
+		}
+		if b[j] == ']' {
+			return Step { end = j + 1, out = [Arr { items = items }] };
+		}
+		if b[j] != ',' {
+			fail("byte ${j}: expected , or ] in an array");
+		}
+		j = skip_ws(b, j + 1);
+	}
+	fail("byte ${i}: an unterminated array");
+}
+
+/* the object whose `{` is at i */
+pure fn object_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
+	var keys: [str] = [];
+	var vals: [Json] = [];
+	var j = skip_ws(b, i + 1);
+	if j < b.len() && b[j] == '}' {
+		return Step { end = j + 1, out = [Obj { keys = keys, vals = vals }] };
+	}
+	while true {
+		if j >= b.len() || b[j] != '"' {
+			fail("byte ${j}: expected a member name");
+		}
+		var ks = string_at(b, j)?;
+		match ks.out.pop() {
+			Str { s } => keys.push(s.dup()),
+			_ => fail("byte ${j}: expected a member name"),
+		}
+		j = skip_ws(b, ks.end);
+		if j >= b.len() || b[j] != ':' {
+			fail("byte ${j}: expected : after a member name");
+		}
+		var vs = value_at(b, skip_ws(b, j + 1), depth + 1)?;
+		vals.push(vs.out.pop());
+		j = skip_ws(b, vs.end);
+		if j >= b.len() {
+			break;
+		}
+		if b[j] == '}' {
+			return Step { end = j + 1, out = [Obj { keys = keys, vals = vals }] };
+		}
+		if b[j] != ',' {
+			fail("byte ${j}: expected , or } in an object");
+		}
+		j = skip_ws(b, j + 1);
+	}
+	fail("byte ${i}: an unterminated object");
+}
+
+/* the value at i (whitespace before it already skipped) */
+pure fn value_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
+	if depth > MAX_DEPTH {
+		fail("byte ${i}: nested deeper than ${MAX_DEPTH}");
+	}
+	if i >= b.len() {
+		fail("byte ${i}: expected a value, found the end");
+	}
+	let c = b[i];
+	if c == '{' {
+		return object_at(b, i, depth)?;
+	}
+	if c == '[' {
+		return array_at(b, i, depth)?;
+	}
+	if c == '"' {
+		return string_at(b, i)?;
+	}
+	if word_at(b, i, "true") {
+		return Step { end = i + 4, out = [Bool { b = true }] };
+	}
+	if word_at(b, i, "false") {
+		return Step { end = i + 5, out = [Bool { b = false }] };
+	}
+	if word_at(b, i, "null") {
+		return Step { end = i + 4, out = [Null] };
+	}
+	return number_at(b, i)?;
+}
+
+/* parse a whole JSON text; anything but whitespace after the value is an error */
+pure parse :: str -> own Json ! GError
+parse(text) {
+	let b = text.bytes();
+	var st = value_at(b, skip_ws(b, 0), 0)?;
+	let end = skip_ws(b, st.end);
+	if end < b.len() {
+		fail("byte ${end}: unexpected text after the value");
+	}
+	return st.out.pop();
+}
+
+/* ---- reading values ---- */
+
+pure is_object :: Json -> bool
+is_object(j) = match j {
+	Obj { keys, vals } => true,
+	_ => false,
+}
+
+pure is_array :: Json -> bool
+is_array(j) = match j {
+	Arr { items } => true,
+	_ => false,
+}
+
+/* does an object have the member */
+pure has :: Json -> str -> bool
+has(j, name) = match j {
+	Obj { keys, vals } => index_of(keys, name) >= 0,
+	_ => false,
+}
+
+/* the index of the first key equal to name, -1 */
+pure fn index_of(keys: [str], name: str) -> i64 {
+	for i, k in keys {
+		if k == name {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* a member of an object */
+pure fn member(j: Json, name: str) -> borrow(j) ?Json {
+	match j {
+		Obj { keys, vals } => {
+			let i = index_of(keys, name);
+			if i >= 0 {
+				return some vals[i];
+			}
+		}
+		_ => {}
+	}
+	return none;
+}
+
+/* a value as text: strings as they are, numbers as integers when whole, true/false, "" for null */
+pure text :: Json -> own str
+text(j) = match j {
+	Str { s } => s.dup(),
+	Num { n } => match n == (n as i64) as f64 {
+		true => "${n as i64}",
+		false => "${n}",
+	},
+	Bool { b } => "${b}",
+	_ => "".dup(),
+}
+
+/* a string member, or `d` when it is missing or not a string */
+pure str_or :: Json -> str -> str -> own str
+str_or(j, name, d) {
+	match member(j, name) {
+		some v => {
+			match v {
+				Str { s } => return s.dup(),
+				_ => {}
+			}
+		}
+		none => {}
+	}
+	return d.dup();
+}
+
+/* an integer member, or `d` when it is missing or not a number */
+pure int_or :: Json -> str -> i64 -> i64
+int_or(j, name, d) {
+	match member(j, name) {
+		some v => {
+			match v {
+				Num { n } => return n as i64,
+				_ => {}
+			}
+		}
+		none => {}
+	}
+	return d;
+}
+
+/* the elements of an array member as text (see text()), [] when it is not an array */
+pure strings :: Json -> str -> own [str]
+strings(j, name) {
+	var out: [str] = [];
+	match member(j, name) {
+		some v => {
+			match v {
+				Arr { items } => {
+					for x in items {
+						out.push(text(x));
+					}
+				}
+				_ => {}
+			}
+		}
+		none => {}
+	}
+	return out;
+}

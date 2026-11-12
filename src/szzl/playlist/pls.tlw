@@ -14,8 +14,8 @@ module szzl.playlist.pls;
 
 import szzl.library.track as TR;
 
-/* the tracks of PLS text, in FileN order */
-parse :: str -> str -> own [TR.Track]
+/* the tracks of PLS text, in FileN order; relative paths start from the absolute directory `base` */
+pure parse :: str -> str -> own [TR.Track]
 parse(text, base) {
 	var files: {i64: str} = {};
 	var titles: {i64: str} = {};
@@ -56,11 +56,7 @@ parse(text, base) {
 	for n in 1..top + 1 {
 		match files[n] {
 			some f => {
-				var loc = f.dup();
-				if !f.contains("://") && !f.starts_with("/") {
-					loc = base.path_join(f);
-				}
-				var t = TR.from_location(loc);
+				var t = TR.located(f, base);
 				match titles[n] {
 					some ti => {
 						t.title = ti.dup();
@@ -80,9 +76,9 @@ parse(text, base) {
 }
 
 /* PLS text for tracks */
-write :: [TR.Track] -> own str
+pure write :: [TR.Track] -> own str
 write(tracks) {
-	var b = buf_new();
+	var b: [str] = [];
 	b.push("[playlist]\n");
 	for i, t in tracks {
 		let n = i + 1;
@@ -93,5 +89,5 @@ write(tracks) {
 		b.push("File${n}=${t.uri}\nTitle${n}=${TR.display(t)}\nLength${n}=${secs}\n");
 	}
 	b.push("NumberOfEntries=${tracks.len()}\nVersion=2\n");
-	return b.take();
+	return b.join("");
 }

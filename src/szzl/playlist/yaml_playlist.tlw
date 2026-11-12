@@ -16,7 +16,9 @@
  */
 module szzl.playlist.yaml_playlist;
 
+import GLib from gir;
 import szzl.config.yaml as Y;
+import szzl.core.uri as U;
 import szzl.core.paths as P;
 import szzl.library.track as TR;
 import szzl.library.scan as SC;
@@ -103,9 +105,9 @@ fn add_location(out: [TR.Track], loc: str, base: str, exts: [str]) {
 }
 
 /* a szzl YAML playlist for tracks */
-write :: str -> [TR.Track] -> own str
+pure write :: str -> [TR.Track] -> own str
 write(name, tracks) {
-	var b = buf_new();
+	var b: [str] = [];
 	b.push("name: ${Y.quote(name)}\ntracks:\n");
 	for t in tracks {
 		b.push("  - uri: ${Y.quote(t.uri)}\n    title: ${Y.quote(t.title)}\n");
@@ -117,14 +119,15 @@ write(name, tracks) {
 		}
 		b.push("    kind: ${TR.kind_name(t)}\n");
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* the name and tracks of a playlist file in any supported format */
 load :: str -> [str] -> own (str, [TR.Track]) ! GError
 load(path, exts) {
 	let text = read_file(path)?;
-	let base = path.dirname();
+	/* relative entries resolve against the playlist's absolute directory */
+	let base = U.absolute(path, GLib.get_current_dir()).dirname();
 	let l = path.lower();
 	let name = path.basename();
 	if l.ends_with(".pls") {

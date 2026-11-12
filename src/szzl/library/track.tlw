@@ -7,6 +7,7 @@
 module szzl.library.track;
 
 import GLib from gir;
+import szzl.core.uri as U;
 
 /* what a track is; decides seeking and how the title is shown */
 type Kind = Local | Stream | Radio;
@@ -27,32 +28,29 @@ struct Track {
 	extra: own {str: str},
 }
 
-/* an absolute path or URL -> a playable URI */
-to_uri :: str -> own str
-to_uri(p) {
+/* a path (relative ones against cwd) or URL -> a playable URI */
+pure to_uri_in :: str -> str -> own str
+to_uri_in(p, cwd) {
 	if p.contains("://") {
 		return p.dup();
 	}
-	var abs = p.dup();
-	if !p.starts_with("/") {
-		abs = GLib.get_current_dir().path_join(p);
-	}
-	return match GLib.filename_to_uri(abs, none) {
-		ok u => u,
-		err _ => "file://${abs}",
-	};
+	return U.file_uri(U.absolute(p, cwd));
 }
 
+/* a path or URL -> a playable URI, relative paths against the working directory */
+to_uri :: str -> own str
+to_uri(p) = to_uri_in(p, GLib.get_current_dir())
+
 /* the readable name of a URI's last path element, extension removed */
-title_from_uri :: str -> own str
+pure title_from_uri :: str -> own str
 title_from_uri(uri) {
 	var s = uri.dup();
 	if s.starts_with("file://") {
-		match GLib.filename_from_uri(uri) {
-			ok f => {
+		match U.file_path(uri) {
+			some f => {
 				s = f.dup();
 			}
-			err _ => {}
+			none => {}
 		}
 	}
 	var base = s.basename();
@@ -67,14 +65,14 @@ title_from_uri(uri) {
 		}
 		none => {}
 	}
-	let unescaped = GLib.uri_unescape_string(base, none) ?? base.dup();
+	let unescaped = U.unescape(base) ?? base.dup();
 	return unescaped.replace("_", " ");
 }
 
-/* a track for a path or URL, title guessed from the name */
-from_location :: str -> own Track
-from_location(loc) {
-	let uri = to_uri(loc);
+/* a track for a path (relative ones against cwd) or URL, title guessed from the name */
+pure located :: str -> str -> own Track
+located(loc, cwd) {
+	let uri = to_uri_in(loc, cwd);
 	var kind: Kind = Local;
 	if !uri.starts_with("file://") {
 		kind = Stream;
@@ -82,6 +80,10 @@ from_location(loc) {
 	return Track { uri = uri.dup(), title = title_from_uri(uri), artist = "".dup(), album = "".dup(), duration_ms = 0,
 		kind = kind, station = "".dup(), now = "".dup(), extra = {} };
 }
+
+/* a track for a path or URL, relative paths against the working directory */
+from_location :: str -> own Track
+from_location(loc) = located(loc, GLib.get_current_dir())
 
 /* a radio station */
 pure radio :: str -> str -> own Track

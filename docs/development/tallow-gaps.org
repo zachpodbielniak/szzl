@@ -17,13 +17,13 @@ These need C functions with fixed addresses or file-scope state, which =inline c
 | =szzl-http.h= | one async GET with libsoup's callback API calling a Tallow closure | =await= results cannot be matched with =ok=/=err= (E0417), so a failed request in a fiber is lost | matching awaited results in tallow |
 | =szzl-ipc.h= | the GSocketService, per-client async line reading, client ids, writing, the client side | per-connection C callbacks and bookkeeping; same await limitation for =read_line_async= | the above plus callback-friendly GIO streams |
 | =szzl-mpris.h= | GDBus introspection XML, the =GDBusInterfaceVTable=, property building, signals | GDBus needs a C vtable struct of callbacks | tallow building C vtables from closures |
+| =szzl-text.h= | UTF-8 text split into terminal cells, and its width in cells (GLib Unicode tables) | no code-point iteration in the prelude; as C functions they can be declared =pure extern fn= (an =inline c= block never is pure), which keeps every widget that measures text pure | code points and =g_unichar_iswide= / =iszerowidth= in tallow's prelude, pure |
 All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=), taking their own references; the Tallow side keeps ownership of what it passes (an =inline c= binding is still freed by Tallow).
 
 * inline c blocks
 | Where | Does | Why |
 |-------+------+-----|
 | =ui/term.tlw= | raw mode, =TIOCGWINSZ=, non-blocking reads, full writes, signal flags | no termios/ioctl in tallow |
-| =ui/text.tlw= | UTF-8 cells and widths with GLib Unicode tables | no codepoint iteration in the prelude |
 | =player/tags.tlw= | message type, error text, state change, buffering, tag list fields, spectrum magnitudes | =GST_MESSAGE_TYPE= is a macro; tag lists and =GstValueList= need typed C getters |
 | =player/engine.tlw= | =g_object_set= of playbin =uri=/=volume=/=mute=/=audio-filter=/=audio-sink= and EQ =bandN=; =gst_bin_get_by_name=; making playbin with =ref_sink=; position/duration queries; seek | element-specific properties are not in the GIR; floating refs |
 | =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the GIR types the result as =Gst.Bin= while C returns =GstElement *=, and tallow 0.16 assigns it without a cast (=-Wincompatible-pointer-types=) |
@@ -31,7 +31,6 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 | =core/app.tlw= =slot= | the App instance slot (a static holding a reference) | no module-level mutable state in tallow; =@lua= functions take no App |
 | =core/log.tlw= | the log settings static and the =fopen=/=fprintf= append | no module state; no append in the prelude's =write_file= |
 | =ui/input.tlw= | formatting =C-%c= | convenience |
-| =ui/vis/vis.tlw= | =pow= | no =pow= on =f64= without =tallow.math= |
 | =ipc/server.tlw=, =mpris/mpris.tlw= | calls into the helpers | see above |
 
 * Tallow issues found

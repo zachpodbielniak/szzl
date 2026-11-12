@@ -106,12 +106,12 @@ is_favorite(r, url) {
 	return false;
 }
 
-/* add or remove a favourite; true when it is now a favourite */
-toggle_favorite :: RadioState -> Station -> bool
-toggle_favorite(r, s) {
+/* the favourites with s added, or removed when it is one already */
+pure toggled :: [Station] -> Station -> own [Station]
+toggled(favs, s) {
 	var keep: [Station] = [];
 	var found = false;
-	for f in r.favorites {
+	for f in favs {
 		if f.url == s.url {
 			found = true;
 		} else {
@@ -121,9 +121,15 @@ toggle_favorite(r, s) {
 	if !found {
 		keep.push(copy(s));
 	}
-	r.favorites = keep;
+	return keep;
+}
+
+/* add or remove a favourite and save; true when it is now a favourite */
+toggle_favorite :: RadioState -> Station -> bool
+toggle_favorite(r, s) {
+	r.favorites = toggled(r.favorites, s);
 	save(r);
-	return !found;
+	return is_favorite(r, s.url);
 }
 
 /* the station of the last one played */
@@ -134,9 +140,9 @@ remember_last(r, url, name) {
 }
 
 /* the favourites file as YAML */
-to_yaml :: RadioState -> own str
+pure to_yaml :: RadioState -> own str
 to_yaml(r) {
-	var b = buf_new();
+	var b: [str] = [];
 	b.push("# szzl radio favourites and last station (written by szzl)\n");
 	if r.last_url.len() > 0 {
 		b.push("last:\n  url: ${Y.quote(r.last_url)}\n  name: ${Y.quote(r.last_name)}\n");
@@ -151,7 +157,7 @@ to_yaml(r) {
 			b.push("    uuid: ${Y.quote(f.uuid)}\n");
 		}
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* read favourites and the last station from YAML text */
@@ -160,6 +166,12 @@ from_yaml(r, text) {
 	let m = Y.flatten_text(text)?;
 	r.last_url = (m["last.url"] ?? "").dup();
 	r.last_name = (m["last.name"] ?? "").dup();
+	r.favorites = favorites_of(m);
+}
+
+/* the favourites of the flattened radio.yaml */
+pure favorites_of :: {str: str} -> own [Station]
+favorites_of(m) {
 	var favs: [Station] = [];
 	for i in 0..Y.count_of(m, "favorites") {
 		let pre = "favorites.${i}";
@@ -171,7 +183,7 @@ from_yaml(r, text) {
 			tags = (m["${pre}.tags"] ?? "").dup(), codec = (m["${pre}.codec"] ?? "").dup(),
 			bitrate = (m["${pre}.bitrate"] ?? "0").parse_i64() ?? 0, votes = 0, uuid = (m["${pre}.uuid"] ?? "").dup() });
 	}
-	r.favorites = favs;
+	return favs;
 }
 
 /* load the favourites file; problems are returned, not thrown */

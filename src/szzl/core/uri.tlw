@@ -1,0 +1,135 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.uri - percent-encoding and file:// URIs as pure functions.
+ *
+ * Radio Browser query values, track URIs and titles derived from URIs
+ * all need RFC 3986 percent-encoding. GLib has it (g_uri_escape_string,
+ * g_filename_to_uri), but GIR calls are effects to Tallow's checker, so
+ * the few rules szzl needs live here as pure Tallow and the code that
+ * uses them (search URLs, playlist parsing, track titles) stays pure.
+ */
+module szzl.core.uri;
+
+/* RFC 3986 unreserved: ALPHA DIGIT - . _ ~ */
+pure fn unreserved(c: u8) -> bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.' || c == '_' || c == '~';
+}
+
+/* is c one of the bytes of `allowed` */
+pure fn among(c: u8, allowed: [u8]) -> bool {
+	for a in allowed {
+		if a == c {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* percent-encode every byte but the unreserved ones and those in `allowed` (as g_uri_escape_string, UTF-8 escaped) */
+pure escape_except :: str -> str -> own str
+escape_except(s, allowed) {
+	let b = s.bytes();
+	let ok = allowed.bytes();
+	var parts: [str] = [];
+	var run = 0;
+	for i in 0..b.len() {
+		let c = b[i];
+		if unreserved(c) || among(c, ok) {
+			continue;
+		}
+		if i > run {
+			parts.push(bytes_slice(b, run, i));
+		}
+		parts.push("%${c as i64:02X}");
+		run = i + 1;
+	}
+	if b.len() > run {
+		parts.push(bytes_slice(b, run, b.len()));
+	}
+	return parts.join("");
+}
+
+/* percent-encode a query value: everything but the unreserved bytes */
+pure escape :: str -> own str
+escape(s) = escape_except(s, "")
+
+/* the value of a hex digit, -1 for anything else */
+pure fn hex(c: u8) -> i64 {
+	if c >= '0' && c <= '9' {
+		return (c - '0') as i64;
+	}
+	if c >= 'a' && c <= 'f' {
+		return (c - 'a') as i64 + 10;
+	}
+	if c >= 'A' && c <= 'F' {
+		return (c - 'A') as i64 + 10;
+	}
+	return -1;
+}
+
+/* decode %XX escapes; none for a malformed escape or %00 (as g_uri_unescape_string) */
+pure unescape :: str -> own ?str
+unescape(s) {
+	let b = s.bytes();
+	var parts: [str] = [];
+	var run = 0;
+	var i = 0;
+	while i < b.len() {
+		if b[i] != '%' {
+			i += 1;
+			continue;
+		}
+		if i + 2 >= b.len() {
+			return none;
+		}
+		let hi = hex(b[i + 1]);
+		let lo = hex(b[i + 2]);
+		if hi < 0 || lo < 0 || (hi == 0 && lo == 0) {
+			return none;
+		}
+		if i > run {
+			parts.push(bytes_slice(b, run, i));
+		}
+		parts.push(str_from_byte((hi * 16 + lo) as u8));
+		i += 3;
+		run = i;
+	}
+	if b.len() > run {
+		parts.push(bytes_slice(b, run, b.len()));
+	}
+	return some parts.join("");
+}
+
+/* the file:// URI of an absolute path (as g_filename_to_uri) */
+pure file_uri :: str -> own str
+file_uri(abs) = "file://${escape_except(abs, "!$&'()*+,;=:@/")}"
+
+/* the path of a file:// URI with an empty or localhost host; none for anything else */
+pure file_path :: str -> own ?str
+file_path(uri) {
+	var rest = "".dup();
+	if uri.starts_with("file:///") {
+		rest = uri[7..];
+	} else if uri.starts_with("file://localhost/") {
+		rest = uri[16..];
+	} else {
+		return none;
+	}
+	/* a query or fragment is not part of the path */
+	let q = rest.find("?") ?? rest.len();
+	let h = rest.find("#") ?? rest.len();
+	var end = q;
+	if h < end {
+		end = h;
+	}
+	return unescape(rest[0..end]);
+}
+
+/* p made absolute against cwd (p unchanged when it is a URL or already absolute) */
+pure absolute :: str -> str -> own str
+absolute(p, cwd) {
+	if p.contains("://") || p.starts_with("/") {
+		return p.dup();
+	}
+	return cwd.path_join(p);
+}

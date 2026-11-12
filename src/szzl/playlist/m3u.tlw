@@ -14,8 +14,8 @@ module szzl.playlist.m3u;
 
 import szzl.library.track as TR;
 
-/* the tracks of M3U text; `base` is the directory relative paths start from */
-parse :: str -> str -> own [TR.Track]
+/* the tracks of M3U text; `base` is the (absolute) directory relative paths start from */
+pure parse :: str -> str -> own [TR.Track]
 parse(text, base) {
 	var out: [TR.Track] = [];
 	var info_secs = -1;
@@ -37,11 +37,7 @@ parse(text, base) {
 		if line.starts_with("#") {
 			continue;
 		}
-		var loc = line.dup();
-		if !line.contains("://") && !line.starts_with("/") {
-			loc = base.path_join(line);
-		}
-		var t = TR.from_location(loc);
+		var t = TR.located(line, base);
 		if info_title.len() > 0 {
 			match info_title.find(" - ") {
 				some i => {
@@ -64,9 +60,9 @@ parse(text, base) {
 }
 
 /* extended M3U text for tracks */
-write :: [TR.Track] -> own str
+pure write :: [TR.Track] -> own str
 write(tracks) {
-	var b = buf_new();
+	var b: [str] = [];
 	b.push("#EXTM3U\n");
 	for t in tracks {
 		var secs = -1;
@@ -79,5 +75,5 @@ write(tracks) {
 		}
 		b.push("#EXTINF:${secs},${name}\n${t.uri}\n");
 	}
-	return b.take();
+	return b.join("");
 }

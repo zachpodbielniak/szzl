@@ -85,40 +85,42 @@ failed(res) = res.starts_with("error: ")
  * quotes grouping and backslash escaping inside double quotes:
  *   radio.search "deep house"  ->  ["radio.search", "deep house"]
  */
-split_line :: str -> own [str]
+pure split_line :: str -> own [str]
 split_line(line) {
+	let b = line.bytes();
 	var out: [str] = [];
-	var cur = buf_new();
+	var cur: [u8] = [];
 	var in_word = false;
 	var quote: u8 = 0;
 	var i = 0;
-	while i < line.len() {
-		let ch = line[i];
+	while i < b.len() {
+		let ch = b[i];
 		if quote != 0 {
 			if ch == quote {
 				quote = 0;
-			} else if ch == '\\' && quote == '"' && i + 1 < line.len() {
+			} else if ch == '\\' && quote == '"' && i + 1 < b.len() {
 				i += 1;
-				cur.push_byte(line[i]);
+				cur.push(b[i]);
 			} else {
-				cur.push_byte(ch);
+				cur.push(ch);
 			}
 		} else if ch == '"' || ch == '\'' {
 			quote = ch;
 			in_word = true;
 		} else if ch == ' ' || ch == '\t' {
 			if in_word {
-				out.push(cur.take());
+				out.push(bytes_slice(cur, 0, cur.len()));
+				cur.clear();
 				in_word = false;
 			}
 		} else {
-			cur.push_byte(ch);
+			cur.push(ch);
 			in_word = true;
 		}
 		i += 1;
 	}
 	if in_word {
-		out.push(cur.take());
+		out.push(bytes_slice(cur, 0, cur.len()));
 	}
 	return out;
 }
