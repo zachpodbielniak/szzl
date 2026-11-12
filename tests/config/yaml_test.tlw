@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.config.yaml: flattening and quoting */
+import szzl.config.yaml as Y;
+
+test "mappings flatten to dotted keys" {
+	let m = Y.flatten_text("ui:\n  theme: nord\n  fps: 30\n")?;
+	assert((m["ui.theme"] ?? "") == "nord");
+	assert((m["ui.fps"] ?? "") == "30");
+}
+
+test "scalar lists join with the list separator" {
+	let m = Y.flatten_text("library:\n  dirs: [~/Music, /srv/music]\n")?;
+	let dirs = Y.list_of(m["library.dirs"] ?? "");
+	assert(dirs.len() == 2);
+	assert(dirs[1] == "/srv/music");
+}
+
+test "sequences of mappings flatten by index with a count" {
+	let m = Y.flatten_text("stations:\n  - name: A\n    url: http://a\n  - name: B\n    url: http://b\n")?;
+	assert(Y.count_of(m, "stations") == 2);
+	assert((m["stations.1.url"] ?? "") == "http://b");
+}
+
+test "null values are empty strings" {
+	let m = Y.flatten_text("a: ~\nb:\n")?;
+	assert((m["a"] ?? "x") == "");
+}
+
+test "bad yaml is an error" {
+	match Y.flatten_text("a: [1, 2\n") {
+		ok _ => assert(false),
+		err _ => {}
+	}
+}
+
+test "quote escapes and round trips" {
+	let q = Y.quote("say \"hi\"\\ok");
+	let m = Y.flatten_text("k: ${q}\n")?;
+	assert((m["k"] ?? "") == "say \"hi\"\\ok");
+	assert(Y.key("plain-key_1") == "plain-key_1");
+	assert(Y.key("needs space") == "\"needs space\"");
+}

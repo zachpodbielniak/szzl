@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.config.yaml - YAML through yaml-glib's GIR (YamlGlib-1.0, generated
+ * from deps/yaml-glib at build time).
+ *
+ * Reading: a document is flattened into dotted keys, which is what the
+ * config, themes and the small data files need:
+ *
+ *   ui:                       ui.theme      -> "nord"
+ *     theme: nord             library.dirs  -> "~/Music\x1f/srv/music"
+ *   library:                  keys.space    -> "player.toggle"
+ *     dirs: [~/Music, /srv/music]
+ *   keys:
+ *     space: player.toggle
+ *
+ * Sequences of scalars join with LIST_SEP (0x1f, unit separator); a
+ * sequence of mappings flattens by index ("stations.0.name").
+ *
+ * Writing: szzl only writes small files (favourites, trust, playlists),
+ * so it builds the text itself with every string double-quoted.
+ */
+module szzl.config.yaml;
+
+import YamlGlib from gir "YamlGlib-1.0";
+uses pkg "yaml-glib-1.0";
+/* the generated GIR names no C header */
+extern include "yaml-glib.h";
+
+/* the separator of list values in a flattened document */
+let LIST_SEP = "\x1f";
+
+/* split a flattened list value ("" is the empty list) */
+list_of :: str -> own [str]
+list_of(v) {
+	if v.len() == 0 {
+		return [];
+	}
+	return v.split(LIST_SEP);
+}
+
+/* join list items into a flattened value */
+list_value :: [str] -> own str
+list_value(xs) = xs.join(LIST_SEP)
+
+/* the text of a scalar node ("" for null) */
+fn scalar_text(n: YamlGlib.Node) -> own str {
+	if n.get_node_type() == .null {
+		return "".dup();
+	}
+	return (n.get_scalar() ?? "").dup();
+}
+
+/* a sequence whose elements are all scalars */
+fn all_scalars(s: YamlGlib.Sequence) -> bool {
+	var i: u32 = 0;
+	while i < s.get_length() {
+		match s.get_element(i) {
+			some e => {
+				let t = e.get_node_type();
+				if t == .mapping || t == .sequence {
+					return false;
+				}
+			}
+			none => {}
+		}
+		i += 1;
+	}
+	return true;
+}
+
+/* join a key path */
+fn join_key(prefix: str, k: str) -> own str {
+	if prefix.len() == 0 {
+		return k.dup();
+	}
+	return "${prefix}.${k}";
+}
+
+/* walk n, writing dotted keys under prefix into out */
+fn flatten_into(n: YamlGlib.Node, prefix: str, out: {str: str}) {
+	let t = n.get_node_type();
+	if t == .mapping {
+		match n.get_mapping() {
+			some m => {
+				for k in m.get_members() {
+					match m.get_member(k) {
+						some v => flatten_into(v, join_key(prefix, k), out),
+						none => {}
+					}
+				}
+			}
+			none => {}
+		}
+	} else if t == .sequence {
+		match n.get_sequence() {
+			some s => {
+				if all_scalars(s) {
+					var items: [str] = [];
+					var i: u32 = 0;
+					while i < s.get_length() {
+						match s.get_element(i) {
+							some e => items.push(scalar_text(e)),
+							none => {}
+						}
+						i += 1;
+					}
+					out[prefix] = list_value(items);
+				} else {
+					var i: u32 = 0;
+					while i < s.get_length() {
+						match s.get_element(i) {
+							some e => flatten_into(e, join_key(prefix, "${i}"), out),
+							none => {}
+						}
+						i += 1;
+					}
+					out[join_key(prefix, "#")] = "${s.get_length()}";
+				}
+			}
+			none => {}
+		}
+	} else {
+		out[prefix] = scalar_text(n);
+	}
+}
+
+/* parse YAML text into dotted keys */
+flatten_text :: str -> own {str: str} ! GError
+flatten_text(text) {
+	var out: {str: str} = {};
+	let p = YamlGlib.Parser.new();
+	p.load_from_data(text.bytes())?;
+	match p.get_root() {
+		some root => flatten_into(root, "", out),
+		none => {}
+	}
+	return out;
+}
+
+/* parse a YAML file into dotted keys; a missing file is an empty map */
+flatten_file :: str -> own {str: str} ! GError
+flatten_file(path) {
+	if !file_exists(path) {
+		return {};
+	}
+	let text = read_file(path)?;
+	match flatten_text(text) {
+		ok m => return m,
+		err e => fail("${path}: ${e.message}"),
+	}
+}
+
+/* the item count of a flattened sequence of mappings ("stations" -> 3) */
+count_of :: {str: str} -> str -> i64
+count_of(m, key) = (m["${key}.#"] ?? "0").parse_i64() ?? 0
+
+/* ---- writing ---- */
+
+/* a double-quoted YAML scalar */
+quote :: str -> own str
+quote(s) {
+	var b = buf_new();
+	b.push("\"");
+	for i in 0..s.len() {
+		let ch = s[i];
+		if ch == '"' {
+			b.push("\\\"");
+		} else if ch == '\\' {
+			b.push("\\\\");
+		} else if ch == '\n' {
+			b.push("\\n");
+		} else if ch == '\t' {
+			b.push("\\t");
+		} else {
+			b.push_byte(ch);
+		}
+	}
+	b.push("\"");
+	return b.take();
+}
+
+/* a flow sequence of quoted strings: ["a", "b"] */
+quote_list :: [str] -> own str
+quote_list(xs) {
+	var parts: [str] = [];
+	for x in xs {
+		parts.push(quote(x));
+	}
+	return "[${parts.join(", ")}]";
+}
+
+/* is s safe as a plain YAML key (letters, digits, - _ .) */
+plain_key :: str -> bool
+plain_key(s) {
+	if s.len() == 0 {
+		return false;
+	}
+	for i in 0..s.len() {
+		let ch = s[i];
+		let ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_' || ch == '.';
+		if !ok {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* a mapping key, quoted unless plain */
+key :: str -> own str
+key(s) {
+	if plain_key(s) {
+		return s.dup();
+	}
+	return quote(s);
+}

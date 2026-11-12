@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.config.config - the effective configuration.
+ *
+ * Layers, later ones win:
+ *   1. defaults from szzl.config.schema
+ *   2. $XDG_CONFIG_HOME/szzl/config.yaml (or --config FILE)
+ *   3. command line flags (--theme, --volume, ...) and `config.set` at run time
+ *
+ * Everything is kept as flattened text under dotted keys (see
+ * szzl.config.yaml) and read through typed getters, so a new key needs
+ * only a schema line and the code that reads it. A value of the wrong
+ * type is reported and the default is used instead; an unknown key is
+ * reported and kept (plugins may read it).
+ */
+module szzl.config.config;
+
+import szzl.config.schema as S;
+import szzl.config.yaml as Y;
+
+struct Config {
+	/* every key, defaults merged with overrides */
+	values: own {str: str},
+	/* the file it came from ("" for defaults only) */
+	path: own str,
+	/* problems found while loading, shown once at start and in the log */
+	warnings: own [str],
+}
+
+/* the defaults alone */
+defaults :: () -> own Config
+defaults() {
+	var v: {str: str} = {};
+	for key in S.keys() {
+		v[key.name] = normalize(key.kind, key.default_);
+	}
+	return Config { values = v, path = "".dup(), warnings = [] };
+}
+
+/* list defaults are written with commas; store lists with LIST_SEP */
+fn normalize(kind: str, value: str) -> own str {
+	if kind == "list" && !value.contains(Y.LIST_SEP) {
+		var items: [str] = [];
+		for x in value.split(",") {
+			let t = x.trim();
+			if t.len() > 0 {
+				items.push(t.dup());
+			}
+		}
+		return Y.list_value(items);
+	}
+	return value.dup();
+}
+
+/* the schema entry for a key */
+fn key_of(ks: [S.Key], name: str) -> ?S.Key {
+	for x in ks {
+		if x.name == name {
+			return some x;
+		}
+	}
+	return none;
+}
+
+/* merge flattened overrides into cfg, validating each against the schema */
+apply :: Config -> {str: str} -> ()
+apply(cfg, flat) {
+	let ks = S.keys();
+	for name in flat.keys() {
+		let value = flat[name] ?? "";
+		if !S.known(ks, name) {
+			cfg.warnings.push("unknown config key ${name} (kept for plugins)");
+			cfg.values[name] = value.dup();
+			continue;
+		}
+		match key_of(ks, name) {
+			some key => {
+				let v = normalize(key.kind, value);
+				let problem = S.check(key, v);
+				if problem.len() > 0 {
+					cfg.warnings.push("${problem}; using the default \"${key.default_}\"");
+				} else {
+					cfg.values[name] = v;
+				}
+			}
+			none => {
+				/* an open map: keys.* or plugins.settings.* */
+				cfg.values[name] = value.dup();
+			}
+		}
+	}
+}
+
+/* set one key at run time; the problem, or "" */
+set :: Config -> str -> str -> own str
+set(cfg, name, value) {
+	var one: {str: str} = {};
+	one[name] = value.dup();
+	let before = cfg.warnings.len();
+	apply(cfg, one);
+	if cfg.warnings.len() > before {
+		return cfg.warnings.pop();
+	}
+	return "".dup();
+}
+
+/* defaults, then the YAML file at path (a missing file is not an error) */
+load :: str -> own Config ! GError
+load(path) {
+	var cfg = defaults();
+	cfg.path = path.dup();
+	let flat = Y.flatten_file(path)?;
+	apply(cfg, flat);
+	return cfg;
+}
+
+/* ---- typed getters ---- */
+
+get :: Config -> str -> own str
+get(cfg, name) = (cfg.values[name] ?? "").dup()
+
+get_int :: Config -> str -> i64
+get_int(cfg, name) = (cfg.values[name] ?? "0").parse_i64() ?? 0
+
+get_bool :: Config -> str -> bool
+get_bool(cfg, name) = (cfg.values[name] ?? "false") == "true"
+
+get_f64 :: Config -> str -> f64
+get_f64(cfg, name) = (cfg.values[name] ?? "0").parse_f64() ?? 0.0
+
+get_list :: Config -> str -> own [str]
+get_list(cfg, name) = Y.list_of(cfg.values[name] ?? "")
+
+/* every key under a prefix, without it: under(cfg, "keys.") -> {"space": "player.toggle"} */
+under :: Config -> str -> own {str: str}
+under(cfg, prefix) {
+	var out: {str: str} = {};
+	for name in cfg.values.keys() {
+		if name.starts_with(prefix) {
+			out[name[prefix.len()..]] = (cfg.values[name] ?? "").dup();
+		}
+	}
+	return out;
+}
+
+/* ---- writing ---- */
+
+/* the defaults as a commented YAML document (`szzl config defaults`) */
+defaults_yaml :: () -> own str
+defaults_yaml() {
+	var b = buf_new();
+	b.push("# szzl configuration: every key with its default.\n# Copy what you change to ~/.config/szzl/config.yaml.\n");
+	var section = "".dup();
+	for key in S.keys() {
+		let dot = key.name.find(".") ?? 0;
+		let sec = key.name[0..dot];
+		let leaf = key.name[dot + 1..];
+		if sec != section {
+			b.push("\n${sec}:\n");
+			section = sec.dup();
+		}
+		b.push("  # ${key.doc} (${key.kind})\n");
+		if key.kind == "list" {
+			b.push("  ${leaf}: ${Y.quote_list(Y.list_of(normalize(key.kind, key.default_)))}\n");
+		} else if key.kind == "int" || key.kind == "bool" || key.kind == "float" {
+			b.push("  ${leaf}: ${key.default_}\n");
+		} else {
+			b.push("  ${leaf}: ${Y.quote(key.default_)}\n");
+		}
+	}
+	return b.take();
+}

@@ -1,0 +1,60 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.config: defaults, overrides, validation, the schema */
+import szzl.config.config as C;
+import szzl.config.schema as S;
+import szzl.config.yaml as Y;
+
+test "defaults come from the schema" {
+	let cfg = C.defaults();
+	assert(C.get(cfg, "ui.theme") == "catppuccin-mocha");
+	assert(C.get_int(cfg, "audio.volume") == 70);
+	assert(C.get_list(cfg, "library.extensions").len() > 5);
+}
+
+test "yaml overrides defaults" {
+	let cfg = C.defaults();
+	C.apply(cfg, Y.flatten_text("ui:\n  theme: nord\naudio:\n  volume: 40\nkeys:\n  x: player.next\n")?);
+	assert(C.get(cfg, "ui.theme") == "nord");
+	assert(C.get_int(cfg, "audio.volume") == 40);
+	assert((C.under(cfg, "keys.")["x"] ?? "") == "player.next");
+	assert(cfg.warnings.len() == 0);
+}
+
+test "a wrong type keeps the default and warns" {
+	let cfg = C.defaults();
+	C.apply(cfg, Y.flatten_text("audio:\n  volume: loud\nplayback:\n  repeat: sometimes\n")?);
+	assert(C.get_int(cfg, "audio.volume") == 70);
+	assert(C.get(cfg, "playback.repeat") == "off");
+	assert(cfg.warnings.len() == 2);
+}
+
+test "unknown keys warn and are kept" {
+	let cfg = C.defaults();
+	C.apply(cfg, Y.flatten_text("mystery: 1\n")?);
+	assert(cfg.warnings.len() == 1);
+	assert(C.get(cfg, "mystery") == "1");
+}
+
+test "set validates" {
+	let cfg = C.defaults();
+	assert(C.set(cfg, "ui.fps", "60").len() == 0);
+	assert(C.get_int(cfg, "ui.fps") == 60);
+	assert(C.set(cfg, "ui.fps", "fast").len() > 0);
+	assert(C.get_int(cfg, "ui.fps") == 60);
+}
+
+test "the defaults document parses back to the defaults" {
+	let flat = Y.flatten_text(C.defaults_yaml())?;
+	let cfg = C.defaults();
+	C.apply(cfg, flat);
+	assert(cfg.warnings.len() == 0);
+	for key in S.keys() {
+		assert(flat.has(key.name));
+	}
+	assert(C.get_list(cfg, "audio.eq_custom").len() == 10);
+}
+
+test "a missing file is the defaults" {
+	let cfg = C.load("/nonexistent/szzl/config.yaml")?;
+	assert(C.get(cfg, "ui.theme") == "catppuccin-mocha");
+}

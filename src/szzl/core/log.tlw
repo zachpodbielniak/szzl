@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.log - a plain text log, since the TUI owns the terminal.
+ *
+ *   2026-11-12T09:41:07-05:00 WARNING playback: Could not resolve host
+ *
+ * The file is log.file (default $XDG_STATE_HOME/szzl/szzl.log); the
+ * threshold is log.level. Both are set once by setup(); before that,
+ * messages go nowhere (tests stay quiet).
+ */
+module szzl.core.log;
+
+import GLib from gir;
+
+/* where and how much; kept in C statics so every module can log */
+fn cfg_slot(path: str, level: i64, set: bool) -> own str = inline c (path, level, set) -> own str {
+	static gchar *file = NULL;
+	static gint64 lvl = 2;
+
+	if (set) {
+		g_free(file);
+		file = path[0] != '\0' ? g_strdup(path) : NULL;
+		lvl = level;
+	}
+	return g_strdup_printf("%" G_GINT64_FORMAT "\t%s", lvl, file != NULL ? file : "");
+}
+
+/* error 0, warning 1, info 2, debug 3 */
+fn level_num(name: str) -> i64 = match name {
+	"error" => 0,
+	"warning" => 1,
+	"debug" => 3,
+	_ => 2,
+}
+
+/* log to `path` at `level` (error, warning, info, debug) */
+setup :: str -> str -> ()
+setup(path, level) {
+	cfg_slot(path, level_num(level), true);
+}
+
+/* append one line when the level passes */
+fn write_line(lvl: i64, tag: str, msg: str) {
+	let c = cfg_slot("", 0, false);
+	let tab = c.find("\t") ?? 0;
+	let max = c[0..tab].parse_i64() ?? 2;
+	let file = c[tab + 1..];
+	if file.len() == 0 || lvl > max {
+		return;
+	}
+	var stamp = "".dup();
+	match GLib.DateTime.new_now_local() {
+		some now => {
+			stamp = (now.format_iso8601() ?? "").dup();
+		}
+		none => {}
+	}
+	inline c (file, stamp, tag, msg) -> () {
+		FILE *f = fopen(file, "a");
+
+		if (f == NULL)
+			return;
+		fprintf(f, "%s %s %s\n", stamp, tag, msg);
+		fclose(f);
+	};
+}
+
+error :: str -> ()
+error(msg) = write_line(0, "ERROR", msg)
+
+warning :: str -> ()
+warning(msg) = write_line(1, "WARNING", msg)
+
+info :: str -> ()
+info(msg) = write_line(2, "INFO", msg)
+
+debug :: str -> ()
+debug(msg) = write_line(3, "DEBUG", msg)

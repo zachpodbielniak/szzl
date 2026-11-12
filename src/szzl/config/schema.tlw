@@ -1,0 +1,122 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.config.schema - every configuration key szzl knows: its type, its
+ * default and one line of documentation. The config loader validates
+ * against it, `szzl config keys` prints it, `szzl config defaults` writes
+ * it as YAML, and the docs check (tests/support/check-docs.sh) requires a
+ * section in docs/configuration/reference.org for every key here.
+ *
+ * Types: str, int, bool, float, list (of str), enum:a|b|c. Two prefixes
+ * are open maps rather than keys: `keys.<key>` (a binding) and
+ * `plugins.settings.<plugin>.<name>` (a plugin's own setting).
+ */
+module szzl.config.schema;
+
+struct Key {
+	name: own str,
+	kind: own str,
+	default_: own str,
+	doc: own str,
+}
+
+fn k(name: str, kind: str, d: str, doc: str) -> own Key {
+	return Key { name = name.dup(), kind = kind.dup(), default_ = d.dup(), doc = doc.dup() };
+}
+
+/* the schema, in documentation order */
+keys :: () -> own [Key]
+keys() {
+	var ks: [Key] = [];
+	/* audio */
+	ks.push(k("audio.volume", "int", "70", "start volume, 0-100"));
+	ks.push(k("audio.volume_step", "int", "5", "how much volume.up / volume.down change the volume"));
+	ks.push(k("audio.muted", "bool", "false", "start muted"));
+	ks.push(k("audio.sink", "str", "", "GStreamer audio sink description, e.g. \"pulsesink\" or \"alsasink device=hw:1\" (empty: autoaudiosink)"));
+	ks.push(k("audio.eq_preset", "str", "flat", "equalizer preset at start (flat, rock, pop, jazz, classical, bass, treble, vocal, electronic, loudness, late-night, podcast, custom)"));
+	ks.push(k("audio.eq_custom", "list", "0,0,0,0,0,0,0,0,0,0", "the ten bands of the custom preset in dB (-24..12), 29 Hz to 15 kHz"));
+	ks.push(k("audio.seek_step", "int", "5", "seconds moved by player.seek_forward / player.seek_back"));
+	ks.push(k("audio.seek_step_large", "int", "30", "seconds moved by player.seek_forward_large / player.seek_back_large"));
+	/* playback */
+	ks.push(k("playback.shuffle", "bool", "false", "start with shuffle on"));
+	ks.push(k("playback.repeat", "enum:off|all|one", "off", "start repeat mode"));
+	ks.push(k("playback.autoplay", "bool", "true", "start playing the first track given on the command line"));
+	ks.push(k("playback.resume_radio", "bool", "false", "play the last radio station at start when nothing else is given"));
+	/* ui */
+	ks.push(k("ui.theme", "str", "catppuccin-mocha", "theme name (a file name in a themes directory, without .yaml)"));
+	ks.push(k("ui.visualizer", "str", "bars", "visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer"));
+	ks.push(k("ui.vis_rows", "int", "6", "height of the visualizer in rows"));
+	ks.push(k("ui.fps", "int", "30", "frames per second while playing (redraws are skipped when nothing changed)"));
+	ks.push(k("ui.side_pane", "bool", "true", "show the signal-chain side pane"));
+	ks.push(k("ui.side_pane_width", "int", "28", "width of the side pane in columns"));
+	ks.push(k("ui.hints", "bool", "true", "show the key hint line at the bottom"));
+	ks.push(k("ui.unicode", "bool", "true", "draw with Unicode blocks and symbols (false: ASCII only)"));
+	ks.push(k("ui.title", "str", "szzl", "text at the left of the title bar"));
+	ks.push(k("ui.time_remaining", "bool", "false", "show the time left instead of the time played"));
+	/* library */
+	ks.push(k("library.dirs", "list", "~/Music", "music directories offered by the browser and used when szzl starts without arguments"));
+	ks.push(k("library.extensions", "list", "mp3,flac,ogg,oga,opus,m4a,aac,wav,wv,ape,mka,webm,mp4,aiff,alac", "file extensions treated as audio"));
+	ks.push(k("library.recursive", "bool", "true", "descend into subdirectories when adding a directory"));
+	ks.push(k("library.sort", "enum:path|name|none", "path", "order of tracks added from a directory"));
+	/* radio */
+	ks.push(k("radio.api", "str", "https://de1.api.radio-browser.info", "Radio Browser API server"));
+	ks.push(k("radio.limit", "int", "100", "stations per search"));
+	ks.push(k("radio.hide_broken", "bool", "true", "skip stations Radio Browser marks as broken"));
+	ks.push(k("radio.order", "enum:votes|clickcount|name|bitrate", "votes", "order of search results"));
+	ks.push(k("radio.country", "str", "", "ISO 3166 country code that narrows every search (empty: worldwide)"));
+	ks.push(k("radio.user_agent", "str", "szzl", "User-Agent sent to Radio Browser"));
+	/* plugins */
+	ks.push(k("plugins.enabled", "bool", "true", "load Lua plugins"));
+	ks.push(k("plugins.dirs", "list", "", "extra plugin directories (the config directory's plugins/ is always searched)"));
+	ks.push(k("plugins.disabled", "list", "", "plugin names never loaded"));
+	ks.push(k("plugins.require_trust", "bool", "true", "load only plugins whose SHA-256 was approved with `szzl plugins trust`"));
+	/* ipc and desktop integration */
+	ks.push(k("ipc.enabled", "bool", "true", "listen on the control socket"));
+	ks.push(k("ipc.socket", "str", "", "socket path (empty: $XDG_RUNTIME_DIR/szzl.sock)"));
+	ks.push(k("mpris.enabled", "bool", "true", "publish org.mpris.MediaPlayer2.szzl on the session bus"));
+	/* logging */
+	ks.push(k("log.level", "enum:error|warning|info|debug", "info", "the least severe message written to the log"));
+	ks.push(k("log.file", "str", "", "log file (empty: $XDG_STATE_HOME/szzl/szzl.log)"));
+	return ks;
+}
+
+/* is `name` a schema key or inside an open map */
+known :: [Key] -> str -> bool
+known(ks, name) {
+	if name.starts_with("keys.") || name.starts_with("plugins.settings.") {
+		return true;
+	}
+	for x in ks {
+		if x.name == name {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* does `value` fit the key's type; the problem otherwise ("" when fine) */
+check :: Key -> str -> own str
+check(key, value) {
+	let kind = key.kind;
+	if kind == "int" {
+		if value.parse_i64() == none {
+			return "${key.name}: \"${value}\" is not an integer";
+		}
+	} else if kind == "float" {
+		if value.parse_f64() == none {
+			return "${key.name}: \"${value}\" is not a number";
+		}
+	} else if kind == "bool" {
+		if value != "true" && value != "false" {
+			return "${key.name}: \"${value}\" is not true or false";
+		}
+	} else if kind.starts_with("enum:") {
+		let opts = kind[5..].split("|");
+		for o in opts {
+			if o == value {
+				return "".dup();
+			}
+		}
+		return "${key.name}: \"${value}\" is not one of ${opts.join(", ")}";
+	}
+	return "".dup();
+}
