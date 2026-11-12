@@ -1,0 +1,255 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * tests of Tallow plugins on libtallow-suet: loading, trust, the manifest,
+ * event -> state threading, commands, keys, sources, visualizers, HTTP
+ * replies, the sandbox, limits, panics, failures, reload and the codec
+ */
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.build_info as BI;
+import szzl.core.commands as CM;
+import szzl.core.events;
+import szzl.plugin.host as PH;
+import szzl.plugin.permissions as PM;
+import szzl.plugin.registry as RG;
+import szzl.plugin.runtime as RT;
+import szzl.plugin.suet.codec as CD;
+import szzl.plugin.suet.host as SH;
+import szzl.plugin.suet.sandbox as SSB;
+import szzl.plugin.trust as TRU;
+
+fn fixtures() -> own str {
+	let data = BI.SRCDATADIR;
+	return data.dirname().path_join("tests").path_join("fixtures").path_join("tallow");
+}
+
+/* an app whose plugin directory is the Tallow fixtures */
+fn app_with(trust: bool) -> own A.App {
+	let cfg = C.defaults();
+	C.set(cfg, "plugins.dirs", fixtures());
+	C.set(cfg, "plugins.require_trust", "${trust}");
+	C.set(cfg, "plugins.disabled", "tlw_broken");
+	C.set(cfg, "plugins.tallow.max_steps", "200000");
+	let a = A.new(cfg);
+	A.set_instance(a);
+	BLT.register(a);
+	return a;
+}
+
+fn app() -> own A.App = app_with(false)
+
+test "headers, sandbox and the GIR allowlist are pure" {
+	assert(PM.parse("/* szzl: permissions = io, net */\nimport szzl;\n", "/*").len() == 2);
+	assert(PM.parse("/* szzl: permissions = io */", "--").len() == 0);
+	let ps = SSB.paths("/* szzl: paths = ~/.cache/szzl, rel/x, /srv/m */\n");
+	assert(ps.len() == 3);
+	let abs = SSB.absolute_paths(ps, "/home/u");
+	assert(abs.len() == 2);
+	assert(abs[0] == "/home/u/.cache/szzl");
+	assert(SSB.caps([], "/p", "/d", []).len() == 0);
+	let io = SSB.caps(["io".dup()], "/p", "/d", ["/x".dup()]);
+	assert(io[0] == "fs.read:/p");
+	assert(io[1] == "fs:/d");
+	assert(io[2] == "fs:/x");
+	assert(io[3] == "env");
+	let all = SSB.caps(["io".dup(), "exec".dup(), "net".dup()], "/p", "/d", []);
+	assert(all.len() == 5);
+	assert(SSB.gir([]).len() == 1);
+	assert(SSB.gir([])[0] == "szzl.no-gir");
+	assert(SSB.gir(["GLib.*".dup()])[0] == "GLib.*");
+	assert(RG.too_many(5, 5));
+	assert(!RG.too_many(4, 5));
+	assert(!RG.too_many(100, 0));
+}
+
+test "the codec writes GVariant text and reads JSON" {
+	assert(CD.quote("a'b\\c\nd") == "'a\\'b\\\\c\\nd'");
+	assert(CD.tuple([]) == "()");
+	assert(CD.tuple(["1".dup()]) == "(1,)");
+	assert(CD.reals([0.5]) == "@ad [0.500000]");
+	assert(CD.map({}) == "@a{ss} {}");
+	assert(CD.record([]) == "@a{sv} {}");
+	var f: {str: str} = {};
+	f["index"] = "3";
+	f["track.uri"] = "file:///a.flac";
+	f["track.extra.genre"] = "jazz";
+	let ev = CD.event("track.change", f);
+	assert(ev.contains("('TrackChange', <{'index': <int64 3>}>)"));
+	assert(ev.contains("'genre': 'jazz'"));
+	assert(CD.kind("plugin.x", {}).contains("'Custom'"));
+	assert(CD.kind("what.ever", {}).contains("'Other'"));
+	let m = CD.manifest("{\"events\": [\"a\"], \"commands\": [{\"name\": \"c\", \"args\": \"\", \"help\": \"h\"}], \"keys\": {\"F1\": \"c\"}, \"visualizers\": [], \"sources\": [\"s\"]}")?;
+	assert(m.events.len() == 1);
+	assert(m.commands[0].help == "h");
+	assert((m.keys["F1"] ?? "") == "c");
+	assert(m.sources[0] == "s");
+	assert(CD.items("[{\"uri\": \"u\", \"title\": \"\", \"artist\": \"a\"}, {\"uri\": \"\"}]")?[0] == "u\tu\ta");
+	assert(CD.result("+[1]")? == "[1]");
+	match CD.result("-boom") {
+		ok _ => assert(false),
+		err e => assert(e.message == "boom"),
+	}
+	assert(SH.rows(["a".dup(), "b".dup(), "c".dup()], 2).len() == 2);
+	assert(SH.rows([], 3)[2] == "");
+}
+
+test "Tallow plugins load: manifest, commands, keys, events thread the state" {
+	let a = app();
+	PH.load_all(a);
+	match PH.find(a, "tlw_ok") {
+		some p => {
+			assert(p.lang == "tallow");
+			assert(p.perms.len() == 1);
+			assert(RG.listens(p, "track.change"));
+			assert(!RG.listens(p, "queue.change"));
+		}
+		none => assert(false),
+	}
+	assert(PH.find(a, "tlw_broken") == none);
+	assert(CM.has(a.reg, "tlw.count"));
+	assert((a.keymap["F9"] ?? "") == "tlw.count");
+	assert(A.run_line(a, "tlw.echo a b") == "echo:a,b");
+	assert(A.run_line(a, "tlw.count").starts_with("tracks=0 events=0"));
+	A.run_line(a, "queue.add http://x.example/1");
+	A.play_index(a, 0);
+	A.emit(a, TrackChange { index = 0 });
+	let c = A.run_line(a, "tlw.count");
+	assert(c.contains("last=0:http://x.example/1"));
+	assert(!c.starts_with("tracks=0"));
+	/* a plugin's own event reaches the others with its data */
+	var d: {str: str} = {};
+	d["x"] = "7";
+	A.emit(a, Custom { name = "ping".dup(), data = d });
+	assert(A.run_line(a, "tlw.count").contains("custom ping from"));
+	assert(A.run_line(a, "tlw.count").contains("x=7"));
+	/* a stateless plugin */
+	assert(A.run_line(a, "nostate.hello you").starts_with("hello you ("));
+	PH.unload(a, "tlw_ok");
+	assert(!CM.has(a.reg, "tlw.count"));
+}
+
+test "Tallow sources and visualizers" {
+	let a = app();
+	PH.load_all(a);
+	let items = PH.search_source(a, "tlwsrc", "q1")?;
+	assert(items.len() == 1);
+	assert(items[0] == "http://x.example/q1\tT q1\ttlwsrc");
+	let rows = PH.visualize(a, "tlwvis", 10, 3, [0.5, 0.25]);
+	assert(rows.len() == 3);
+	assert(rows[0] == "tlwvis 10x3 n=2 t=0");
+	assert(rows[2] == "");
+	let flat = PH.visualize(a, "flat", 4, 2, []);
+	assert(flat.len() == 2);
+	assert(flat[1] == "1");
+	assert(PH.visualizer_names(a).len() == 2);
+}
+
+test "HTTP replies come back as events; without net http_get is refused" {
+	let a = app();
+	PH.load_all(a);
+	PH.http_done(a, "tlw_ok", 4, 200, "hello");
+	assert(A.run_line(a, "tlw.count").contains("http=4:200:hello"));
+	assert(A.run_line(a, "esc.http").starts_with("refused: http_get needs the net permission"));
+}
+
+test "the sandbox: files, environment, GIR" {
+	let a = app();
+	PH.load_all(a);
+	assert(A.run_line(a, "esc.read /etc/passwd").starts_with("refused: sandbox: denied"));
+	assert(A.run_line(a, "esc.write /tmp/szzl-tlw-escape").starts_with("refused: sandbox: denied"));
+	assert(!file_exists("/tmp/szzl-tlw-escape"));
+	assert(A.run_line(a, "esc.env").starts_with("error: "));
+	assert(A.run_line(a, "esc.gir").contains("GIR allowlist"));
+	assert(A.run_line(a, "esc.print") == "printed");
+}
+
+test "panics and limits fail the call, not szzl; repeated failures unload the plugin" {
+	let a = app();
+	PH.load_all(a);
+	assert(A.run_line(a, "tlw.boom").starts_with("error: panic: index 1 out of range"));
+	assert(A.run_line(a, "tlw.spin").contains("limit reached"));
+	/* the state survived both */
+	assert(A.run_line(a, "tlw.echo ok") == "echo:ok");
+	for _i in 0..5 {
+		A.run_line(a, "tlw.boom");
+	}
+	assert(PH.find(a, "tlw_ok") == none);
+	assert(!CM.has(a.reg, "tlw.count"));
+}
+
+test "events caused by a plugin's own call reach it after the call" {
+	let a = app();
+	PH.load_all(a);
+	A.run_line(a, "queue.add http://x.example/1");
+	A.run_line(a, "queue.add http://x.example/2");
+	A.play_index(a, 0);
+	let before = A.run_line(a, "tlw.count");
+	A.run_line(a, "tlw.next");
+	let after = A.run_line(a, "tlw.count");
+	assert(before != after);
+	assert(after.contains("last=1:http://x.example/2"));
+}
+
+test "a Tallow plugin reloading the plugins from inside its command" {
+	let a = app();
+	PH.load_all(a);
+	let before = a.plugins.len();
+	assert(before >= 4);
+	A.run_line(a, "tlwreload.go");
+	assert(a.plugins.len() == before);
+	assert(A.run_line(a, "tlw.echo x") == "echo:x");
+}
+
+test "untrusted Tallow plugins stay unloaded until trusted" {
+	let a = app_with(true);
+	TRU.save({})?;
+	PH.load_all(a);
+	assert(PH.find(a, "tlw_ok") == none);
+	let path = fixtures().path_join("tlw_ok.tlw");
+	var t: {str: str} = {};
+	t["tlw_ok"] = TRU.sha256(read_file(path)?);
+	TRU.save(t)?;
+	PH.reload(a);
+	assert(PH.find(a, "tlw_ok") != none);
+	assert(PH.find(a, "tlw_stateless") == none);
+	TRU.save({})?;
+}
+
+test "the example Tallow plugins" {
+	let cfg = C.defaults();
+	let dir = BI.SRCPLUGINDIR;
+	C.set(cfg, "plugins.dirs", dir);
+	C.set(cfg, "plugins.require_trust", "false");
+	/* the Lua twins stay out (notify-send would run a program) */
+	C.set(cfg, "plugins.disabled", "auto-eq,notify-send,now-playing,scrobble-log,somafm,sparkle");
+	let out = SH.data_dir("now-playing-tlw").path_join("np.txt");
+	C.set(cfg, "plugins.settings.now-playing-tlw.file", out);
+	C.set(cfg, "plugins.settings.now-playing-tlw.format", "{title} by {artist}");
+	let a = A.new(cfg);
+	A.set_instance(a);
+	BLT.register(a);
+	PH.load_all(a);
+	assert(PH.find(a, "sparkle-tlw") != none);
+	assert(PH.find(a, "somafm-tlw") != none);
+	assert(PH.find(a, "auto-eq-tlw") != none);
+	assert(PH.find(a, "now-playing-tlw") != none);
+	assert(PH.find(a, "notify-send") == none);
+	/* sparkle: h rows of w cells */
+	let rows = PH.visualize(a, "sparkle-tlw", 12, 4, [1.0, 0.8, 0.2, 0.0]);
+	assert(rows.len() == 4);
+	assert(rows[3].contains("★") || rows[3].contains("✧") || rows[3].contains("✦"));
+	/* somafm: every word must match */
+	let found = PH.search_source(a, "somafm-tlw", "Ambient space")?;
+	assert(found.len() == 2);
+	assert(found[0].starts_with("https://ice6.somafm.com/dronezone-128-mp3\tDrone Zone\tSomaFM"));
+	/* auto-eq and now-playing react to a track change */
+	assert(A.run_line(a, "auto-eq-tlw.show") == "auto-eq-tlw: none");
+	A.run_line(a, "queue.add http://x.example/1");
+	A.play_index(a, 0);
+	A.emit(a, TrackChange { index = 0 });
+	assert(A.run_line(a, "auto-eq-tlw.show") == "auto-eq-tlw: flat");
+	let np = read_file(out)?;
+	assert(np.ends_with("\n"));
+	assert(np.contains(" by "));
+}

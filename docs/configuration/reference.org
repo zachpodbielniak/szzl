@@ -4,7 +4,7 @@
 #+categories: szzl configuration reference
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 This page lists every key of =src/szzl/config/schema.tlw=, the single source of truth the loader validates against (=szzl config keys= prints the same list, =szzl config defaults= writes it as YAML). Keys are written in YAML nested by their dotted name: =ui.theme= is =theme:= under =ui:=. A value of the wrong type is reported and the default is used; an unknown key is reported and kept, so plugins can read it with =szzl.config()=. The check script =tests/support/check-docs.sh= requires a heading here for every schema key.
@@ -452,7 +452,7 @@ radio:
   user_agent: "szzl/0.1"
 #+end_src
 
-* plugins: Lua plugins
+* plugins: Lua and Tallow plugins
 :PROPERTIES:
 :CUSTOM_ID: plugins
 :END:
@@ -463,7 +463,7 @@ radio:
 - Values :: =true= or =false=
 - Since :: 0.1.0
 
-Load Lua plugins. --no-plugins sets it to false.
+Load plugins, Lua and Tallow alike. --no-plugins sets it to false.
 
 #+begin_src yaml
 plugins:
@@ -507,6 +507,61 @@ Load only plugins whose SHA-256 was approved with `szzl plugins trust`. Turning 
 #+begin_src yaml
 plugins:
   require_trust: false
+#+end_src
+
+*** plugins.max_failures
+- Type :: =int=
+- Default :: =5=
+- Values :: 0 or more
+- Since :: 0.2.0
+
+Unload a plugin whose calls fail this many times in a row (0: never). A failure is a call that ended in an error rather than a result: a Lua error escaping the prelude's =pcall=, a Tallow plugin's panic, a denied request it could not handle, a limit (=plugins.tallow.*=). A call that succeeds resets the count. The plugin is unloaded for this session with a warning on the status line; =plugins.reload= loads it again. Applies to Lua and Tallow plugins.
+
+#+begin_src yaml
+plugins:
+  max_failures: 0
+#+end_src
+
+*** plugins.tallow.max_steps
+- Type :: =int=
+- Default :: =10000000=
+- Values :: 0 (no limit) or more
+- Since :: 0.2.0
+
+Instructions a Tallow plugin may run per call (libtallow-suet's =max-steps=, counted from zero for every call: an event, a command, a visualizer frame). A call past it fails with =limit reached: instructions (N steps)= and counts toward =plugins.max_failures=; the plugin's state is kept as it was before the call. Ten million steps take roughly a tenth of a second.
+
+#+begin_src yaml
+plugins:
+  tallow:
+    max_steps: 1000000
+#+end_src
+
+*** plugins.tallow.max_memory
+- Type :: =int=
+- Default :: =67108864=
+- Values :: 0 (no limit) or a number of bytes
+- Since :: 0.2.0
+
+Bytes a Tallow plugin's VM heap may grow to (libtallow-suet's =max-memory=, the whole heap: what the plugin's state keeps between calls included). A call past it fails like a step limit.
+
+#+begin_src yaml
+plugins:
+  tallow:
+    max_memory: 16777216
+#+end_src
+
+*** plugins.tallow.gir
+- Type :: =list=
+- Default :: (empty)
+- Values :: a list of =Ns=, =Ns.*= or =Ns.function= patterns
+- Since :: 0.2.0
+
+GIR functions Tallow plugins may call. Empty (the default) allows none: a plugin reaches the world only through the =szzl= module and what its permissions grant. An entry widens that for every Tallow plugin; capabilities still apply (a GLib file function needs =io=). See [[file:../plugins/tallow.org::#sandbox][the Tallow plugin sandbox]].
+
+#+begin_src yaml
+plugins:
+  tallow:
+    gir: ["GLib.utf8_strlen", "GLib.compute_checksum_for_string"]
 #+end_src
 
 * ipc: the control socket
@@ -614,7 +669,7 @@ keys:
 - Default :: empty
 - Since :: 0.1.0
 
-=plugins.settings.NAME.KEY= is handed to plugin =NAME= as =szzl.settings.KEY= (always a string). See [[file:../plugins/api.org][the plugin API]].
+=plugins.settings.NAME.KEY= is handed to plugin =NAME= as =szzl.settings.KEY= in Lua and as =info.settings[KEY]= (=szzl.setting(info, KEY, DEFAULT)=) in Tallow (always a string). See [[file:../plugins/api.org][the plugin API]].
 
 #+begin_src yaml
 plugins:

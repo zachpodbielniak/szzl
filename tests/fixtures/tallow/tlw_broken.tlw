@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tlw_broken: does not compile; loading it fails with the diagnostic */
+import szzl;
+
+fn init(info: szzl.Info) -> own i64 {
+	return "not a number";
+}

@@ -1,6 +1,6 @@
 # szzl — notes for coding agents
 
-szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, internet radio (Radio Browser, ICY titles) and streams, with YAML configuration, colour themes (Catppuccin Mocha by default), a spectrum visualizer, an equalizer, Lua (LuaJIT) plugins, a JSON control socket and MPRIS. It is written in **Tallow** (`../tallow`): `tallow render` turns `src/` into one C file that gcc builds against libtallow-rt, GStreamer, libsoup, json-glib, yaml-glib and LuaJIT. Docs are org-mode in `docs/`; start at `docs/00_index.org`.
+szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, internet radio (Radio Browser, ICY titles) and streams, with YAML configuration, colour themes (Catppuccin Mocha by default), a spectrum visualizer, an equalizer, Lua (LuaJIT) and Tallow (suet) plugins, a JSON control socket and MPRIS. It is written in **Tallow** (`../tallow`): `tallow render` turns `src/` into one C file that gcc builds against libtallow-rt, GStreamer, libsoup, json-glib, yaml-glib, LuaJIT and libtallow-suet (the VM Tallow plugins run on). Docs are org-mode in `docs/`; start at `docs/00_index.org`.
 
 ## Build
 
@@ -17,7 +17,7 @@ make print-deps                  # Fedora packages to build and run
 make install PREFIX=/usr/local   # DESTDIR honoured; make uninstall
 ```
 
-szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state threading and pure fn types, the borrow checker, capabilities, `tallow render -g`; 0.16 brought `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
+szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.23.0: libtallow-suet host bindings for Tallow plugins; 0.22: `pure` with `own` state threading and pure fn types, the borrow checker, capabilities, `tallow render -g`; 0.16 brought `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`; from a worktree under `trees/` pass `TALLOW_DIR=` the real path). Without installed `tallow-rt-1.0`/`tallow-suet-1.0` pkg-config packages the tree's shared libraries are linked with an rpath (docs/development/building.org).
 
 ## Code Style
 
@@ -25,6 +25,7 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state th
 - Module path = file path: `module szzl.player.engine;` lives in `src/szzl/player/engine.tlw`. Only `src/main.tlw` sits at the root of `src/`.
 - C (`src/c/*.h`): gnu89, gcc, `/* */` only, GLib style, GTK-Doc comments; these headers exist only for what Tallow cannot express yet (see `docs/development/tallow-gaps.org`). Zero warnings in the generated C and in the helpers; fix code, never flags.
 - Lua (`plugins/examples/*.lua`): 1 tab indentation, SPDX header, a `-- szzl: permissions = ...` line when a plugin needs more than the default sandbox.
+- Tallow plugins (`plugins/examples/*-tlw.tlw`, `tests/fixtures/tallow/`): the Tallow style above, a `/* szzl: permissions = ... */` line when needed; pure `manifest`/`visualize`/`search` and reducers; check with `tallow check -I data/plugin-api FILE`.
 - Data: YAML (config, themes, playlists, favourites, trust). Docs: org-mode, no hard-wrapped prose.
 
 ## Key Files
@@ -36,9 +37,9 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state th
 - `src/szzl/library/`, `src/szzl/playlist/` — tracks, queue rules, directory scan; M3U, PLS, YAML playlists
 - `src/szzl/radio/` — Radio Browser client and stations/favourites
 - `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/`
-- `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
-- `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use, and `szzl-text.h` (cells and widths, `pure extern fn`)
-- `data/themes/*.yaml`, `data/config.example.yaml`, `plugins/examples/*.lua`
+- `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions); `suet/` (Tallow plugins on libtallow-suet: `host`, pure `sandbox` and `codec`, `bindings`: the host functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
+- `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use, and `szzl-text.h` (cells and widths, `pure extern fn`), `szzl-suet.h` (a Tallow plugin's VM and the host-function trampoline)
+- `data/themes/*.yaml`, `data/config.example.yaml`, `data/plugin-api/szzl.tlw` (the module Tallow plugins import), `plugins/examples/*.lua`, `*.tlw`
 - `tests/**/*.tlw` (Tallow `test` blocks), `tests/fixtures/`, `tests/live/`, `tests/support/check-docs.sh`
 - `config.mk` / `rules.mk` / `Makefile` — build
 - `skills/szzl/` — the agent skill for driving and extending szzl
@@ -48,7 +49,7 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state th
 - **Pure first.** New functions start `pure` (`pure name :: ...` / `pure fn`); drop it only when tallow reports E0608 and the effect cannot move out. Keep rules (parsing, validation, queue navigation, layout and widgets, key handling, plugin bookkeeping) in pure functions over values and the effects in thin shells around them (docs/architecture/decisions.org, "A functional core, an imperative shell"). State kept in the App changes through "borrow in, fresh value out" (`app.ui = CTL.next_ui(app, key)`), since tallow cannot move a field out. Never mark a function `pure` that changes its argument through a match or loop binding (tallow 0.22 wrongly accepts it).
 - **Capabilities.** `src/main.tlw` declares szzl's `uses` set and main runs sandboxed (Landlock, seccomp). Code that needs more fails to compile (E1002); widen the set only for a real need and record why in docs/development/capabilities.org. `tallow check --caps -I src -I build/release/gen src/main.tlw` shows what each function needs.
 - **Everything is a command.** New behaviour is a named command in `core/builtin.tlw` (or a plugin), reachable from keys, the palette, IPC, MPRIS and Lua alike; do not wire a feature to a key directly.
-- **Docs move with the code**, in the same commit: a config key changes `src/szzl/config/schema.tlw`, `docs/configuration/reference.org` (a `*** key` heading, which `make tests` checks) and `data/config.example.yaml` (regenerate the defaults part with `szzl config defaults`); a command changes `docs/usage/commands.org`; the IPC schema `docs/ipc/protocol.org`; the plugin API `docs/plugins/api.org`; a new `inline c` or `src/c` helper `docs/development/tallow-gaps.org`.
+- **Docs move with the code**, in the same commit: a config key changes `src/szzl/config/schema.tlw`, `docs/configuration/reference.org` (a `*** key` heading, which `make tests` checks) and `data/config.example.yaml` (regenerate the defaults part with `szzl config defaults`); a command changes `docs/usage/commands.org`; the IPC schema `docs/ipc/protocol.org`; the plugin API `docs/plugins/api.org` (and `docs/plugins/tallow-api.org` with `data/plugin-api/szzl.tlw` for Tallow plugins); a new `inline c` or `src/c` helper `docs/development/tallow-gaps.org`.
 - **Tallow gaps are fixed in tallow** (`../tallow`, its own AGENTS.md and release) when they block real work; the only C workarounds are the ones listed in `docs/development/tallow-gaps.org`, each with its reason.
 - Every bug fix comes with a test that fails before it (`tests/**`).
 - Plugins never run unapproved: keep `plugins.require_trust` defaulting to true and the sandbox removing what a plugin did not ask for.
@@ -75,7 +76,7 @@ The version lives in `config.mk` (`VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_MIC
 - **Micro** (+1): every change landing on master that changes what is built: bug fixes, patches, small features, options, polish (`fix`, `perf`, small `feat`, `refactor`). Changes that touch only docs, tests or tooling (`docs`, `test`, `ci`, `chore`) do not bump; they ride with the next release.
 - **Minor** (+1, micro back to 0): a major feature: a new subsystem, a milestone, or anything that breaks compatibility with earlier versions (config keys, the theme format, CLI flags or output, the IPC protocol, the plugin API, the keymap's command names).
 - **Major**: never bumped without asking the user first.
-- `PLUGIN_API_VERSION` (config.mk, `szzl.api_version` in Lua) is separate and not changed by these bumps; it changes only with an incompatible plugin contract.
+- `PLUGIN_API_VERSION` (config.mk, `szzl.api_version` in Lua, `info.api_version` in Tallow) is separate and not changed by these bumps; it changes only with an incompatible plugin contract.
 
 One bump per landing, the highest kind it contains: an integration that merges several branches bumps once (minor if any is a major feature, else micro).
 

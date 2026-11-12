@@ -1,13 +1,13 @@
 #+title: Plugin API
-#+description: Every szzl.* function and field available to Lua plugins, and every event with its fields (plugin API 1)
+#+description: Every szzl.* function and field available to Lua plugins, every event with its fields, and the Tallow equivalents (plugin API 1)
 #+authors: Zach Podbielniak
 #+categories: szzl docs plugins api reference
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
-The =szzl= table has three parts: fields set before the plugin runs, functions implemented in szzl (Tallow =@lua= functions in =src/szzl/plugin/lua/bindings.tlw= over the language-neutral =src/szzl/plugin/api.tlw=), and helpers written in Lua (the prelude in =src/szzl/plugin/lua/host.tlw=) that keep your Lua functions inside your own state. Values cross between Lua and szzl by copy: strings, numbers, booleans, lists of strings, and tables of strings. A wrong argument type raises a Lua error such as =szzl.enqueue: argument 3 must be bool, not string=. Plugin API version 1 (=szzl.api_version=); it changes only with an incompatible change to this page.
+The =szzl= table has three parts: fields set before the plugin runs, functions implemented in szzl (Tallow =@lua= functions in =src/szzl/plugin/lua/bindings.tlw= over the language-neutral =src/szzl/plugin/api.tlw=), and helpers written in Lua (the prelude in =src/szzl/plugin/lua/host.tlw=) that keep your Lua functions inside your own state. Values cross between Lua and szzl by copy: strings, numbers, booleans, lists of strings, and tables of strings. A wrong argument type raises a Lua error such as =szzl.enqueue: argument 3 must be bool, not string=. Plugin API version 1 (=szzl.api_version=); it changes only with an incompatible change to this page. Tallow plugins (szzl 0.2.0) have the same abilities through the =szzl= module ([[file:tallow-api.org][Tallow plugin API]]) and the same version number: adding a language did not change the Lua contract, so the version stayed 1.
 
 * Fields
 | Field | Type | Value |
@@ -77,6 +77,9 @@ end)
 =szzl._dispatch=, =szzl._run_command=, =szzl._vis=, =szzl._search=, =szzl._http_done= (Lua, called by szzl) and =szzl._listen=, =szzl._register_command=, =szzl._register_visualizer=, =szzl._register_source=, =szzl._http_get= (szzl functions called by the helpers) are not part of the API; do not call or replace them.
 
 * Events
+:PROPERTIES:
+:CUSTOM_ID: events
+:END:
 Every event's fields include the current track as =track.*= (the keys of =szzl.track()= prefixed with =track.=), =state= and =volume=, plus its own:
 | Event | When | Own fields |
 |-------+------+------------|
@@ -98,3 +101,22 @@ Every event's fields include the current track as =track.*= (the keys of =szzl.t
 #+begin_src lua
 szzl.on("*", function(e, name) szzl.log(name .. " " .. (e["track.title"] or "")) end)
 #+end_src
+
+* Lua and Tallow side by side
+:PROPERTIES:
+:CUSTOM_ID: languages
+:END:
+| Lua (=NAME.lua=) | Tallow (=NAME.tlw=, [[file:tallow-api.org][reference]]) |
+|------------------+--------------------------------------------------|
+| =-- szzl: permissions = io= | =/* szzl: permissions = io */= (plus =/* szzl: paths = ... */= for =io=) |
+| =szzl.name=, =szzl.version=, =szzl.api_version=, =szzl.permissions=, =szzl.settings= | =info.name=, =.version=, =.api_version=, =.permissions=, =.settings= of the =szzl.Info= given to =manifest= and =init= |
+| =szzl.on(event, fn)= | =szzl.on(m, event)= in =manifest=, and =on_event(s, ev) -> State= |
+| =szzl.command(name, fn, help, args)= | =szzl.command(m, name, help, args)=, and =on_command(s, name, args) -> (State, str)= |
+| =szzl.visualizer(name, fn)= | =szzl.visualizer(m, name)=, and =visualize(s, name, w, h, bands) -> [str]= |
+| =szzl.source(name, fn)= | =szzl.source(m, name)=, and =search(s, source, query) -> [szzl.Item]= |
+| =szzl.http_get(url, fn)= | =szzl.http_get(url) -> i64 ! GError=; the reply is an =HttpReply= event |
+| =szzl.bind=, =notify=, =log=, =run=, =track=, =status=, =config=, =enqueue=, =emit= | the same names in the =szzl= module (=track()= is =?szzl.Track=, =status()= a =szzl.Status=) |
+| upvalues and globals keep state | szzl keeps the =State= =init= returned and threads it through the calls |
+| an error in a handler is caught by the prelude | a panic or a limit fails the call; the state stays as it was |
+| =os.time=, =os.date= | =szzl.now()=, =szzl.date(format)= |
+Both are loaded from the same directories, trusted by the same SHA-256 of their text, disabled by =plugins.disabled=, reloaded by =plugins.reload= and unloaded after =plugins.max_failures= failing calls in a row. Names are shared: =now-playing.lua= and =now-playing.tlw= in one directory are one plugin (the Lua one, found first).

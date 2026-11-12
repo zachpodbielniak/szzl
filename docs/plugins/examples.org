@@ -1,10 +1,10 @@
 #+title: Example plugins
-#+description: The plugins in plugins/examples, what each shows, and how to use them
+#+description: The Lua and Tallow plugins in plugins/examples, what each shows, and how to use them
 #+authors: Zach Podbielniak
 #+categories: szzl docs plugins examples
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 =plugins/examples/= (installed to =$(PREFIX)/share/szzl/plugins/=) holds working plugins to copy, read and adapt. None is loaded until copied to =~/.config/szzl/plugins/= and trusted:
@@ -38,3 +38,22 @@ No permissions. A visualizer drawing star characters (· * ✦ ✧ ★) whose de
 
 * somafm.lua
 No permissions. A source listing a dozen SomaFM channels with keywords: =:source.search somafm drone= shows matching channels, =enter= plays. Shows: =szzl.source=.
+
+* Tallow examples
+The same ideas in Tallow ([[file:tallow.org][Tallow plugins]]). Their names end in =-tlw= so they live next to their Lua twins in one directory:
+#+begin_src sh
+cp /usr/local/share/szzl/plugins/sparkle-tlw.tlw ~/.config/szzl/plugins/
+szzl plugins trust sparkle-tlw
+#+end_src
+
+** sparkle-tlw.tlw
+No permissions, stateless. The sparkle visualizer as a =pure fn visualize(name, w, h, bands)=; =:vis.set sparkle-tlw=. Shows: a visualizer as a pure function.
+
+** somafm-tlw.tlw
+No permissions, stateless. The SomaFM source as a =pure fn search(source, query)= over a constant channel list; =:source.search somafm-tlw drone=. Shows: sources, pure helpers, structs.
+
+** auto-eq-tlw.tlw
+No permissions, stateful. A pure =preset_for(text, fallback)= decides the preset; the reducer =on_event= runs =eq.set= only when it changes and keeps it in the state; =:auto-eq-tlw.show= reads it back (=on_command= returning =(State, str)=). Settings: =plugins.settings.auto-eq-tlw.default=. Shows: the reducer, commands, =szzl.run=.
+
+** now-playing-tlw.tlw
+Permissions: =io= with =szzl: paths = ~/.cache/szzl=. Writes what plays to a file for status bars, only when the line changes (the state remembers the last one); clears it on stop and quit. Settings: =plugins.settings.now-playing-tlw.file= (default =~/.cache/szzl/now-playing.txt=; it must be under the data directory or a =paths= entry) and =.format= (=\{artist} - \{title}=; any track field in braces). Shows: =io= confined to named paths, =init= from settings, a pure renderer.

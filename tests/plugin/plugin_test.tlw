@@ -55,7 +55,9 @@ test "the registry answers without a runtime's help" {
 	assert(RT.language_of("/p/x.py") == "");
 	assert(RT.comment_of("lua") == "--");
 	assert((API.event_data("p", {})["from"] ?? "") == "p");
-	match RT.start("cobol", "x", [], {}, 1, "0") {
+	assert(RT.language_of("/p/x.tlw") == "tallow");
+	assert(RT.comment_of("tallow") == "/*");
+	match RT.start("cobol", "x", "/p/x.cob", [], C.defaults(), 1, "0") {
 		ok _ => assert(false),
 		err e => assert(e.message.contains("no runtime")),
 	}
@@ -69,6 +71,7 @@ test "the sandbox removes what was not granted" {
 			assert(p.lang == "lua");
 			let st = match p.rt {
 				LuaRuntime { st } => st,
+				_ => panic("plugin_escape is a Lua plugin"),
 			};
 			let open = inline lua in st () -> {str: i64} {
 				local out = {}
@@ -98,6 +101,7 @@ test "plugin commands, sources and events work" {
 			assert(RG.listens(p, "track.change") || p.events.len() > 0);
 			let st = match p.rt {
 				LuaRuntime { st } => st,
+				_ => panic("plugin_ok is a Lua plugin"),
 			};
 			assert(inline lua in st () -> i64 { return seen }? == 1);
 			/* net was granted, so http_get exists here */

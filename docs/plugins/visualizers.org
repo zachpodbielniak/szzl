@@ -4,7 +4,7 @@
 #+categories: szzl docs plugins visualizers
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 A plugin visualizer is a function szzl calls every frame while it is selected (=v= cycles to plugin visualizers after the built-in ones; =vis.set NAME= picks one). It gets the size of the visualizer area and the spectrum, and returns text rows.
@@ -32,3 +32,6 @@ Rows are coloured by szzl along the theme's spectrum gradient, top row hottest; 
 The function runs up to =ui.fps= times a second on the main loop. Build strings with =table.concat=, avoid allocations you do not need, and never block. An error is shown inside the area instead of the picture.
 
 See =plugins/examples/sparkle.lua= ([[file:examples.org][examples]]).
+
+* In Tallow
+A Tallow plugin names its visualizers in its manifest (=szzl.visualizer(m, "name")=) and draws them in =pure fn visualize(name: str, w: i64, h: i64, bands: [f64]) -> own [str]= (a stateful plugin gets its state first); the rows are padded or cut to =h=. Each frame is one call under =plugins.tallow.max_steps=. =plugins/examples/sparkle-tlw.tlw= is sparkle as a pure function; see [[file:tallow.org][Tallow plugins]].

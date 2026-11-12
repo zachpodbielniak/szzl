@@ -4,7 +4,7 @@
 #+categories: szzl docs development testing
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 Tests are Tallow =test "name" { … }= blocks in =tests/**/*.tlw=, one file per area mirroring =src/=. =make tests= renders each file with =tallow render --test= (the test blocks plus a GTest =main=) into =build/<type>/tests/…c=, compiles it with exactly the program's =CFLAGS= and libraries (so the =src/c= helpers and every package are available), and runs it. A failing test fails =make tests=. The suite is hermetic: no network, no audio device (GStreamer tests use =fakesink=), no access to your config.
@@ -37,13 +37,14 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | =tests/cli/options_test.tlw= | locations, overrides, subcommands, help/version/license, =--=, errors |
 | =tests/radio/radio_test.tlw= | Radio Browser JSON (fixture), URLs from the config, favourites round trip, station tracks |
 | =tests/plugin/plugin_test.tlw= | permission headers in a language's comment, the Lua sandbox (=plugin_escape.lua= probes), the registry and runtime switch, plugin commands, sources, events, unloading, a plugin reloading the plugins from its own call (=plugin_reload.lua=), trust, Lua quoting |
+| =tests/plugin/suet_test.tlw= | Tallow plugins on suet: the pure sandbox mapping (permissions to capabilities, the paths header, the GIR allowlist), the codec (GVariant text, JSON results), loading and the manifest (commands, keys, events), event to state threading, custom events, a stateless plugin, sources and visualizers (rows padded and cut), HTTP replies as events and =http_get= without =net=, file/env/GIR denials, panics and step limits failing only the call, =plugins.max_failures= unloading a plugin from inside its own command, events caused by a plugin's own call delivered after it, reload from inside a command, trust refusal and approval, and the example =*-tlw.tlw= plugins |
 | =tests/live/radio_live_test.tlw= | (=make test-live=) a real tag search returns stations |
 
 * Fixtures
-=tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=), =plugin_escape.lua= (probes the sandbox) and =plugin_reload.lua= (reloads every plugin from inside its own command and event handler). Tests find them through the source tree path compiled into =build_info=.
+=tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=), =plugin_escape.lua= (probes the sandbox) and =plugin_reload.lua= (reloads every plugin from inside its own command and event handler). =tests/fixtures/tallow/= holds the Tallow plugins of =suet_test=: =tlw_ok.tlw= (stateful, every API area, =net=), =tlw_stateless.tlw= (no =init=), =tlw_escape.tlw= (no permissions; tries files, the environment, GIR and HTTP), =tlw_reload.tlw= (reloads from its own command) and =tlw_broken.tlw= (does not compile; disabled in the tests). Fixtures are not test suites: =TEST_SRCS= leaves =tests/fixtures/= out. Tests find them through the source tree path compiled into =build_info=.
 
 * The docs check
 =tests/support/check-docs.sh= runs after the suites: it is meant to require a heading in =docs/configuration/reference.org= for every schema key, every schema key in =data/config.example.yaml=, a =00_index.org= in every docs directory and the org headers on every page. ShellCheck runs on =tests/support/*.sh=.
 
 * Manual checks
-Before a release, beyond =make tests=: play a directory, seek, switch views and themes, a radio search and station with ICY titles, =szzl status= from another terminal, =playerctl -p szzl next=, a trusted example plugin.
+Before a release, beyond =make tests=: play a directory, seek, switch views and themes, a radio search and station with ICY titles, =szzl status= from another terminal, =playerctl -p szzl next=, a trusted example plugin (one Lua, one Tallow: =sparkle-tlw= in the TUI).

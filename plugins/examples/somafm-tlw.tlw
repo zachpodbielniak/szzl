@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * somafm: a source plugin in Tallow (the twin of somafm.lua).
+ * `:source.search somafm-tlw drone` lists the SomaFM channels matching
+ * every word; enter plays one. No permissions, no state: search is a pure
+ * function of the query.
+ */
+import szzl;
+
+struct Channel {
+	id: own str,
+	name: own str,
+	tags: own str,
+}
+
+pure fn ch(id: str, name: str, tags: str) -> own Channel {
+	return Channel { id = id.dup(), name = name.dup(), tags = tags.dup() };
+}
+
+pure fn channels() -> own [Channel] {
+	return [ch("groovesalad", "Groove Salad", "ambient downtempo chill"), ch("dronezone", "Drone Zone", "ambient drone space"),
+		ch("deepspaceone", "Deep Space One", "ambient space electronic"), ch("secretagent", "Secret Agent", "lounge spy jazz"),
+		ch("lush", "Lush", "vocal chill electronic"), ch("defcon", "DEF CON Radio", "electronic hacker"),
+		ch("beatblender", "Beat Blender", "house downtempo"), ch("bootliquor", "Boot Liquor", "americana country"),
+		ch("indiepop", "Indie Pop Rocks", "indie pop rock"), ch("sonicuniverse", "Sonic Universe", "jazz nu-jazz"),
+		ch("thetrip", "The Trip", "progressive house trance"), ch("vaporwaves", "Vaporwaves", "vaporwave electronic")];
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.source(szzl.manifest(), "somafm-tlw");
+}
+
+/* does every word of the query appear in the channel's name or tags */
+pure fn matches(c: Channel, query: str) -> bool {
+	let hay = "${c.name} ${c.tags}".lower();
+	for word in query.lower().split(" ") {
+		if word.len() > 0 && !hay.contains(word) {
+			return false;
+		}
+	}
+	return true;
+}
+
+pure fn search(source: str, query: str) -> own [szzl.Item] {
+	var out: [szzl.Item] = [];
+	for c in channels() {
+		if matches(c, query) {
+			out.push(szzl.item("https://ice6.somafm.com/${c.id}-128-mp3", c.name, "SomaFM"));
+		}
+	}
+	return out;
+}

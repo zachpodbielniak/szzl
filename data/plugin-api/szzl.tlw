@@ -1,0 +1,304 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl - the plugin API of szzl for plugins written in Tallow.
+ *
+ * szzl registers this module with libtallow-suet under the name `szzl`,
+ * so a plugin says `import szzl;`. A plugin is a Tallow file
+ * (NAME.tlw or NAME/init.tlw in a plugin directory) with no `main`:
+ * szzl loads it once and calls the functions it defines, all optional:
+ *
+ *   pure fn manifest(info: szzl.Info) -> own szzl.Manifest
+ *       what the plugin registers: events, commands, keys,
+ *       visualizers, sources (built with the pure helpers below)
+ *   fn init(info: szzl.Info) -> own State
+ *       the first state; a plugin with init is stateful: szzl keeps
+ *       the State between calls and passes it first to every
+ *       function below (a plugin without init leaves it out)
+ *   fn on_event(s: own State, ev: szzl.Event) -> own State
+ *       a reducer: every event the manifest listens to, and the
+ *       replies to its http_get requests
+ *   fn on_command(s: own State, name: str, args: [str]) -> own (State, str)
+ *       one of its commands; the new state and the command's result
+ *   pure fn visualize(s: State, name: str, w: i64, h: i64, bands: [f64]) -> own [str]
+ *       a frame of one of its visualizers: h rows of w cells
+ *   pure fn search(s: State, source: str, query: str) -> own [szzl.Item]
+ *       one of its sources
+ *
+ * Stateless plugins drop the state: on_event(ev) -> (),
+ * on_command(name, args) -> own str, visualize(name, w, h, bands),
+ * search(source, query).
+ *
+ * Effects (notify, run a command, log, HTTP, ...) are the extern fns at
+ * the end: szzl's own functions, which the sandbox lets through; what a
+ * plugin may reach beyond them is its permission header, a comment
+ * line near the top of its file: `szzl: permissions = io, exec, net`
+ * after the comment's opening.
+ *
+ * docs/plugins/tallow.org is the guide, docs/plugins/tallow-api.org the
+ * reference of this module.
+ */
+module szzl;
+
+/* ---- what szzl hands a plugin ---- */
+
+/* the plugin itself, for manifest and init */
+struct Info {
+	/* the plugin's name (its file name without .tlw, or its directory's) */
+	name: own str,
+	/* szzl's version, and the plugin contract (the same number as Lua's szzl.api_version) */
+	version: own str,
+	api_version: i64,
+	/* the permissions its header asked for and the user approved */
+	permissions: own [str],
+	/* plugins.settings.NAME.* from the configuration */
+	settings: own {str: str},
+	/* the directory the plugin file is in */
+	dir: own str,
+	/* its private data directory (read and write with the io permission; "" without) */
+	data_dir: own str,
+	/* every path it may read and write with io: data_dir and its `szzl: paths` header */
+	paths: own [str],
+	/* the user's home directory, to expand "~" in settings (reading it needs no permission) */
+	home: own str,
+}
+
+/* a track, as szzl knows it (empty strings for what it does not know) */
+struct Track {
+	uri: own str,
+	title: own str,
+	artist: own str,
+	album: own str,
+	/* file, stream or radio */
+	kind: own str,
+	/* the station's name for radio */
+	station: own str,
+	/* the stream's current song (ICY StreamTitle) */
+	now: own str,
+	/* what the status line shows */
+	display: own str,
+	duration_ms: i64,
+	/* the other tags: genre, codec, bitrate, homepage, tags, ... */
+	extra: own {str: str},
+}
+
+/* what happened */
+type Kind =
+	| AppStart
+	| AppQuit
+	| TrackChange { index: i64 }
+	| StateChange { state: own str }
+	| StreamTitle { title: own str }
+	| VolumeChange
+	| Seek { ms: i64 }
+	| QueueChange
+	| QueueEnd
+	| ThemeChange { id: own str }
+	| ConfigChange { key: own str }
+	| Notify { message: own str }
+	| Failure { message: own str }
+	/* another plugin's own event (szzl.emit); name without "plugin." */
+	| Custom { name: own str, from: own str, data: own {str: str} }
+	/* the reply to this plugin's http_get(url): status -1 and the error as body when it failed */
+	| HttpReply { id: i64, status: i64, body: own str }
+	/* an event this version of the module does not know by name */
+	| Other;
+
+/* an event: its kind and the player around it */
+struct Event {
+	/* the event's name in the plugin contract: track.change, plugin.NAME, http.reply, ... */
+	name: own str,
+	kind: own Kind,
+	/* the playing track (none when nothing plays) */
+	track: own ?Track,
+	/* stopped, playing or paused */
+	state: own str,
+	/* 0..100 */
+	volume: i64,
+	/* every field as a Lua plugin sees them (track.title, state, volume, ...) */
+	fields: own {str: str},
+}
+
+/* a search result of a source */
+struct Item {
+	/* what plays: a path, file:// or http(s):// URL */
+	uri: own str,
+	title: own str,
+	artist: own str,
+}
+
+/* a command the plugin adds */
+struct Command {
+	name: own str,
+	/* its arguments, for help: "[on|off]" */
+	args: own str,
+	help: own str,
+}
+
+/* what a plugin registers */
+struct Manifest {
+	/* event names it gets in on_event ("*" for all) */
+	events: own [str],
+	commands: own [Command],
+	/* key -> command line */
+	keys: own {str: str},
+	visualizers: own [str],
+	sources: own [str],
+}
+
+/* the player's state, from status() */
+struct Status {
+	state: own str,
+	volume: i64,
+	muted: bool,
+	position_ms: i64,
+	duration_ms: i64,
+	shuffle: bool,
+	/* off, all or one */
+	repeat: own str,
+	theme: own str,
+	eq: own str,
+	visualizer: own str,
+	queue_length: i64,
+	queue_position: i64,
+}
+
+/* ---- building a manifest (pure) ---- */
+
+/* a manifest that registers nothing */
+pure fn manifest() -> own Manifest {
+	return Manifest { events = [], commands = [], keys = {}, visualizers = [], sources = [] };
+}
+
+/* listen to an event ("*" for every one) */
+pure fn on(m: own Manifest, event: str) -> own Manifest {
+	m.events.push(event.dup());
+	return m;
+}
+
+/* add a command */
+pure fn command(m: own Manifest, name: str, help: str, args: str) -> own Manifest {
+	m.commands.push(Command { name = name.dup(), args = args.dup(), help = help.dup() });
+	return m;
+}
+
+/* bind a key to a command line */
+pure fn key(m: own Manifest, key: str, line: str) -> own Manifest {
+	m.keys[key] = line.dup();
+	return m;
+}
+
+/* add a visualizer (`vis.set NAME`, `v` cycles through it) */
+pure fn visualizer(m: own Manifest, name: str) -> own Manifest {
+	m.visualizers.push(name.dup());
+	return m;
+}
+
+/* add a source (`source.search NAME query`) */
+pure fn source(m: own Manifest, name: str) -> own Manifest {
+	m.sources.push(name.dup());
+	return m;
+}
+
+/* ---- small helpers (pure) ---- */
+
+/* a search result */
+pure fn item(uri: str, title: str, artist: str) -> own Item {
+	return Item { uri = uri.dup(), title = title.dup(), artist = artist.dup() };
+}
+
+/* a field of an event as Lua sees it ("" when absent): field(ev, "track.title") */
+pure fn field(ev: Event, key: str) -> own str {
+	return (ev.fields[key] ?? "").dup();
+}
+
+/* a setting of the plugin (plugins.settings.NAME.KEY), or `default` */
+pure fn setting(info: Info, key: str, default: str) -> own str {
+	return (info.settings[key] ?? default).dup();
+}
+
+/* "~" and "~/x" against the user's home directory */
+pure fn expand(info: Info, path: str) -> own str {
+	if path == "~" {
+		return info.home.dup();
+	}
+	if path.starts_with("~/") {
+		return info.home.path_join(path[2..]);
+	}
+	return path.dup();
+}
+
+/* a track's field by its Lua name (title, artist, ..., extra.genre); "" when unknown */
+pure fn track_field(t: Track, key: str) -> own str {
+	if key == "uri" {
+		return t.uri.dup();
+	}
+	if key == "title" {
+		return t.title.dup();
+	}
+	if key == "artist" {
+		return t.artist.dup();
+	}
+	if key == "album" {
+		return t.album.dup();
+	}
+	if key == "kind" {
+		return t.kind.dup();
+	}
+	if key == "station" {
+		return t.station.dup();
+	}
+	if key == "now" {
+		return t.now.dup();
+	}
+	if key == "display" {
+		return t.display.dup();
+	}
+	if key == "duration_ms" {
+		return "${t.duration_ms}";
+	}
+	if key.starts_with("extra.") {
+		return (t.extra[key[6..]] ?? "").dup();
+	}
+	return "".dup();
+}
+
+/* ---- effects: szzl's host functions ---- */
+
+/* show a message on the status line ("NAME: msg") */
+extern fn notify(msg: str) = "szzl_notify";
+
+/* write to szzl's log ("plugin NAME: msg") */
+extern fn log(msg: str) = "szzl_log";
+
+/* run a command line; its result, "error: ..." when it failed */
+extern fn run(line: str) -> own str = "szzl_run";
+
+/* bind a key to a command line now (a manifest's keys are bound at load) */
+extern fn bind(key: str, line: str) = "szzl_bind";
+
+/* the playing track */
+extern fn track() -> own ?Track = "szzl_track";
+
+/* the player's state */
+extern fn status() -> own Status = "szzl_status";
+
+/* a configuration value ("" when unset) */
+extern fn config(key: str) -> own str = "szzl_config";
+
+/* add a track (a path, file:// or http(s):// URL) to the queue, playing it when `play`; its index */
+extern fn enqueue(location: str, title: str, play: bool) -> i64 = "szzl_enqueue";
+
+/* send an event of the plugin's own ("plugin.NAME", with data.from = this plugin) to the other plugins */
+extern fn emit(name: str, data: {str: str}) = "szzl_emit";
+
+/*
+ * start an HTTP GET (the net permission); its id. The reply comes back
+ * as an HttpReply event with that id, to on_event.
+ */
+extern fn http_get(url: str) -> i64 ! GError = "szzl_http_get";
+
+/* the time: seconds since 1970 */
+extern fn now() -> i64 = "szzl_now";
+
+/* the local time formatted (GLib.DateTime.format: "%Y-%m-%dT%H:%M:%S") */
+extern fn date(format: str) -> own str = "szzl_date";

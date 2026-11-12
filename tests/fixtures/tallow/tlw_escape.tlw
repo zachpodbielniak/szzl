@@ -1,0 +1,51 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * tlw_escape: no permissions; every way out of the sandbox it tries
+ * must fail (tests/plugin/suet_test.tlw).
+ */
+import szzl;
+import GLib from gir;
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	var m = szzl.manifest();
+	m = szzl.command(m, "esc.read", "read a file", "PATH");
+	m = szzl.command(m, "esc.write", "write a file", "PATH");
+	m = szzl.command(m, "esc.env", "read HOME", "");
+	m = szzl.command(m, "esc.gir", "call GLib", "");
+	m = szzl.command(m, "esc.http", "http_get without net", "");
+	m = szzl.command(m, "esc.print", "print and printerr", "");
+	return m;
+}
+
+fn on_command(name: str, args: [str]) -> own str {
+	if name == "esc.read" {
+		match read_file(args[0]) {
+			ok t => return "read ${t.len()} bytes",
+			err e => return "refused: ${e.message}",
+		}
+	}
+	if name == "esc.write" {
+		match write_file(args[0], "x") {
+			ok _ => return "wrote",
+			err e => return "refused: ${e.message}",
+		}
+	}
+	if name == "esc.env" {
+		return (getenv("HOME") ?? "").dup();
+	}
+	if name == "esc.gir" {
+		return GLib.get_user_name().dup();
+	}
+	if name == "esc.http" {
+		match szzl.http_get("http://127.0.0.1:9/") {
+			ok id => return "id ${id}",
+			err e => return "refused: ${e.message}",
+		}
+	}
+	if name == "esc.print" {
+		print("to the log");
+		printerr("to the log as a warning");
+		return "printed".dup();
+	}
+	return "".dup();
+}

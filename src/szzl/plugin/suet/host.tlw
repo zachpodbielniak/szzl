@@ -1,0 +1,359 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.suet.host - the Tallow runtime for plugins: a plugin is a
+ * Tallow program on libtallow-suet (tallow 0.23), one VM per plugin.
+ *
+ * szzl registers the `szzl` module (data/plugin-api/szzl.tlw, embedded as
+ * szzl.plugin.suet.api_source) and binds its extern fns to
+ * szzl.plugin.suet.bindings; the VM is sandboxed by the plugin's
+ * permissions (szzl.plugin.suet.sandbox) and limited per call. Loading
+ * compiles the file and runs nothing; then szzl calls the plugin's
+ * functions by name:
+ *
+ *   manifest(info)        once: what it registers (events, commands, keys,
+ *                         visualizers, sources)
+ *   init(info)            once: its first State; a plugin with init is
+ *                         stateful and szzl passes the State first to
+ *                         every call below and keeps what they return
+ *   on_event(ev)          each event it listens to, and its HTTP replies
+ *   on_command(name, args)  its commands (stateful: a (State, str) result)
+ *   visualize(name, w, h, bands), search(source, query)
+ *
+ * A VM cannot be entered while it runs (a host function calling back into
+ * the plugin that called it is BUSY in libtallow-suet): events that
+ * arrive while the plugin's own call is running (it ran a command that
+ * changed the track, say) are kept and delivered when that call returns;
+ * its own commands, visualizers and sources fail politely then.
+ *
+ * The VM, its state and the queue live in a C struct (src/c/szzl-suet.h);
+ * values cross as GVariant text written and JSON read by the pure
+ * szzl.plugin.suet.codec.
+ */
+module szzl.plugin.suet.host;
+
+import szzl.config.config as C;
+import szzl.core.log as LOG;
+import szzl.core.paths as P;
+import szzl.plugin.permissions as PM;
+import szzl.plugin.suet.api_source as SRC;
+import szzl.plugin.suet.bindings as SBI;
+import szzl.plugin.suet.codec as CD;
+import szzl.plugin.suet.sandbox as SSB;
+
+extern include "szzl-suet.h";
+
+/* a plugin's VM, its state and its queue (src/c/szzl-suet.h) */
+extern type Suet = "SzzlSuet" free "szzl_suet_free";
+
+/* the call modes of szzl_suet_call */
+let MODE_STATE = 0;
+let MODE_JSON = 1;
+let MODE_SPLIT = 2;
+
+/* events delivered after one call, at most (a plugin that keeps causing events to itself stops here) */
+let MAX_PENDING = 64;
+
+/* the extern fn symbols of the szzl module, all bound to szzl.plugin.suet.bindings */
+pure symbols :: () -> own [str]
+symbols() = ["szzl_notify".dup(), "szzl_log".dup(), "szzl_run".dup(), "szzl_bind".dup(), "szzl_track".dup(),
+	"szzl_status".dup(), "szzl_config".dup(), "szzl_enqueue".dup(), "szzl_emit".dup(), "szzl_http_get".dup(),
+	"szzl_now".dup(), "szzl_date".dup()]
+
+/* ---- the C side ---- */
+
+fn new_c(name: str, host: own fn(str, str) -> own str, output: own fn(str, bool) -> ()) -> own Suet = inline c (name, host, output) -> own Suet {
+	return szzl_suet_new(name, host, output);
+}
+
+fn setup_c(vm: Suet, steps: i64, memory: i64, module_src: str) = inline c (vm, steps, memory, module_src) -> () {
+	tallow_suet_set_max_steps(vm->vm, steps);
+	tallow_suet_set_max_memory(vm->vm, memory);
+	tallow_suet_add_module_source(vm->vm, "szzl", module_src);
+}
+
+fn allow_c(vm: Suet, cap: str) = inline c (vm, cap) -> () {
+	tallow_suet_allow_capability(vm->vm, cap);
+}
+
+fn allow_gir_c(vm: Suet, pattern: str) = inline c (vm, pattern) -> () {
+	tallow_suet_allow_gir(vm->vm, pattern);
+}
+
+fn include_c(vm: Suet, dir: str) = inline c (vm, dir) -> () {
+	tallow_suet_add_include_dir(vm->vm, dir);
+}
+
+fn bind_c(vm: Suet, symbol: str) = inline c (vm, symbol) -> () {
+	szzl_suet_bind(vm, symbol);
+}
+
+fn load_c(vm: Suet, path: str) -> own str = inline c (vm, path) -> own str {
+	gchar *err = szzl_suet_load(vm, path);
+
+	return err != NULL ? err : g_strdup("");
+}
+
+fn call_c(vm: Suet, name: str, args: str, mode: i64, with_state: bool) -> own str = inline c (vm, name, args, mode, with_state) -> own str {
+	return szzl_suet_call(vm, name, args, mode, with_state);
+}
+
+/* does the plugin define the function */
+has :: Suet -> str -> bool
+has(vm, name) = inline c (vm, name) -> bool {
+	return szzl_suet_has(vm, name);
+}
+
+/* did init run: the plugin's functions take its state first */
+stateful :: Suet -> bool
+stateful(vm) = inline c (vm) -> bool {
+	return vm->stateful;
+}
+
+/* is one of the plugin's calls running */
+busy :: Suet -> bool
+busy(vm) = inline c (vm) -> bool {
+	return vm->busy > 0;
+}
+
+/* the plugin's name */
+name_of :: Suet -> own str
+name_of(vm) = inline c (vm) -> own str {
+	return g_strdup(vm->name);
+}
+
+/* a fresh http_get id */
+next_id :: Suet -> i64
+next_id(vm) = inline c (vm) -> i64 {
+	return vm->next_id++;
+}
+
+fn push_pending_c(vm: Suet, ev: str) = inline c (vm, ev) -> () {
+	szzl_suet_push_pending(vm, ev);
+}
+
+fn take_pending_c(vm: Suet) -> own [str] = inline c (vm) -> own [str] {
+	gchar **evs = szzl_suet_take_pending(vm);
+	GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
+	guint i;
+
+	for (i = 0; evs[i] != NULL; i++)
+		g_ptr_array_add(out, evs[i]);
+	g_free(evs);
+	return out;
+}
+
+/* ---- starting ---- */
+
+/* a Tallow plugin's data directory */
+data_dir :: str -> own str
+data_dir(name) = P.data_dir().path_join("plugins").path_join(name)
+
+/* the paths its header names, absolute */
+extra_paths :: str -> own [str]
+extra_paths(path) {
+	match read_file(path) {
+		ok text => return SSB.absolute_paths(SSB.paths(text), P.expand_home("~")),
+		err _ => return [],
+	}
+}
+
+/* the Info a plugin's manifest and init get, as GVariant text */
+info :: str -> str -> [str] -> {str: str} -> i64 -> str -> own str
+info(name, path, perms, settings, api_version, version) {
+	var granted: [str] = [];
+	var dd = "".dup();
+	if PM.has(perms, "io") {
+		dd = data_dir(name);
+		granted.push(dd.dup());
+		for x in extra_paths(path) {
+			granted.push(x.dup());
+		}
+	}
+	var ps: [str] = [];
+	for p in perms {
+		ps.push(p.dup());
+	}
+	var st: {str: str} = {};
+	for k in settings.keys() {
+		st[k] = (settings[k] ?? "").dup();
+	}
+	return CD.info(CD.InfoIn { name = name.dup(), version = version.dup(), api_version = api_version, perms = ps,
+		settings = st, dir = path.dirname(), data_dir = dd, paths = granted, home = P.expand_home("~") });
+}
+
+/*
+ * a VM for plugin `name` at `path`, sandboxed by its permissions, limited
+ * by plugins.tallow.*, with the szzl module registered and bound; its
+ * file is not loaded yet
+ */
+start :: str -> str -> [str] -> C.Config -> own Suet
+start(name, path, perms, cfg) {
+	let vm = new_c(name, \[n = name.dup()](sym, args) {
+		return SBI.host_call(n, sym, args);
+	}, \[n = name.dup()](text, is_error) {
+		if is_error {
+			LOG.warning("plugin ${n}: ${text}");
+		} else {
+			LOG.info("plugin ${n}: ${text}");
+		}
+	});
+	setup_c(vm, C.get_int(cfg, "plugins.tallow.max_steps"), C.get_int(cfg, "plugins.tallow.max_memory"), SRC.source());
+	for s in symbols() {
+		bind_c(vm, s);
+	}
+	let dir = path.dirname();
+	if path.ends_with("/init.tlw") {
+		include_c(vm, dir);
+	}
+	let dd = data_dir(name);
+	if PM.has(perms, "io") {
+		P.ensure_dir(dd);
+	}
+	for c in SSB.caps(perms, dir, dd, extra_paths(path)) {
+		allow_c(vm, c);
+	}
+	for g in SSB.gir(C.get_list(cfg, "plugins.tallow.gir")) {
+		allow_gir_c(vm, g);
+	}
+	return vm;
+}
+
+/*
+ * load the plugin's file, register its manifest and run its init; `info`
+ * is its Info (info() above)
+ */
+run_file :: Suet -> str -> str -> () ! GError
+run_file(vm, path, info_text) {
+	let problem = load_c(vm, path);
+	if problem.len() > 0 {
+		fail(problem);
+	}
+	let args = CD.tuple([info_text.dup()]);
+	if has(vm, "manifest") {
+		let m = CD.manifest(CD.result(call_c(vm, "manifest", args, MODE_JSON, false))?)?;
+		SBI.register(name_of(vm), m);
+	}
+	if has(vm, "init") {
+		CD.result(call_c(vm, "init", args, MODE_STATE, false))?;
+	}
+	drain(vm)?;
+}
+
+/* ---- calling ---- */
+
+/* give the plugin one encoded event */
+fn deliver(vm: Suet, ev: str) -> () ! GError {
+	if stateful(vm) {
+		CD.result(call_c(vm, "on_event", CD.tuple([ev.dup()]), MODE_STATE, true))?;
+	} else {
+		CD.result(call_c(vm, "on_event", CD.tuple([ev.dup()]), MODE_JSON, false))?;
+	}
+}
+
+/* the events that arrived during the plugin's call; the first error after delivering them all */
+fn drain(vm: Suet) -> () ! GError {
+	var problem = "".dup();
+	for _round in 0..MAX_PENDING {
+		let evs = take_pending_c(vm);
+		if evs.len() == 0 {
+			break;
+		}
+		for ev in evs {
+			match deliver(vm, ev) {
+				ok _ => {}
+				err e => {
+					if problem.len() == 0 {
+						problem = e.message.dup();
+					}
+				}
+			}
+		}
+	}
+	if problem.len() > 0 {
+		fail(problem);
+	}
+}
+
+/* an event now, or after the plugin's running call */
+fn send(vm: Suet, ev: str) -> () ! GError {
+	if !has(vm, "on_event") {
+		return;
+	}
+	if busy(vm) {
+		push_pending_c(vm, ev);
+		return;
+	}
+	deliver(vm, ev)?;
+	drain(vm)?;
+}
+
+/* the error for a call into a plugin whose own call is running */
+fn busy_check(vm: Suet, what: str) -> () ! GError {
+	if busy(vm) {
+		fail("a Tallow plugin cannot run its own ${what} from inside one of its calls");
+	}
+}
+
+/* deliver an event */
+dispatch :: Suet -> str -> {str: str} -> () ! GError
+dispatch(vm, event, fields) {
+	send(vm, CD.event(event, fields))?;
+}
+
+/* run one of the plugin's commands; its result */
+run_command :: Suet -> str -> [str] -> own str ! GError
+run_command(vm, name, args) {
+	busy_check(vm, "command")?;
+	if !has(vm, "on_command") {
+		fail("the plugin has no on_command");
+	}
+	let a = CD.tuple([CD.quote(name), CD.strs(args)]);
+	var r = "".dup();
+	if stateful(vm) {
+		r = CD.text(CD.result(call_c(vm, "on_command", a, MODE_SPLIT, true))?)?;
+	} else {
+		r = CD.text(CD.result(call_c(vm, "on_command", a, MODE_JSON, false))?)?;
+	}
+	drain(vm)?;
+	return r;
+}
+
+/* exactly h rows: missing ones empty, extra ones dropped */
+pure rows :: own [str] -> i64 -> own [str]
+rows(xs, h) {
+	var out: [str] = [];
+	for i in 0..h {
+		if i < xs.len() {
+			out.push(xs[i].dup());
+		} else {
+			out.push("".dup());
+		}
+	}
+	return out;
+}
+
+/* the rows the plugin's visualizer draws for a frame */
+visualize :: Suet -> str -> i64 -> i64 -> [f64] -> own [str] ! GError
+visualize(vm, vis, w, h, bands) {
+	busy_check(vm, "visualizer")?;
+	let a = CD.tuple([CD.quote(vis), CD.int(w), CD.int(h), CD.reals(bands)]);
+	let out = CD.texts(CD.result(call_c(vm, "visualize", a, MODE_JSON, stateful(vm)))?)?;
+	drain(vm)?;
+	return rows(out, h);
+}
+
+/* search the plugin's source: lines "uri\ttitle\tartist" */
+search :: Suet -> str -> str -> own [str] ! GError
+search(vm, source, q) {
+	busy_check(vm, "source")?;
+	let a = CD.tuple([CD.quote(source), CD.quote(q)]);
+	let out = CD.items(CD.result(call_c(vm, "search", a, MODE_JSON, stateful(vm)))?)?;
+	drain(vm)?;
+	return out;
+}
+
+/* hand a finished HTTP request back, as an HttpReply event */
+http_done :: Suet -> i64 -> i64 -> str -> () ! GError
+http_done(vm, id, status, body) {
+	send(vm, CD.http_event(id, status, body))?;
+}

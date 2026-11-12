@@ -4,16 +4,17 @@
 #+categories: szzl docs development build
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
 GNU make with three files: =config.mk= (every option, version, paths, flags, dependencies, =show-config=, =print-deps=), =rules.mk= (how each file is made, install, clean) and =Makefile= (the targets people type). The pipeline:
 #+begin_example
-src/**/*.tlw + build/<type>/gen/szzl/core/build_info.tlw + build/gir/YamlGlib-1.0.gir
+src/**/*.tlw + build/<type>/gen/szzl/core/build_info.tlw + build/<type>/gen/szzl/plugin/suet/api_source.tlw
+             + build/gir/YamlGlib-1.0.gir
    │  tallow render -I src -I build/<type>/gen src/main.tlw
    v
 build/<type>/szzl.c   (one C file, the whole program)
-   │  gcc -std=gnu89 -Wall -Wextra -Wformat=2 -Wshadow -Isrc/c  + pkg-config flags + libtallow-rt
+   │  gcc -std=gnu89 -Wall -Wextra -Wformat=2 -Wshadow -Isrc/c  + pkg-config flags + libtallow-rt + libtallow-suet
    v
 build/<type>/szzl
 #+end_example
@@ -47,14 +48,20 @@ The build must stay warning-free.
 Sanitizer builds share the build-type directory: run =make clean DEBUG=1= before switching =ASAN= on or off.
 
 * The tallow toolchain
-szzl requires tallow >= =TALLOW_MIN= (0.22.0); the =check-tallow= step before rendering stops an older or missing tallow with one line saying so. When =pkg-config tallow-rt-1.0= works (an installed tallow), its flags are used; otherwise the runtime comes from the source tree (=-I$(TALLOW_DIR)/src/runtime=, =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a=). =check-deps= compares versions with =sort -V=.
+szzl requires tallow >= =TALLOW_MIN= (0.23.0: libtallow-suet's host bindings, which Tallow plugins run on); the =check-tallow= step before rendering stops an older or missing tallow with one line saying so. =check-deps= compares versions with =sort -V=.
+
+szzl links two tallow libraries: libtallow-rt (the runtime every rendered program uses) and libtallow-suet (=tallow-suet-1.0=, the VM Tallow plugins run on). Found two ways:
+- *Installed* (=pkg-config --exists tallow-rt-1.0 tallow-suet-1.0=): their pkg-config flags. =make show-config= says =installed: yes=.
+- *A source tree* (=TALLOW_DIR=, built with =make -C $(TALLOW_DIR)=): headers from =$(TALLOW_DIR)/src/runtime= and =$(TALLOW_DIR)/src/libtallow-suet=, the shared libraries from =$(TALLOW_DIR)/build/release= (=-ltallow-suet-1.0 -ltallow-rt-1.0=) with an rpath to that directory, so =build/*/szzl= and every test binary run from the tree without =LD_LIBRARY_PATH=. The tree's =tallow-suet-1.0.pc= describes the install prefix, not the tree, so it is not used (=PKG_CONFIG_PATH=$(TALLOW_DIR)/build/release= would point at =/usr/local=); see [[file:tallow-gaps.org][Tallow gaps]].
+Both ways link the shared libtallow-rt (until 0.1.1 the tree's static =libtallow-rt-1.0.a=): libtallow-suet depends on it, and one copy of the runtime per process keeps its GTypes registered once. A binary built against a tree needs that tree at run time; install tallow (=make -C ../tallow install=) before installing szzl elsewhere.
 
 * Generated files
 - =build/<type>/gen/szzl/core/build_info.tlw= :: from =src/szzl/core/build_info.tlw.in= by sed: =VERSION=, =VERSION_FULL= (with git hash and =-UNSTAGED= when dirty), =PLUGIN_API_VERSION=, =PKGDATADIR=, the source tree's =data= and =plugins/examples= paths. Rewritten only when its content changes, so builds stay incremental.
+- =build/<type>/gen/szzl/plugin/suet/api_source.tlw= :: =data/plugin-api/szzl.tlw= (the module Tallow plugins import) as one Tallow string literal (=\=, ="=, =$= escaped, tabs and newlines as escapes) in =pure source()=, which szzl registers with libtallow-suet. Written by an =awk= rule in =rules.mk=; rewritten only when it changes.
 - =build/gir/YamlGlib-1.0.gir= :: yaml-glib installs no GIR, so =make -C deps/yaml-glib BUILD_GIR=1 gir= builds one (and, as a side effect, the library in the submodule's own =build/=), copied here; =TALLOW_GIR_PATH= points tallow at it. The GIR names no C header, so =szzl.config.yaml= adds =extern include "yaml-glib.h"= and =uses pkg "yaml-glib-1.0"=.
 
 * Dependencies
-=DEPS_REQUIRED=: glib-2.0, gobject-2.0, gio-2.0, gio-unix-2.0, json-glib-1.0, libsoup-3.0, gstreamer-1.0, yaml-glib-1.0, luajit. Fedora packages: [[file:../getting-started/installing.org][installing]]. Never install packages on an image-based host by hand; add them to the image.
+=DEPS_REQUIRED=: glib-2.0, gobject-2.0, gio-2.0, gio-unix-2.0, json-glib-1.0, libsoup-3.0, gstreamer-1.0, yaml-glib-1.0, luajit; plus tallow's own libtallow-rt and libtallow-suet, whose build needs =libffi-devel= and =gobject-introspection-devel= (libgirepository) — tallow does not build libtallow-suet without libffi. Fedora packages: [[file:../getting-started/installing.org][installing]]. Never install packages on an image-based host by hand; add them to the image.
 
 * C helpers
 =src/c/*.h= are included by the generated C through =extern include=; =-Isrc/c= is in =CFLAGS=. They are static (the program is one translation unit). See [[file:tallow-gaps.org][Tallow gaps]].

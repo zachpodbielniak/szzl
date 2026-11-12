@@ -1,0 +1,26 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tlw_stateless: a Tallow plugin without init; its functions take no state */
+import szzl;
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.command(szzl.visualizer(szzl.on(szzl.manifest(), "*"), "flat"), "nostate.hello", "say hello", "NAME");
+}
+
+fn on_event(ev: szzl.Event) {
+	if ev.name == "plugin.ping" {
+		szzl.log("ping from ${szzl.field(ev, "from")}");
+	}
+}
+
+fn on_command(name: str, args: [str]) -> own str {
+	let st = szzl.status();
+	return "hello ${args.join(" ")} (${st.state}, volume ${st.volume})";
+}
+
+pure fn visualize(name: str, w: i64, h: i64, bands: [f64]) -> own [str] {
+	var rows: [str] = [];
+	for y in 0..h + 2 {
+		rows.push("${y}");
+	}
+	return rows;
+}

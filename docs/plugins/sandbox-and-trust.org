@@ -4,22 +4,39 @@
 #+categories: szzl docs plugins security
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
-Three layers protect you from plugins: isolation (each plugin has its own Lua state with the dangerous parts removed unless it asked for them), approval (a plugin runs only after you approved its exact text) and szzl's own sandbox (the whole process, plugins included, may write only where a music player writes; [[file:../development/capabilities.org][capabilities]]). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
+Three layers protect you from plugins: isolation (each Lua plugin has its own Lua state with the dangerous parts removed unless it asked for them; each Tallow plugin its own suet VM with a capability sandbox and limits), approval (a plugin runs only after you approved its exact text) and szzl's own sandbox (the whole process, plugins included, may write only where a music player writes; [[file:../development/capabilities.org][capabilities]]). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
 
 * Isolation
 Each plugin gets its own LuaJIT state (=Lua.new(name)= from tallow.lua): no plugin sees another's globals, and a crash of one handler cannot corrupt another plugin. The standard libraries are opened, then =src/szzl/plugin/lua/sandbox.tlw= removes globals according to the permissions (read from the header by the language-neutral =src/szzl/plugin/permissions.tlw=).
+
+* Tallow plugins
+:PROPERTIES:
+:CUSTOM_ID: tallow
+:END:
+A Tallow plugin runs on its own suet VM (libtallow-suet) with the sandbox on: without permissions it reaches only the =szzl= module's host functions. The same permission names grant libtallow-suet capabilities (=src/szzl/plugin/suet/sandbox.tlw=):
+| Permission | Capabilities |
+|------------+--------------|
+| (none) | none; GIR calls only as =plugins.tallow.gir= allows (default: none) |
+| =io= | =fs.read:= the plugin's directory, =fs:= its data directory (=$XDG_DATA_HOME/szzl/plugins/NAME=) and each path of its =szzl: paths = ...= header, =env= |
+| =exec= | =exec= |
+| =net= | =net=; =szzl.http_get= is checked by szzl as for Lua |
+Every call is limited (=plugins.tallow.max_steps=, =plugins.tallow.max_memory=); a denied request, a panic or a limit fails that call only and is logged with the plugin's name. Details: [[file:tallow.org::#sandbox][Tallow plugins]].
 
 * The process sandbox
 szzl declares its capabilities and runs confined by Landlock and seccomp from the first line of =main=. A plugin cannot step outside that, whatever its permissions: with =io= it can read any file but write only under your home directory, =/tmp=, =/run/user=, =/run/media=, =/media=, =/mnt= and =/dev=, and programs it starts with =exec= inherit the same limits.
 
 * Permissions
-Declared in a comment within the first 20 lines:
+Declared in a comment within the first 20 lines (Lua's line comment, or a Tallow block comment on one line):
 #+begin_src lua
 -- szzl: permissions = io, exec, net
 #+end_src
+#+begin_src tallow
+/* szzl: permissions = io, exec, net */
+#+end_src
+The table below is what each means for Lua; [[#tallow][Tallow plugins]] are below it.
 | Permission | Grants | Without it these are removed |
 |------------+--------+------------------------------|
 | (always) | string, table, math, coroutine, os.time/date/clock/getenv, the szzl API | =debug=, =os.exit= (always removed) |
@@ -42,7 +59,8 @@ szzl plugins untrust now-playing
 #+end_src
 - Changing one byte changes the hash: the plugin is skipped until approved again. A plugin swapped behind your back never runs.
 - The permissions are part of the text, so approving the text approves its permissions.
-- For =NAME/init.lua= only =init.lua= is hashed; files it =require=s are not covered (they need =io=, which you should consider carefully).
+- For =NAME/init.lua= only =init.lua= is hashed; files it =require=s are not covered (they need =io=, which you should consider carefully). The same holds for =NAME/init.tlw= and the modules it imports from its directory.
+- A Tallow plugin's =szzl: paths= header is part of its text: approving the text approves the paths.
 - At start szzl names unapproved plugins on the status line.
 
 * Turning it off

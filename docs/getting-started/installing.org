@@ -4,10 +4,10 @@
 #+categories: szzl docs install
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Overview
-szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.22.0 or newer, and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
+szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.23.0 or newer (built with libtallow-suet), and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
 
 * Fedora packages
 These are exactly the lists in =config.mk= (=FEDORA_DEPS_*=). On an image-based system (Silverblue, Immutablue) add them to the image build rather than installing on the host.
@@ -20,8 +20,9 @@ gcc make pkgconf-pkg-config git gobject-introspection-devel ShellCheck
 
 ** Libraries
 #+begin_src sh
-glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel gstreamer1-plugins-base-devel luajit-devel libyaml-devel
+glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel gstreamer1-plugins-base-devel luajit-devel libyaml-devel libffi-devel gobject-introspection-devel
 #+end_src
+=libffi-devel= and =gobject-introspection-devel= (libgirepository) are what tallow needs to build libtallow-suet, the VM Tallow plugins run on; without libffi tallow skips libtallow-suet and szzl does not link.
 =yaml-glib-1.0= itself is not a Fedora package: install it from [[https://gitlab.com/copyleft-games/yaml-glib][yaml-glib]] (=pkg-config yaml-glib-1.0= must succeed).
 
 ** Runtime (GStreamer plugins)
@@ -34,14 +35,14 @@ gstreamer1-plugins-base gstreamer1-plugins-good gstreamer1-plugins-bad-free gstr
 - libav :: AAC and other codecs in MP4/M4A.
 
 * Tallow
-szzl needs tallow >= 0.22.0 (=pure= code with =own= state threading, the borrow checker, capabilities and =render -g=; 0.16 added =tallow.lua=, =@lua= and =inline lua in= for the plugin host). The Makefile uses an installed =tallow= when one is on =PATH=, otherwise the source tree at =TALLOW_DIR= (default =../tallow=):
+szzl needs tallow >= 0.23.0 (libtallow-suet's host bindings for Tallow plugins; 0.22 brought =pure= code with =own= state threading, the borrow checker, capabilities and =render -g=; 0.16 added =tallow.lua=, =@lua= and =inline lua in= for the plugin host). The Makefile uses an installed =tallow= when one is on =PATH=, otherwise the source tree at =TALLOW_DIR= (default =../tallow=):
 #+begin_src sh
 git clone https://git.podbielniak.com/zachpodbielniak/tallow ../tallow
 make -C ../tallow -j8
 # or another location:
 make TALLOW_DIR=~/src/tallow
 #+end_src
-When tallow is not installed, the runtime is linked from =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a= and its headers from =$(TALLOW_DIR)/src/runtime=.
+When tallow is not installed (=pkg-config tallow-rt-1.0 tallow-suet-1.0= fails), szzl links the shared =libtallow-rt-1.0= and =libtallow-suet-1.0= from =$(TALLOW_DIR)/build/release= with an rpath to it, and takes their headers from =$(TALLOW_DIR)/src/runtime= and =$(TALLOW_DIR)/src/libtallow-suet=: the binary runs from the tree as built, without =LD_LIBRARY_PATH=, but needs that tree to stay where it is. For an installed szzl, install tallow first ([[file:../development/building.org][building]]).
 
 * Building
 #+begin_src sh
@@ -63,7 +64,8 @@ make uninstall PREFIX=$HOME/.local
 Installed files:
 - =$(PREFIX)/bin/szzl=
 - =$(PREFIX)/share/szzl/themes/*.yaml= (the bundled themes)
-- =$(PREFIX)/share/szzl/plugins/*.lua= (example plugins, not loaded until copied to your plugin directory)
+- =$(PREFIX)/share/szzl/plugins/*.lua=, =*.tlw= (example plugins, Lua and Tallow, not loaded until copied to your plugin directory)
+- =$(PREFIX)/share/szzl/plugin-api/szzl.tlw= (the module Tallow plugins import, for =tallow check -I= while writing one)
 - =$(PREFIX)/share/szzl/config.example.yaml=
 - =$(PREFIX)/share/applications/szzl.desktop=
 

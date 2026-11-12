@@ -1,0 +1,435 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.suet.codec - values crossing into and out of a Tallow
+ * plugin, as pure functions.
+ *
+ * libtallow-suet marshals by Tallow type (docs/reference/libtallow-suet.org
+ * in tallow, "Marshalling"): a struct is a GVariant a{sv} of its fields, a
+ * sum a (sv) of the variant's name and its fields, i64 x, str s, [str] as,
+ * {str: str} a{ss}. Into the VM szzl writes those GVariants in GLib's
+ * text form here, with every type spelled out (int64 for i64, @a{ss} for
+ * an empty map); src/c/szzl-suet.h only parses the text. Out of the VM
+ * the C turns results and host-function arguments into JSON (json-glib),
+ * which szzl reads with its own pure JSON parser (szzl.core.json).
+ *
+ * The shapes are those of the `szzl` module plugins import
+ * (data/plugin-api/szzl.tlw): Info, Track, Event and its Kind, Status;
+ * Manifest and Item come back.
+ */
+module szzl.plugin.suet.codec;
+
+import szzl.core.json as J;
+import szzl.core.json;
+
+/* ---- GVariant text ---- */
+
+/* a GVariant string literal: single quotes, backslash escapes, \u00XX for control bytes */
+pure quote :: str -> own str
+quote(s) {
+	let b = s.bytes();
+	var parts: [str] = ["'".dup()];
+	var run = 0;
+	for i in 0..b.len() {
+		let ch = b[i];
+		if ch == '\'' || ch == '\\' || ch < 32 || ch == 127 {
+			if i > run {
+				parts.push(bytes_slice(b, run, i));
+			}
+			run = i + 1;
+			parts.push(match ch {
+				'\'' => "\\'".dup(),
+				'\\' => "\\\\".dup(),
+				'\n' => "\\n".dup(),
+				'\r' => "\\r".dup(),
+				'\t' => "\\t".dup(),
+				_ => "\\u00${ch as i64:02x}",
+			});
+		}
+	}
+	if b.len() > run {
+		parts.push(bytes_slice(b, run, b.len()));
+	}
+	parts.push("'".dup());
+	return parts.join("");
+}
+
+/* an i64 */
+pure int :: i64 -> own str
+int(n) = "int64 ${n}"
+
+/* a bool */
+pure fn boolean(b: bool) -> own str {
+	if b {
+		return "true".dup();
+	}
+	return "false".dup();
+}
+
+/* a double as text GVariant reads: a finite number with a decimal point (NaN is 0) */
+pure fn real(x: f64) -> own str {
+	var v = x;
+	if v != v {
+		v = 0.0;
+	}
+	if v > 1.0e15 {
+		v = 1.0e15;
+	}
+	if v < -1.0e15 {
+		v = -1.0e15;
+	}
+	return "${v:.6f}";
+}
+
+/* a [f64] */
+pure reals :: [f64] -> own str
+reals(xs) {
+	var parts: [str] = [];
+	for x in xs {
+		parts.push(real(x));
+	}
+	return "@ad [${parts.join(", ")}]";
+}
+
+/* a [str] */
+pure strs :: [str] -> own str
+strs(xs) {
+	var parts: [str] = [];
+	for x in xs {
+		parts.push(quote(x));
+	}
+	return "@as [${parts.join(", ")}]";
+}
+
+/* a {str: str} */
+pure map :: {str: str} -> own str
+map(m) {
+	var parts: [str] = [];
+	for k in m.keys() {
+		parts.push("${quote(k)}: ${quote(m[k] ?? "")}");
+	}
+	return "@a{ss} {${parts.join(", ")}}";
+}
+
+/* one field of a struct: its name and its value's text */
+pure field :: str -> str -> own str
+field(name, value) = "${quote(name)}: <${value}>"
+
+/* a struct (a{sv}) of fields made with field() */
+pure record :: [str] -> own str
+record(fields) {
+	if fields.len() == 0 {
+		return "@a{sv} {}".dup();
+	}
+	return "{${fields.join(", ")}}";
+}
+
+/* a variant of a sum ((sv)): its name and fields made with field() */
+pure variant :: str -> [str] -> own str
+variant(name, fields) = "(${quote(name)}, <${record(fields)}>)"
+
+/* a tuple of values: the arguments of a call */
+pure tuple :: [str] -> own str
+tuple(items) {
+	if items.len() == 0 {
+		return "()".dup();
+	}
+	if items.len() == 1 {
+		return "(${items[0]},)";
+	}
+	return "(${items.join(", ")})";
+}
+
+/* ---- what szzl hands a plugin ---- */
+
+/* an integer field of a string map (0 when missing or not a number) */
+pure fn num(m: {str: str}, key: str) -> i64 = (m[key] ?? "").parse_i64() ?? 0
+
+/* a string field of a string map ("" when missing) */
+pure fn txt(m: {str: str}, key: str) -> own str = (m[key] ?? "").dup()
+
+/*
+ * a Track from fields named PREFIX + uri, title, ... (szzl.library.track's
+ * fields(): prefix "" for track(), "track." in an event's fields)
+ */
+pure track :: {str: str} -> str -> own str
+track(m, prefix) {
+	var extra: {str: str} = {};
+	let ex = "${prefix}extra.";
+	for k in m.keys() {
+		if k.starts_with(ex) {
+			extra[k[ex.len()..]] = txt(m, k);
+		}
+	}
+	var fs: [str] = [];
+	for k in ["uri", "title", "artist", "album", "kind", "station", "now", "display"] {
+		fs.push(field(k, quote(txt(m, "${prefix}${k}"))));
+	}
+	fs.push(field("duration_ms", int(num(m, "${prefix}duration_ms"))));
+	fs.push(field("extra", map(extra)));
+	return record(fs);
+}
+
+/* does the map carry a track under prefix */
+pure fn has_track(m: {str: str}, prefix: str) -> bool = m.has("${prefix}uri")
+
+/* the fields of a plugin's own event without the ones the app added */
+pure fn custom_data(m: {str: str}) -> own {str: str} {
+	var d: {str: str} = {};
+	for k in m.keys() {
+		if k.starts_with("track.") || k == "volume" || k == "state" || k == "from" {
+			continue;
+		}
+		d[k] = txt(m, k);
+	}
+	return d;
+}
+
+/* an event's Kind from its name and fields */
+pure kind :: str -> {str: str} -> own str
+kind(name, m) {
+	if name.starts_with("plugin.") {
+		return variant("Custom", [field("name", quote(name[7..])), field("from", quote(txt(m, "from"))),
+			field("data", map(custom_data(m)))]);
+	}
+	return match name {
+		"app.start" => variant("AppStart", []),
+		"app.quit" => variant("AppQuit", []),
+		"track.change" => variant("TrackChange", [field("index", int(num(m, "index")))]),
+		"playback.state" => variant("StateChange", [field("state", quote(txt(m, "state")))]),
+		"track.title" => variant("StreamTitle", [field("title", quote(txt(m, "title")))]),
+		"volume.change" => variant("VolumeChange", []),
+		"playback.seek" => variant("Seek", [field("ms", int(num(m, "position_ms")))]),
+		"queue.change" => variant("QueueChange", []),
+		"queue.end" => variant("QueueEnd", []),
+		"theme.change" => variant("ThemeChange", [field("id", quote(txt(m, "theme")))]),
+		"config.change" => variant("ConfigChange", [field("key", quote(txt(m, "key")))]),
+		"notify" => variant("Notify", [field("message", quote(txt(m, "message")))]),
+		"error" => variant("Failure", [field("message", quote(txt(m, "message")))]),
+		_ => variant("Other", []),
+	};
+}
+
+/* an Event: name, kind, track, state, volume and the fields as Lua sees them */
+pure event_with :: str -> str -> {str: str} -> own str
+event_with(name, k, m) {
+	var fs: [str] = [field("name", quote(name)), field("kind", k)];
+	if has_track(m, "track.") {
+		fs.push(field("track", "just ${track(m, "track.")}"));
+	}
+	fs.push(field("state", quote(txt(m, "state"))));
+	fs.push(field("volume", int(num(m, "volume"))));
+	fs.push(field("fields", map(m)));
+	return record(fs);
+}
+
+/* the Event of a szzl event (szzl.core.app's event_fields) */
+pure event :: str -> {str: str} -> own str
+event(name, m) = event_with(name, kind(name, m), m)
+
+/* the Event of a finished http_get */
+pure http_event :: i64 -> i64 -> str -> own str
+http_event(id, status, body) {
+	var m: {str: str} = {};
+	m["id"] = "${id}";
+	m["status"] = "${status}";
+	m["body"] = body.dup();
+	return event_with("http.reply", variant("HttpReply", [field("id", int(id)), field("status", int(status)),
+		field("body", quote(body))]), m);
+}
+
+/* the plugin, for manifest and init */
+struct InfoIn {
+	name: own str,
+	version: own str,
+	api_version: i64,
+	perms: own [str],
+	settings: own {str: str},
+	dir: own str,
+	data_dir: own str,
+	paths: own [str],
+	home: own str,
+}
+
+/* an Info */
+pure info :: InfoIn -> own str
+info(i) = record([field("name", quote(i.name)), field("version", quote(i.version)),
+	field("api_version", int(i.api_version)), field("permissions", strs(i.perms)), field("settings", map(i.settings)),
+	field("dir", quote(i.dir)), field("data_dir", quote(i.data_dir)), field("paths", strs(i.paths)),
+	field("home", quote(i.home))])
+
+/* a Status from szzl.plugin.api's status() map */
+pure status :: {str: str} -> own str
+status(m) = record([field("state", quote(txt(m, "state"))), field("volume", int(num(m, "volume"))),
+	field("muted", boolean(txt(m, "muted") == "true")), field("position_ms", int(num(m, "position_ms"))),
+	field("duration_ms", int(num(m, "duration_ms"))), field("shuffle", boolean(txt(m, "shuffle") == "true")),
+	field("repeat", quote(txt(m, "repeat"))), field("theme", quote(txt(m, "theme"))), field("eq", quote(txt(m, "eq"))),
+	field("visualizer", quote(txt(m, "visualizer"))), field("queue_length", int(num(m, "queue_length"))),
+	field("queue_position", int(num(m, "queue_position")))])
+
+/* ---- host function replies (src/c/szzl-suet.h) ---- */
+
+/* no result */
+pure fn reply_unit() -> own str = "u".dup()
+
+/* a value in GVariant text */
+pure fn reply_value(text: str) -> own str = "v${text}"
+
+/* an error: the program sees it as the error of a `! GError` extern, any other extern ends the call */
+pure fn reply_error(msg: str) -> own str = "e${msg}"
+
+/* ---- what comes back ---- */
+
+/* a call's result from szzl_suet_call: "+" and the JSON, or "-" and the error */
+pure result :: str -> own str ! GError
+result(r) {
+	if r.starts_with("+") {
+		return r[1..].dup();
+	}
+	if r.starts_with("-") {
+		fail(r[1..]);
+	}
+	fail("szzl: no result");
+}
+
+/* a command a plugin adds */
+struct Command {
+	name: own str,
+	args: own str,
+	help: own str,
+}
+
+/* what a plugin registers (its szzl.Manifest) */
+struct Manifest {
+	events: own [str],
+	commands: own [Command],
+	keys: own {str: str},
+	visualizers: own [str],
+	sources: own [str],
+}
+
+/* a manifest that registers nothing */
+pure fn empty_manifest() -> own Manifest {
+	return Manifest { events = [], commands = [], keys = {}, visualizers = [], sources = [] };
+}
+
+/* the szzl.Manifest a plugin returned, as JSON */
+pure manifest :: str -> own Manifest ! GError
+manifest(json) {
+	let j = J.parse(json)?;
+	var m = empty_manifest();
+	m.events = J.strings(j, "events");
+	m.visualizers = J.strings(j, "visualizers");
+	m.sources = J.strings(j, "sources");
+	match J.member(j, "commands") {
+		some cs => {
+			match cs {
+				Arr { items } => {
+					for c in items {
+						m.commands.push(Command { name = J.str_or(c, "name", ""), args = J.str_or(c, "args", ""),
+							help = J.str_or(c, "help", "") });
+					}
+				}
+				_ => {}
+			}
+		}
+		none => {}
+	}
+	match J.member(j, "keys") {
+		some ks => {
+			match ks {
+				Obj { keys, vals } => {
+					for i, k in keys {
+						m.keys[k] = J.text(vals[i]);
+					}
+				}
+				_ => {}
+			}
+		}
+		none => {}
+	}
+	return m;
+}
+
+/* the elements of a JSON array as text ([str] results: rows, args) */
+pure texts :: str -> own [str] ! GError
+texts(json) {
+	var out: [str] = [];
+	match J.parse(json)? {
+		Arr { items } => {
+			for x in items {
+				out.push(J.text(x));
+			}
+		}
+		_ => fail("not a list"),
+	}
+	return out;
+}
+
+/* a JSON value as text (a str result) */
+pure text :: str -> own str ! GError
+text(json) = J.text(J.parse(json)?)
+
+/* the [szzl.Item] a source returned, as szzl's "uri\ttitle\tartist" lines; items without a uri are dropped */
+pure items :: str -> own [str] ! GError
+items(json) {
+	var out: [str] = [];
+	match J.parse(json)? {
+		Arr { items } => {
+			for it in items {
+				let uri = J.str_or(it, "uri", "");
+				if uri.len() == 0 {
+					continue;
+				}
+				var title = J.str_or(it, "title", "");
+				if title.len() == 0 {
+					title = uri.dup();
+				}
+				out.push("${uri}\t${title}\t${J.str_or(it, "artist", "")}");
+			}
+		}
+		_ => fail("a source must return a list of szzl.Item"),
+	}
+	return out;
+}
+
+/* ---- host function arguments (a JSON array) ---- */
+
+/* argument i as text ("" when missing) */
+pure arg :: J.Json -> i64 -> own str
+arg(args, i) = match args {
+	Arr { items } => match i < items.len() {
+		true => J.text(items[i]),
+		false => "".dup(),
+	},
+	_ => "".dup(),
+}
+
+/* argument i as a bool */
+pure arg_bool :: J.Json -> i64 -> bool
+arg_bool(args, i) = arg(args, i) == "true"
+
+/* argument i as an integer */
+pure arg_int :: J.Json -> i64 -> i64
+arg_int(args, i) = arg(args, i).parse_i64() ?? 0
+
+/* argument i as a {str: str} (a JSON object) */
+pure arg_map :: J.Json -> i64 -> own {str: str}
+arg_map(args, i) {
+	var m: {str: str} = {};
+	match args {
+		Arr { items } => {
+			if i < items.len() {
+				match items[i] {
+					Obj { keys, vals } => {
+						for k, key in keys {
+							m[key] = J.text(vals[k]);
+						}
+					}
+					_ => {}
+				}
+			}
+		}
+		_ => {}
+	}
+	return m;
+}

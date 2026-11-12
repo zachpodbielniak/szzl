@@ -1,0 +1,50 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * sparkle: a visualizer written in Tallow (the twin of sparkle.lua).
+ * `v` cycles to it after the built-in ones (or `vis.set sparkle-tlw`).
+ * It is a pure function of the width, the height and the spectrum bands
+ * (0..1): one string per row. No permissions, no state.
+ */
+import szzl;
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.visualizer(szzl.manifest(), "sparkle-tlw");
+}
+
+/* the glyph for a level: blank, then brighter stars */
+pure fn glyph(k: i64) -> own str {
+	let chars = [" ", ".", "·", "*", "✦", "✧", "★"];
+	var i = k;
+	if i < 0 {
+		i = 0;
+	}
+	if i > 6 {
+		i = 6;
+	}
+	return chars[i].dup();
+}
+
+pure fn visualize(name: str, w: i64, h: i64, bands: [f64]) -> own [str] {
+	var rows: [str] = [];
+	let n = bands.len();
+	for y in 1..h + 1 {
+		var line: [str] = [];
+		for x in 1..w + 1 {
+			var b = 0.0;
+			if n > 0 {
+				let i = (((x - 1) as f64) / (w as f64) * (n as f64) * 0.75) as i64;
+				if i < n {
+					b = bands[i];
+				}
+			}
+			let level = b * (h as f64);
+			var k = 0;
+			if level > ((h - y + 1) as f64) {
+				k = 1 + ((level - ((h - y) as f64)) * 2.0) as i64 + ((x * 7 + y * 3) % 2);
+			}
+			line.push(glyph(k));
+		}
+		rows.push(line.join(""));
+	}
+	return rows;
+}

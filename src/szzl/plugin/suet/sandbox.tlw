@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.suet.sandbox - what each permission means for a Tallow
+ * plugin, as pure functions.
+ *
+ * A Tallow plugin runs on libtallow-suet with its sandbox on: it reaches
+ * nothing but the `szzl` module's host functions unless a capability is
+ * granted (tallow_suet_allow_capability, spelled as a `uses` entry). The
+ * permissions of its header (szzl.plugin.permissions) grant:
+ *
+ *   (none)  the language, the prelude's pure parts and the szzl module;
+ *           no files, programs, network or environment
+ *   io      fs.read of the plugin's own directory, fs (read and write) of
+ *           its data directory ($XDG_DATA_HOME/szzl/plugins/NAME) and of
+ *           every path its `szzl: paths = ...` header names, and env
+ *   exec    exec: $(...), run_command and pipelines
+ *   net     net (szzl.http_get is checked by the host as for Lua)
+ *
+ * The paths header is approved with the file (the trust hash covers it);
+ * "~" is the home directory. Every call also has limits
+ * (plugins.tallow.max_steps, plugins.tallow.max_memory) and a GIR
+ * allowlist (plugins.tallow.gir, empty: no GIR at all).
+ */
+module szzl.plugin.suet.sandbox;
+
+import szzl.plugin.permissions as PM;
+
+/* how a Tallow permission header line starts (a block comment) */
+pure comment :: () -> own str
+comment() = "/*".dup()
+
+/* the paths a header grants with io: `szzl: paths = ~/.cache/szzl, /srv/x` (as written) */
+pure paths :: str -> own [str]
+paths(text) = PM.header(text, comment(), "paths")
+
+/* "~" and "~/x" made absolute against home */
+pure fn expand(p: str, home: str) -> own str {
+	if p == "~" {
+		return home.dup();
+	}
+	if p.starts_with("~/") {
+		return home.path_join(p[2..]);
+	}
+	return p.dup();
+}
+
+/* the paths header made absolute; relative entries (not starting with / or ~) are dropped */
+pure absolute_paths :: [str] -> str -> own [str]
+absolute_paths(ps, home) {
+	var out: [str] = [];
+	for p in ps {
+		let e = expand(p, home);
+		if e.starts_with("/") {
+			out.push(e);
+		}
+	}
+	return out;
+}
+
+/*
+ * the capabilities a plugin with these permissions gets: `dir` is its
+ * own directory, `data_dir` its data directory, `extra` the absolute
+ * paths of its header
+ */
+pure caps :: [str] -> str -> str -> [str] -> own [str]
+caps(perms, dir, data_dir, extra) {
+	var out: [str] = [];
+	if PM.has(perms, "io") {
+		out.push("fs.read:${dir}");
+		out.push("fs:${data_dir}");
+		for p in extra {
+			out.push("fs:${p}");
+		}
+		out.push("env".dup());
+	}
+	if PM.has(perms, "exec") {
+		out.push("exec".dup());
+	}
+	if PM.may_net(perms) {
+		out.push("net".dup());
+	}
+	return out;
+}
+
+/*
+ * the GIR allowlist entries (plugins.tallow.gir).
+ *
+ * WORKAROUND (docs/development/tallow-gaps.org, "No no-GIR allowlist"):
+ * an empty allowlist means every namespace to libtallow-suet 0.23, so
+ * "none" is spelled as an entry no function name matches.
+ */
+pure gir :: [str] -> own [str]
+gir(entries) {
+	var out: [str] = [];
+	for e in entries {
+		if e.trim().len() > 0 {
+			out.push(e.trim());
+		}
+	}
+	if out.len() == 0 {
+		out.push(NO_GIR.dup());
+	}
+	return out;
+}
+
+/* the allowlist entry that admits nothing: has a dot (so not a namespace) and no function is named so */
+let NO_GIR = "szzl.no-gir";

@@ -43,6 +43,9 @@ check-deps:
 	for p in $(DEPS_REQUIRED); do \
 		pkg-config --exists $$p || { echo "missing: pkg-config $$p"; ok=0; }; \
 	done; \
+	if [ "$(TALLOW_INSTALLED)" != yes ] && [ ! -f $(TALLOW_LIBDIR)/libtallow-suet-1.0.so ]; then \
+		echo "missing: libtallow-suet-1.0 (tallow builds it when libffi-devel and gobject-introspection-devel are installed)"; ok=0; \
+	fi; \
 	command -v g-ir-scanner >/dev/null || { echo "missing: g-ir-scanner (gobject-introspection-devel)"; ok=0; }; \
 	[ -f $(YAMLGLIB_DIR)/Makefile ] || { echo "missing: deps/yaml-glib (git submodule update --init)"; ok=0; }; \
 	if [ $$ok = 1 ]; then echo "all dependencies found"; else \

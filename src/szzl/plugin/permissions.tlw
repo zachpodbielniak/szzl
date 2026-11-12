@@ -7,6 +7,7 @@
  * near the top of its file, written in its language's line comment:
  *
  *   -- szzl: permissions = net, exec        (Lua)
+ *   / * szzl: permissions = net, exec * /  (Tallow, without the spaces)
  *
  *   (none)  the language's pure parts and the szzl API
  *   io      files and loading other code
@@ -28,12 +29,13 @@ all() = ["io".dup(), "exec".dup(), "net".dup()]
 pure fn known(p: str) -> bool = p == "io" || p == "exec" || p == "net"
 
 /*
- * the permissions a header asks for: the first 20 lines of `text`,
- * comment lines starting with `prefix` ("--" for Lua) and then
- * "szzl: permissions = a, b"; unknown names are dropped
+ * the entries of a header line `szzl: KEY = a, b` in the first 20 lines
+ * of `text`: comment lines starting with `prefix` ("--" for Lua, the
+ * block comment opener for Tallow, whose closer at the end of the line is
+ * dropped), each entry trimmed, empty ones and repeats left out, in order
  */
-pure parse :: str -> str -> own [str]
-parse(text, prefix) {
+pure header :: str -> str -> str -> own [str]
+header(text, prefix, key) {
 	var out: [str] = [];
 	for i, line in text.lines() {
 		if i >= 20 {
@@ -43,23 +45,38 @@ parse(text, prefix) {
 		if !l.starts_with(prefix) {
 			continue;
 		}
-		let body = l[prefix.len()..].trim();
+		var body = l[prefix.len()..].trim();
+		if body.ends_with("*/") {
+			body = body[0..body.len() - 2].trim();
+		}
 		if !body.starts_with("szzl:") {
 			continue;
 		}
 		let kv = body[5..].trim();
-		if !kv.starts_with("permissions") {
+		if !kv.starts_with(key) {
 			continue;
 		}
 		let eq = kv.find("=") ?? -1;
-		if eq < 0 {
+		if eq < 0 || kv[key.len()..eq].trim().len() > 0 {
 			continue;
 		}
 		for p in kv[eq + 1..].split(",") {
 			let t = p.trim();
-			if known(t) && !has(out, t) {
+			if t.len() > 0 && !has(out, t) {
 				out.push(t.dup());
 			}
+		}
+	}
+	return out;
+}
+
+/* the permissions a header asks for (`szzl: permissions = a, b`); unknown names are dropped */
+pure parse :: str -> str -> own [str]
+parse(text, prefix) {
+	var out: [str] = [];
+	for p in header(text, prefix, "permissions") {
+		if known(p) {
+			out.push(p.dup());
 		}
 	}
 	return out;
