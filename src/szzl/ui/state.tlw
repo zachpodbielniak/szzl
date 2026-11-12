@@ -63,6 +63,61 @@ new() = UiState { view = "queue".dup(), pos = {}, overlay = "none".dup(), input 
 	browse_dir = "".dup(), browse_entries = [], source_name = "".dup(), source_items = [], side_pane = true, zen = false,
 	list_rows = 10 }
 
+/* a copy of the state, to change as an own value (pure transitions start here) */
+pure copy :: UiState -> own UiState
+copy(u) {
+	var pos: {str: ListPos} = {};
+	for k in u.pos.keys() {
+		match u.pos[k] {
+			some p => {
+				pos[k] = ListPos { cursor = p.cursor, scroll = p.scroll };
+			}
+			none => {}
+		}
+	}
+	var filter: {str: str} = {};
+	for k in u.filter.keys() {
+		filter[k] = (u.filter[k] ?? "").dup();
+	}
+	return UiState { view = u.view.dup(), pos = pos, overlay = u.overlay.dup(), input = u.input.dup(),
+		prompt_label = u.prompt_label.dup(), prompt_cmd = u.prompt_cmd.dup(), filter = filter, items = dup_all(u.items),
+		item_cursor = u.item_cursor, item_scroll = u.item_scroll, theme_before = u.theme_before.dup(),
+		browse_dir = u.browse_dir.dup(), browse_entries = dup_all(u.browse_entries), source_name = u.source_name.dup(),
+		source_items = dup_all(u.source_items), side_pane = u.side_pane, zen = u.zen, list_rows = u.list_rows };
+}
+
+pure fn dup_all(xs: [str]) -> own [str] {
+	var out: [str] = [];
+	for x in xs {
+		out.push(x.dup());
+	}
+	return out;
+}
+
+/* u with the overlay closed (input and items cleared) */
+pure closed :: own UiState -> own UiState
+closed(u) {
+	u.overlay = "none".dup();
+	u.input = "".dup();
+	u.items = [];
+	return u;
+}
+
+/* u with view's cursor at c (clamped to n items) */
+pure with_cursor :: own UiState -> str -> i64 -> i64 -> own UiState
+with_cursor(u, view, c, n) {
+	var x = c;
+	if x >= n {
+		x = n - 1;
+	}
+	if x < 0 {
+		x = 0;
+	}
+	let sc = scroll(u, view);
+	u.pos[view] = ListPos { cursor = x, scroll = sc };
+	return u;
+}
+
 /* the cursor of a view (0 when new) */
 pure cursor :: UiState -> str -> i64
 cursor(u, view) = match u.pos[view] {
@@ -86,33 +141,34 @@ set_cursor(u, view, c, n) {
 	if x < 0 {
 		x = 0;
 	}
-	match u.pos[view] {
-		some p => {
-			p.cursor = x;
-		}
-		none => {
-			u.pos[view] = ListPos { cursor = x, scroll = 0 };
-		}
+	let sc = scroll(u, view);
+	u.pos[view] = ListPos { cursor = x, scroll = sc };
+}
+
+/* the scroll offset that keeps `cursor` visible in `rows` rows, starting from `scroll` */
+pure scroll_for :: i64 -> i64 -> i64 -> i64
+scroll_for(cursor, scroll, rows) {
+	var sc = scroll;
+	if cursor < sc {
+		sc = cursor;
 	}
+	if rows > 0 && cursor >= sc + rows {
+		sc = cursor - rows + 1;
+	}
+	if sc < 0 {
+		sc = 0;
+	}
+	return sc;
 }
 
 /* keep the cursor visible in `rows` rows */
 fit_scroll :: UiState -> str -> i64 -> ()
 fit_scroll(u, view, rows) {
-	match u.pos[view] {
-		some p => {
-			if p.cursor < p.scroll {
-				p.scroll = p.cursor;
-			}
-			if rows > 0 && p.cursor >= p.scroll + rows {
-				p.scroll = p.cursor - rows + 1;
-			}
-			if p.scroll < 0 {
-				p.scroll = 0;
-			}
-		}
-		none => {}
+	if !u.pos.has(view) {
+		return;
 	}
+	let c = cursor(u, view);
+	u.pos[view] = ListPos { cursor = c, scroll = scroll_for(c, scroll(u, view), rows) };
 }
 
 /* open an overlay with a fresh input */

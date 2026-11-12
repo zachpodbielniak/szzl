@@ -8,6 +8,14 @@
  * themes, eq, info) moves with j/k and the arrows, enter picks, esc or q
  * closes. Otherwise the key is looked up in the keymap and its command
  * line runs.
+ *
+ * Functional core, imperative shell: for a key, two pure functions of
+ * the App's state say what happens. next_ui() is the UI state after the
+ * key (an update on a copy: `app.ui = next_ui(app, key)`), action() the
+ * one effect the key asks for (run a command line, preview a theme, ...),
+ * as an Action value. key() is the shell: it computes both from the
+ * state before the key, installs the new UI state and performs the
+ * action. Everything a key means is thereby testable without a player.
  */
 module szzl.ui.controller;
 
@@ -17,26 +25,43 @@ import szzl.ui.input as IN;
 import szzl.ui.state as US;
 import szzl.ui.text as TX;
 
+/* the effect of one key */
+type Action = Nothing
+	/* run a command line; show a successful non-empty result when `say` */
+	| Run { line: own str, say: bool }
+	/* run a command with these arguments */
+	| Call { cmd: own str, args: own [str] }
+	/* switch theme (the picker previews and restores) */
+	| Theme { id: own str }
+	/* apply an EQ preset and say which */
+	| Eq { name: own str }
+	/* a status message */
+	| Say { text: own str }
+	/* repaint the whole terminal */
+	| Repaint;
+
 /* drop the last character (UTF-8 aware) */
-fn backspace(s: str) -> own str {
+pure backspace :: str -> own str
+backspace(s) {
 	let cs = TX.cells(s);
 	if cs.len() == 0 {
 		return "".dup();
 	}
-	var b = buf_new();
+	var b: [str] = [];
 	var n = cs.len() - 1;
 	/* a wide character's spacer goes with it */
 	if n > 0 && cs[n].len() == 0 {
 		n -= 1;
 	}
 	for i in 0..n {
-		b.push(cs[i]);
+		b.push(cs[i].dup());
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* drop the last word */
-pure fn delete_word(s: str) -> own str {
+pure delete_word :: str -> own str
+delete_word(s) {
 	let t = s.trim();
 	match t.rfind(" ") {
 		some i => return t[0..i + 1],
@@ -44,173 +69,262 @@ pure fn delete_word(s: str) -> own str {
 	}
 }
 
-/* a key in palette / search / prompt */
-fn typing_key(app: A.App, key: str) {
-	let ov = app.ui.overlay.dup();
-	if key == "esc" || key == "C-c" || key == "C-g" {
-		if ov == "search" {
-			app.ui.filter.remove(app.ui.view);
+/* the longest common prefix of names (at least one) */
+pure fn common_prefix(names: [str]) -> own str {
+	var p = names[0].dup();
+	for m in names {
+		while !m.starts_with(p) && p.len() > 0 {
+			p = p[0..p.len() - 1];
 		}
-		US.close(app.ui);
-		return;
+	}
+	return p;
+}
+
+/* is the key "close the typing overlay" */
+pure fn cancels(key: str) -> bool = key == "esc" || key == "C-c" || key == "C-g"
+
+/* is the key "close the list overlay" */
+pure fn closes(key: str) -> bool = key == "esc" || key == "q" || key == "C-c"
+
+/* how far a key moves a list overlay's cursor (0: not a movement key) */
+pure step_of :: str -> i64
+step_of(key) {
+	if key == "j" || key == "down" || key == "C-n" {
+		return 1;
+	}
+	if key == "k" || key == "up" || key == "C-p" {
+		return -1;
+	}
+	if key == "C-d" || key == "pgdn" {
+		return 10;
+	}
+	if key == "C-u" || key == "pgup" {
+		return -10;
+	}
+	if key == "g" || key == "home" {
+		return -1000000;
+	}
+	if key == "G" || key == "end" {
+		return 1000000;
+	}
+	return 0;
+}
+
+/* the list overlay's cursor after a movement of `delta` over n items */
+pure fn moved(cursor: i64, delta: i64, n: i64) -> i64 {
+	var c = cursor + delta;
+	if c >= n {
+		c = n - 1;
+	}
+	if c < 0 {
+		c = 0;
+	}
+	return c;
+}
+
+/* ---- typing overlays: palette, search, prompt ---- */
+
+/* the UI after a key in palette / search / prompt */
+pure fn typing_ui(app: A.App, key: str) -> own US.UiState {
+	var u = US.copy(app.ui);
+	let ov = app.ui.overlay;
+	if cancels(key) {
+		if ov == "search" {
+			u.filter.remove(app.ui.view);
+		}
+		return US.closed(u);
 	}
 	if key == "enter" {
-		let text = app.ui.input.trim();
-		if ov == "palette" {
-			US.close(app.ui);
-			if text.len() > 0 {
-				let res = A.run_line(app, text);
-				if res.len() > 0 && !CM.failed(res) {
-					A.notify(app, res);
-				}
-			}
-		} else if ov == "search" {
-			US.close(app.ui);
-		} else {
-			let cmd = app.ui.prompt_cmd.dup();
-			US.close(app.ui);
-			if text.len() > 0 {
-				var args: [str] = [];
-				args.push(text.dup());
-				A.run(app, cmd, args);
-			}
-		}
-		return;
+		return US.closed(u);
 	}
 	if key == "tab" && ov == "palette" {
 		let matches = CM.complete(app.reg, app.ui.input);
 		if matches.len() == 1 {
-			app.ui.input = "${matches[0]} ";
+			u.input = "${matches[0]} ";
 		} else if matches.len() > 1 {
-			/* the longest common prefix */
-			var p = matches[0].dup();
-			for m in matches {
-				while !m.starts_with(p) && p.len() > 0 {
-					p = p[0..p.len() - 1];
-				}
-			}
-			app.ui.input = p;
+			u.input = common_prefix(matches);
 		} else if app.ui.items.len() > 0 {
-			app.ui.input = "${app.ui.items[app.ui.item_cursor % app.ui.items.len()]} ";
+			u.input = "${app.ui.items[app.ui.item_cursor % app.ui.items.len()]} ";
 		}
-		return;
+		return u;
 	}
 	if (key == "down" || key == "C-n") && ov == "palette" {
-		app.ui.item_cursor += 1;
-		if app.ui.item_cursor >= app.ui.items.len() || app.ui.item_cursor >= 8 {
-			app.ui.item_cursor = 0;
+		u.item_cursor += 1;
+		if u.item_cursor >= app.ui.items.len() || u.item_cursor >= 8 {
+			u.item_cursor = 0;
 		}
-		return;
+		return u;
 	}
 	if (key == "up" || key == "C-p") && ov == "palette" {
-		app.ui.item_cursor -= 1;
-		if app.ui.item_cursor < 0 {
-			app.ui.item_cursor = 0;
+		u.item_cursor -= 1;
+		if u.item_cursor < 0 {
+			u.item_cursor = 0;
 		}
-		return;
+		return u;
 	}
 	if key == "backspace" {
-		app.ui.input = backspace(app.ui.input);
+		u.input = backspace(app.ui.input);
 	} else if key == "C-u" {
-		app.ui.input = "".dup();
+		u.input = "".dup();
 	} else if key == "C-w" {
-		app.ui.input = delete_word(app.ui.input);
+		u.input = delete_word(app.ui.input);
 	} else {
 		let t = IN.typed(key);
 		if t.len() > 0 {
-			app.ui.input = "${app.ui.input}${t}";
-			app.ui.item_cursor = 0;
+			u.input = "${app.ui.input}${t}";
+			u.item_cursor = 0;
 		}
 	}
 	if ov == "search" {
-		app.ui.filter[app.ui.view] = app.ui.input.dup();
-		US.set_cursor(app.ui, app.ui.view, 0, 1);
+		/* the filter follows the input; the cursor goes to the first match */
+		let view = app.ui.view.dup();
+		u.filter[view] = u.input.dup();
+		u = US.with_cursor(u, view, 0, 1);
 	}
+	return u;
 }
 
-/* a key in help / themes / eq / info */
-fn list_key(app: A.App, key: str) {
-	let ov = app.ui.overlay.dup();
-	if key == "esc" || key == "q" || key == "C-c" {
+/* what a key in palette / search / prompt does */
+pure fn typing_action(app: A.App, key: str) -> own Action {
+	if key != "enter" {
+		return Nothing;
+	}
+	let text = app.ui.input.trim();
+	if text.len() == 0 {
+		return Nothing;
+	}
+	let ov = app.ui.overlay;
+	if ov == "palette" {
+		return Run { line = text, say = true };
+	}
+	if ov == "prompt" {
+		return Call { cmd = app.ui.prompt_cmd.dup(), args = [text] };
+	}
+	return Nothing;
+}
+
+/* ---- list overlays: help, themes, eq, info ---- */
+
+/* the UI after a key in help / themes / eq / info */
+pure fn list_ui(app: A.App, key: str) -> own US.UiState {
+	var u = US.copy(app.ui);
+	if closes(key) || key == "enter" || key == "l" {
+		return US.closed(u);
+	}
+	let delta = step_of(key);
+	if delta != 0 {
+		u.item_cursor = moved(app.ui.item_cursor, delta, app.ui.items.len());
+	}
+	return u;
+}
+
+/* what a key in help / themes / eq / info does */
+pure fn list_action(app: A.App, key: str) -> own Action {
+	let ov = app.ui.overlay;
+	let items = app.ui.items;
+	if closes(key) {
 		if ov == "themes" && app.ui.theme_before.len() > 0 {
-			A.set_theme(app, app.ui.theme_before);
+			return Theme { id = app.ui.theme_before.dup() };
 		}
-		US.close(app.ui);
-		return;
+		return Nothing;
 	}
 	if key == "enter" || key == "l" {
 		if ov == "themes" {
-			A.notify(app, "theme ${app.theme.name} (set ui.theme: ${app.theme.id} to keep it)");
-		} else if ov == "eq" && app.ui.items.len() > 0 {
-			A.set_eq(app, app.ui.items[app.ui.item_cursor]);
+			return Say { text = "theme ${app.theme.name} (set ui.theme: ${app.theme.id} to keep it)" };
+		}
+		if ov == "eq" && items.len() > 0 {
+			return Eq { name = items[app.ui.item_cursor].dup() };
+		}
+		return Nothing;
+	}
+	let delta = step_of(key);
+	if delta != 0 && ov == "themes" && items.len() > 0 {
+		return Theme { id = items[moved(app.ui.item_cursor, delta, items.len())].dup() };
+	}
+	return Nothing;
+}
+
+/* ---- every key ---- */
+
+/* the UI state after key k */
+pure next_ui :: A.App -> str -> own US.UiState
+next_ui(app, k) {
+	if US.typing(app.ui) {
+		return typing_ui(app, k);
+	}
+	if app.ui.overlay != "none" {
+		return list_ui(app, k);
+	}
+	var u = US.copy(app.ui);
+	if k == "esc" {
+		u.zen = false;
+	}
+	return u;
+}
+
+/* the effect key k asks for */
+pure action :: A.App -> str -> own Action
+action(app, k) {
+	if US.typing(app.ui) {
+		return typing_action(app, k);
+	}
+	if app.ui.overlay != "none" {
+		return list_action(app, k);
+	}
+	if k == "esc" {
+		return match app.ui.zen {
+			true => Repaint,
+			false => Nothing,
+		};
+	}
+	if k.starts_with("paste:") {
+		/* pasted text outside a prompt: treat it as locations to add */
+		return Call { cmd = "queue.add".dup(), args = k[6..].trim().split("\n") };
+	}
+	match app.keymap[k] {
+		some line => {
+			/* config.* and status results are worth showing; the others speak through events */
+			return Run { line = line.dup(), say = line.starts_with("config.") || line.starts_with("status") };
+		}
+		none => return Nothing,
+	}
+}
+
+/* carry out an action (the shell) */
+perform :: A.App -> Action -> ()
+perform(app, act) {
+	match act {
+		Nothing => {}
+		Run { line, say } => {
+			let res = A.run_line(app, line);
+			if say && res.len() > 0 && !CM.failed(res) {
+				A.notify(app, res);
+			}
+		}
+		Call { cmd, args } => {
+			A.run(app, cmd, args);
+		}
+		Theme { id } => {
+			A.set_theme(app, id);
+		}
+		Eq { name } => {
+			A.set_eq(app, name);
 			A.notify(app, "eq ${app.eq_preset}");
 		}
-		US.close(app.ui);
-		return;
-	}
-	var delta = 0;
-	if key == "j" || key == "down" || key == "C-n" {
-		delta = 1;
-	} else if key == "k" || key == "up" || key == "C-p" {
-		delta = -1;
-	} else if key == "C-d" || key == "pgdn" {
-		delta = 10;
-	} else if key == "C-u" || key == "pgup" {
-		delta = -10;
-	} else if key == "g" || key == "home" {
-		delta = -1000000;
-	} else if key == "G" || key == "end" {
-		delta = 1000000;
-	}
-	if delta != 0 {
-		var c = app.ui.item_cursor + delta;
-		let n = app.ui.items.len();
-		if c >= n {
-			c = n - 1;
-		}
-		if c < 0 {
-			c = 0;
-		}
-		app.ui.item_cursor = c;
-		if ov == "themes" && n > 0 {
-			A.set_theme(app, app.ui.items[c]);
+		Say { text } => A.notify(app, text),
+		Repaint => {
+			app.screen.full = true;
 		}
 	}
 }
 
-/* one key */
+/* one key: the new UI state and the action, both from the state before it */
 key :: A.App -> str -> ()
 key(app, k) {
 	app.dirty = true;
-	if US.typing(app.ui) {
-		typing_key(app, k);
-		return;
-	}
-	if app.ui.overlay != "none" {
-		list_key(app, k);
-		return;
-	}
-	if k == "esc" {
-		if app.ui.zen {
-			app.ui.zen = false;
-			app.screen.full = true;
-		}
-		return;
-	}
-	if k.starts_with("paste:") {
-		/* pasted text outside a prompt: treat it as locations to add */
-		A.run(app, "queue.add", k[6..].trim().split("\n"));
-		return;
-	}
-	match app.keymap[k] {
-		some line => {
-			let res = A.run_line(app, line);
-			if res.len() > 0 && !CM.failed(res) && (line.starts_with("config.") || line.starts_with("status")) {
-				A.notify(app, res);
-			}
-		}
-		none => {}
-	}
+	let act = action(app, k);
+	app.ui = next_ui(app, k);
+	perform(app, act);
 }
 
 /* every key in a chunk of terminal input */

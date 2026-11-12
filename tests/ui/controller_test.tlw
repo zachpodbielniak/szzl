@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ui.controller: what each key does, as pure UI updates and actions */
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.ui.controller as CT;
+import szzl.ui.controller;
+import szzl.ui.keymap as KM;
+import szzl.ui.state as US;
+
+fn app_() -> own A.App {
+	let app = A.new(C.defaults());
+	BLT.register(app);
+	app.keymap = KM.build(app.cfg);
+	return app;
+}
+
+/* the action of a key as text, for comparisons */
+fn show(a: CT.Action) -> own str = match a {
+	Nothing => "nothing".dup(),
+	Run { line, say } => "run ${line} ${say}",
+	Call { cmd, args } => "call ${cmd} ${args.join("|")}",
+	Theme { id } => "theme ${id}",
+	Eq { name } => "eq ${name}",
+	Say { text } => "say ${text}",
+	Repaint => "repaint".dup(),
+}
+
+/* apply only the UI half of a key, as the shell does */
+fn type_(app: A.App, keys: [str]) {
+	for k in keys {
+		app.ui = CT.next_ui(app, k);
+	}
+}
+
+test "keymap keys run their command line; config and status results are shown" {
+	let app = app_();
+	assert(show(CT.action(app, "space")) == "run player.toggle false");
+	app.keymap["Z"] = "config.get ui.fps".dup();
+	assert(show(CT.action(app, "Z")) == "run config.get ui.fps true");
+	assert(show(CT.action(app, "F12")) == "nothing");
+	assert(show(CT.action(app, "paste:/a.mp3\n/b.mp3\n")) == "call queue.add /a.mp3|/b.mp3");
+}
+
+test "the palette edits, completes and runs, and the state is a value" {
+	let app = app_();
+	US.open(app.ui, "palette");
+	type_(app, ["p", "l", "a", "y", "e", "r", ".", "n", "e"]);
+	assert(app.ui.input == "player.ne");
+	/* next_ui reads the state and leaves it alone */
+	let after = CT.next_ui(app, "tab");
+	assert(after.input == "player.next ");
+	assert(app.ui.input == "player.ne");
+	type_(app, ["tab", "C-w"]);
+	assert(app.ui.input.len() == 0);
+	US.open(app.ui, "palette");
+	type_(app, ["s", "t", "a", "t", "u", "s", "x", "backspace"]);
+	assert(app.ui.input == "status");
+	assert(show(CT.action(app, "enter")) == "run status true");
+	type_(app, ["enter"]);
+	assert(app.ui.overlay == "none");
+	assert(app.ui.input.len() == 0);
+}
+
+test "search filters the view as you type; esc clears it, enter keeps it" {
+	let app = app_();
+	US.open(app.ui, "search");
+	type_(app, ["j", "a", "z"]);
+	assert((app.ui.filter["queue"] ?? "") == "jaz");
+	type_(app, ["enter"]);
+	assert((app.ui.filter["queue"] ?? "") == "jaz");
+	US.open(app.ui, "search");
+	type_(app, ["x", "esc"]);
+	assert(!app.ui.filter.has("queue"));
+	assert(app.ui.overlay == "none");
+}
+
+test "a prompt hands its answer to its command" {
+	let app = app_();
+	US.open(app.ui, "prompt");
+	app.ui.prompt_cmd = "radio.search".dup();
+	type_(app, ["d", "e", "e", "p", "space", "h"]);
+	assert(show(CT.action(app, "enter")) == "call radio.search deep h");
+	US.open(app.ui, "prompt");
+	assert(show(CT.action(app, "enter")) == "nothing");
+}
+
+test "the theme picker previews while moving and restores on esc" {
+	let app = app_();
+	US.open(app.ui, "themes");
+	app.ui.items = ["nord".dup(), "gruvbox-dark".dup()];
+	app.ui.theme_before = "catppuccin-mocha".dup();
+	assert(show(CT.action(app, "j")) == "theme gruvbox-dark");
+	type_(app, ["j"]);
+	assert(app.ui.item_cursor == 1);
+	type_(app, ["G"]);
+	assert(app.ui.item_cursor == 1);
+	assert(show(CT.action(app, "esc")) == "theme catppuccin-mocha");
+	type_(app, ["esc"]);
+	assert(app.ui.overlay == "none");
+}
+
+test "the eq picker applies on enter" {
+	let app = app_();
+	US.open(app.ui, "eq");
+	app.ui.items = ["flat".dup(), "rock".dup()];
+	type_(app, ["down"]);
+	assert(show(CT.action(app, "enter")) == "eq rock");
+}
+
+test "esc leaves zen with a repaint" {
+	let app = app_();
+	app.ui.zen = true;
+	assert(show(CT.action(app, "esc")) == "repaint");
+	type_(app, ["esc"]);
+	assert(!app.ui.zen);
+	assert(show(CT.action(app, "esc")) == "nothing");
+}
+
+test "text editing helpers" {
+	assert(CT.backspace("ab日") == "ab");
+	assert(CT.backspace("") == "");
+	assert(CT.delete_word("radio.search deep house") == "radio.search deep ");
+	assert(CT.step_of("G") > 0 && CT.step_of("k") == -1 && CT.step_of("x") == 0);
+}

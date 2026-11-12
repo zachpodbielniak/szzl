@@ -27,7 +27,8 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | =tests/theme/theme_test.tlw= | hex parsing, fallbacks, every bundled theme loads cleanly, gradients |
 | =tests/library/queue_test.tlw= | order, repeat all/one, play-next, shuffle coverage, remove, prev, the pure Nav rules leave their input alone, seeded shuffles are reproducible, moving a track keeps play-next on it, clear keeps the modes, titles from file names, time formatting |
 | =tests/playlist/playlist_test.tlw= | M3U/EXTINF, PLS ordering, YAML playlists, round trips, detection |
-| =tests/ui/ui_test.tlw= | key decoding (control, CSI, SS3, Alt, UTF-8, paste), text widths and fitting, the screen diff |
+| =tests/ui/ui_test.tlw= | key decoding (control, CSI, SS3, Alt, UTF-8, paste), text widths and fitting, pure drawing, the screen diff, whole frames and the layout tiers |
+| =tests/ui/controller_test.tlw= | every key as a pure UI update and action: keymap lines, palette editing/completion/run, search filters, prompts, the theme and EQ pickers, zen |
 | =tests/player/player_test.tlw= | EQ presets and ranges, cycling, building the playbin with its filter (=fakesink=) |
 | =tests/core/json_test.tlw= | the pure JSON parser: scalars, nesting, escapes and surrogate pairs, malformed input with offsets, the depth limit, writing and round trips |
 | =tests/core/uri_test.tlw= | percent-encoding and decoding, =file://= URIs like GLib's, tracks located against a directory, titles from escaped names |
