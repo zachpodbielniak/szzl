@@ -1,0 +1,269 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.player.engine - playback on GStreamer.
+ *
+ * One playbin3 plays everything (files, HTTP streams with ICY metadata,
+ * HLS). Its audio-filter is a small bin:
+ *
+ *   equalizer-10bands name=eq ! spectrum name=spectrum ! audioconvert
+ *
+ * so the EQ and the visualizer see the decoded audio of every source.
+ * The bus (watched by the app) reports the end of a track, errors, tags
+ * and spectrum frames; this module only turns intentions (play, seek,
+ * volume) into element calls and reads positions back.
+ *
+ * Element-specific properties (playbin's uri, volume, audio-filter;
+ * the EQ's bandN) are not in the Gst GIR, so they are set with
+ * g_object_set through `inline c` (docs/development/tallow-gaps.org).
+ */
+module szzl.player.engine;
+
+import Gst from gir "Gst-1.0";
+
+/* spectrum bands GStreamer computes; the visualizer resamples them */
+let SPECTRUM_BANDS = 64;
+/* the floor of the spectrum in dB */
+let SPECTRUM_THRESHOLD = -70;
+
+struct Player {
+	bin: own Gst.Element,
+	eq: own ?Gst.Element,
+	/* stopped, playing, paused */
+	state: own str,
+	uri: own str,
+	/* 0..100 and mute */
+	volume: i64,
+	muted: bool,
+	/* the latest spectrum frame, 0..1 per band */
+	spectrum: own [f64],
+}
+
+/* set a string property */
+fn set_str(o: Gst.Element, name: str, v: str) = inline c (o, name, v) -> () {
+	g_object_set(o, name, v, NULL);
+}
+
+/* set a double property */
+fn set_f64(o: Gst.Element, name: str, v: f64) = inline c (o, name, v) -> () {
+	g_object_set(o, name, v, NULL);
+}
+
+/* set a boolean property */
+fn set_bool(o: Gst.Element, name: str, v: bool) = inline c (o, name, v) -> () {
+	g_object_set(o, name, (gboolean)v, NULL);
+}
+
+/* set an object property */
+fn set_obj(o: Gst.Element, name: str, v: Gst.Element) = inline c (o, name, v) -> () {
+	g_object_set(o, name, v, NULL);
+}
+
+/* a child of a bin by name */
+fn child(bin: Gst.Element, name: str) -> own ?Gst.Element = inline c (bin, name) -> own ?Gst.Element {
+	if (!GST_IS_BIN(bin))
+		return NULL;
+	return gst_bin_get_by_name(GST_BIN(bin), name);
+}
+
+/* playbin3, or playbin on an older GStreamer; the floating ref is sunk */
+fn make_playbin() -> own ?Gst.Element = inline c () -> own ?Gst.Element {
+	GstElement *e = gst_element_factory_make("playbin3", "szzl");
+
+	if (e == NULL)
+		e = gst_element_factory_make("playbin", "szzl");
+	if (e != NULL)
+		gst_object_ref_sink(e);
+	return e;
+}
+
+/*
+ * a bin from a pipeline description, ghost pads added. The GIR types
+ * the result as Gst.Bin while the C function returns GstElement *, and
+ * tallow 0.16 assigns it without a cast (a -Wincompatible-pointer-types
+ * warning), so it is called here (docs/development/tallow-gaps.org).
+ */
+fn parse_bin(desc: str) -> own Gst.Element ! GError {
+	let msg = inline c (desc) -> own ?str {
+		GError *e = NULL;
+		GstElement *b = gst_parse_bin_from_description(desc, TRUE, &e);
+
+		if (b == NULL) {
+			gchar *m = g_strdup(e != NULL ? e->message : "cannot build the bin");
+
+			g_clear_error(&e);
+			return m;
+		}
+		gst_object_unref(b);
+		return NULL;
+	};
+	match msg {
+		some m => fail(m),
+		none => {}
+	}
+	return inline c (desc) -> own Gst.Element {
+		GstElement *b = gst_parse_bin_from_description(desc, TRUE, NULL);
+
+		gst_object_ref_sink(b);
+		return b;
+	};
+}
+
+/* GStreamer up, once (gst_init's argc/argv are optional) */
+init :: () -> ()
+init() = Gst.init()
+
+/*
+ * new: the playbin3 with the EQ/spectrum filter; `sink` is a GStreamer
+ * description for the audio sink ("" for autoaudiosink).
+ */
+new :: str -> own Player ! GError
+new(sink) {
+	let bin = make_playbin() ?? fail("GStreamer has no playbin (install gstreamer1-plugins-base)");
+	let desc = "equalizer-10bands name=eq ! spectrum name=spectrum bands=${SPECTRUM_BANDS} threshold=${SPECTRUM_THRESHOLD} interval=33000000 post-messages=true message-magnitude=true ! audioconvert";
+	var eq: ?Gst.Element = none;
+	match parse_bin(desc) {
+		ok filter => {
+			set_obj(bin, "audio-filter", filter);
+			eq = child(filter, "eq");
+		}
+		err _ => {
+			/* no EQ or spectrum (gstreamer1-plugins-good missing): play anyway */
+		}
+	}
+	if sink.len() > 0 {
+		let s = parse_bin(sink)?;
+		set_obj(bin, "audio-sink", s);
+	}
+	return Player { bin = bin, eq = eq, state = "stopped".dup(), uri = "".dup(), volume = 70, muted = false, spectrum = [] };
+}
+
+/* the bus the app watches */
+bus :: Player -> own ?Gst.Bus
+bus(p) = p.bin.get_bus()
+
+/* start playing uri from the beginning */
+play_uri :: Player -> str -> ()
+play_uri(p, uri) {
+	p.bin.set_state(.ready);
+	set_str(p.bin, "uri", uri);
+	p.uri = uri.dup();
+	p.spectrum = [];
+	p.bin.set_state(.playing);
+	p.state = "playing".dup();
+}
+
+pause :: Player -> ()
+pause(p) {
+	if p.state == "playing" {
+		p.bin.set_state(.paused);
+		p.state = "paused".dup();
+	}
+}
+
+resume :: Player -> ()
+resume(p) {
+	if p.state == "paused" {
+		p.bin.set_state(.playing);
+		p.state = "playing".dup();
+	}
+}
+
+/* pause or resume; false when nothing is loaded */
+toggle :: Player -> bool
+toggle(p) {
+	if p.state == "playing" {
+		pause(p);
+		return true;
+	}
+	if p.state == "paused" {
+		resume(p);
+		return true;
+	}
+	return false;
+}
+
+stop :: Player -> ()
+stop(p) {
+	p.bin.set_state(.null);
+	p.state = "stopped".dup();
+	p.spectrum = [];
+}
+
+/* the position in ms (-1 when unknown) */
+position_ms :: Player -> i64
+position_ms(p) {
+	let bin = p.bin;
+	return inline c (bin) -> i64 {
+	gint64 pos = -1;
+
+	if (!gst_element_query_position(bin, GST_FORMAT_TIME, &pos) || pos < 0)
+		return -1;
+	return pos / GST_MSECOND;
+	};
+}
+
+/* the duration in ms (0 when unknown or live) */
+duration_ms :: Player -> i64
+duration_ms(p) {
+	let bin = p.bin;
+	return inline c (bin) -> i64 {
+	gint64 d = -1;
+
+	if (!gst_element_query_duration(bin, GST_FORMAT_TIME, &d) || d < 0)
+		return 0;
+	return d / GST_MSECOND;
+	};
+}
+
+/* jump to ms (flushing, to the nearest key unit for speed) */
+seek_ms :: Player -> i64 -> bool
+seek_ms(p, ms) {
+	var t = ms;
+	if t < 0 {
+		t = 0;
+	}
+	let bin = p.bin;
+	return inline c (bin, t) -> bool {
+		return gst_element_seek_simple(bin, GST_FORMAT_TIME, (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), (gint64)t * GST_MSECOND);
+	};
+}
+
+/* volume 0..100 on a cubic curve (what ears hear as even steps) */
+set_volume :: Player -> i64 -> ()
+set_volume(p, v) {
+	var x = v;
+	if x < 0 {
+		x = 0;
+	}
+	if x > 100 {
+		x = 100;
+	}
+	p.volume = x;
+	let f = x as f64 / 100.0;
+	set_f64(p.bin, "volume", f * f * f);
+}
+
+set_muted :: Player -> bool -> ()
+set_muted(p, m) {
+	p.muted = m;
+	set_bool(p.bin, "mute", m);
+}
+
+/* the ten EQ gains in dB */
+set_eq :: Player -> [f64] -> ()
+set_eq(p, gains) {
+	match p.eq {
+		some e => {
+			for i, g in gains {
+				if i < 10 {
+					set_f64(e, "band${i}", g);
+				}
+			}
+		}
+		none => {}
+	}
+}
+
+/* is the equalizer available */
+has_eq :: Player -> bool
+has_eq(p) = p.eq != none

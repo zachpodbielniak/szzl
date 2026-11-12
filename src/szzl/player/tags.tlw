@@ -1,0 +1,155 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.player.tags - reading GStreamer bus messages.
+ *
+ * The message type is a C macro and tag lists are read with typed
+ * getters, so this module is `inline c` over the GstMessage
+ * (docs/development/tallow-gaps.org) and hands Tallow plain values.
+ */
+module szzl.player.tags;
+
+import Gst from gir "Gst-1.0";
+
+/*
+ * kind: the message type as a word: eos, error, warning, tag,
+ * state-changed, element, buffering, stream-start, duration-changed,
+ * async-done, or "other"
+ */
+kind :: Gst.Message -> own str
+kind(m) = inline c (m) -> own str {
+	switch (GST_MESSAGE_TYPE(m)) {
+	case GST_MESSAGE_EOS: return g_strdup("eos");
+	case GST_MESSAGE_ERROR: return g_strdup("error");
+	case GST_MESSAGE_WARNING: return g_strdup("warning");
+	case GST_MESSAGE_TAG: return g_strdup("tag");
+	case GST_MESSAGE_STATE_CHANGED: return g_strdup("state-changed");
+	case GST_MESSAGE_ELEMENT: return g_strdup("element");
+	case GST_MESSAGE_BUFFERING: return g_strdup("buffering");
+	case GST_MESSAGE_STREAM_START: return g_strdup("stream-start");
+	case GST_MESSAGE_DURATION_CHANGED: return g_strdup("duration-changed");
+	case GST_MESSAGE_ASYNC_DONE: return g_strdup("async-done");
+	default: return g_strdup("other");
+	}
+}
+
+/* the text of an error or warning message, with its debug detail */
+error_text :: Gst.Message -> own str
+error_text(m) = inline c (m) -> own str {
+	GError *err = NULL;
+	gchar *dbg = NULL;
+	gchar *out;
+
+	if (GST_MESSAGE_TYPE(m) == GST_MESSAGE_ERROR)
+		gst_message_parse_error(m, &err, &dbg);
+	else if (GST_MESSAGE_TYPE(m) == GST_MESSAGE_WARNING)
+		gst_message_parse_warning(m, &err, &dbg);
+	if (err == NULL) {
+		g_free(dbg);
+		return g_strdup("unknown error");
+	}
+	out = g_strdup(err->message);
+	g_error_free(err);
+	g_free(dbg);
+	return out;
+}
+
+/* is the state change the pipeline's own (not one of its elements') */
+from_element :: Gst.Message -> Gst.Element -> bool
+from_element(m, e) = inline c (m, e) -> bool {
+	return GST_MESSAGE_SRC(m) == GST_OBJECT(e);
+}
+
+/* the new state of a state-changed message: playing, paused, ready, null */
+new_state :: Gst.Message -> own str
+new_state(m) = inline c (m) -> own str {
+	GstState old_s, new_s, pending;
+
+	gst_message_parse_state_changed(m, &old_s, &new_s, &pending);
+	return g_strdup(gst_element_state_get_name(new_s));
+}
+
+/* the percentage of a buffering message */
+buffering :: Gst.Message -> i64
+buffering(m) = inline c (m) -> i64 {
+	gint p = 100;
+
+	gst_message_parse_buffering(m, &p);
+	return (gint64)p;
+}
+
+/*
+ * fields: the interesting tags of a tag message: title, artist, album,
+ * genre, organization (a station name), homepage, codec, bitrate
+ * (bits/s), duration_ms. Absent tags are left out.
+ */
+fields :: Gst.Message -> own {str: str}
+fields(m) = inline c (m) -> own {str: str} {
+	GHashTable *out = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, g_free);
+	GstTagList *tags = NULL;
+	static const struct { const gchar *tag; const gchar *key; } strs[] = {
+		{ GST_TAG_TITLE, "title" },
+		{ GST_TAG_ARTIST, "artist" },
+		{ GST_TAG_ALBUM, "album" },
+		{ GST_TAG_GENRE, "genre" },
+		{ GST_TAG_ORGANIZATION, "organization" },
+		{ GST_TAG_HOMEPAGE, "homepage" },
+		{ GST_TAG_AUDIO_CODEC, "codec" },
+	};
+	guint i;
+	guint br = 0;
+	guint64 dur = 0;
+
+	if (GST_MESSAGE_TYPE(m) != GST_MESSAGE_TAG)
+		return out;
+	gst_message_parse_tag(m, &tags);
+	if (tags == NULL)
+		return out;
+	for (i = 0; i < G_N_ELEMENTS(strs); i++) {
+		gchar *v = NULL;
+
+		if (gst_tag_list_get_string(tags, strs[i].tag, &v) && v != NULL && v[0] != '\0')
+			g_hash_table_replace(out, g_strdup(strs[i].key), v);
+		else
+			g_free(v);
+	}
+	if (gst_tag_list_get_uint(tags, GST_TAG_BITRATE, &br) || gst_tag_list_get_uint(tags, GST_TAG_NOMINAL_BITRATE, &br))
+		g_hash_table_replace(out, g_strdup("bitrate"), g_strdup_printf("%u", br));
+	if (gst_tag_list_get_uint64(tags, GST_TAG_DURATION, &dur))
+		g_hash_table_replace(out, g_strdup("duration_ms"), g_strdup_printf("%" G_GUINT64_FORMAT, dur / GST_MSECOND));
+	gst_tag_list_unref(tags);
+	return out;
+}
+
+/*
+ * spectrum: the magnitudes of a `spectrum` element message, scaled to
+ * 0..1 from the element's threshold (dB) up to 0 dB. Empty for any other
+ * message.
+ */
+spectrum :: Gst.Message -> f64 -> own [f64]
+spectrum(m, threshold) = inline c (m, threshold) -> own [f64] {
+	GArray *out = g_array_new(FALSE, FALSE, sizeof(gdouble));
+	const GstStructure *s;
+	const GValue *mags;
+	guint i, n;
+
+	if (GST_MESSAGE_TYPE(m) != GST_MESSAGE_ELEMENT)
+		return out;
+	s = gst_message_get_structure(m);
+	if (s == NULL || !gst_structure_has_name(s, "spectrum"))
+		return out;
+	mags = gst_structure_get_value(s, "magnitude");
+	if (mags == NULL)
+		return out;
+	n = gst_value_list_get_size(mags);
+	for (i = 0; i < n; i++) {
+		gdouble db = (gdouble)g_value_get_float(gst_value_list_get_value(mags, i));
+		gdouble v = (db - threshold) / -threshold;
+
+		if (v < 0.0)
+			v = 0.0;
+		if (v > 1.0)
+			v = 1.0;
+		g_array_append_val(out, v);
+	}
+	return out;
+}
