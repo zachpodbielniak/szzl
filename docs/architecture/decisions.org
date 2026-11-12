@@ -38,17 +38,17 @@ Since tallow 0.22 (=TALLOW_MIN=) the rules of szzl are =pure= functions and the 
 | Area | Pure core | Shell |
 |------+-----------+-------|
 | configuration | =C.verdict=, =C.apply(own Config)=, =C.from_flat=, the schema, the defaults document | =C.load= (reads the file), =C.set= (changes the live config) |
-| queue | =Q.step_next=, =step_prev=, =with_shuffle=, =after_add/remove/swap=, =jumped=, =toggled_next= on a =Nav= value (seeded shuffle) | =Q.next=, =add=, =remove=, ...: change the tracks, replace the Nav |
+| queue | =Q.step_next=, =step_prev=, =with_shuffle=, =after_add/remove/swap=, =jumped=, =toggled_next= on a =Nav= value (seeded shuffle) | =Q.next=, =add=, =remove=, ...: change the tracks, move the Nav out (=replace=) through the rule and back |
 | playlists, tracks | M3U/PLS parse and write, the YAML writer, =TR.located=, =title_from_uri=, =with_tags= (ICY titles) | reading/writing files, the current directory, the bus handler |
 | JSON, URIs | =szzl.core.json= (parser, writer, accessors), =szzl.core.uri= | none |
 | IPC | request decoding, replies, event lines, status | the socket (=src/c/szzl-ipc.h=) |
 | Radio Browser | response decoding, search URLs, favourites | the HTTP request, the favourites file |
 | rendering | =R.layout=, =R.frame(app, inputs)=, every widget, =SC.diff= | =R.prepare= (clock, plugin visualizer rows, page size, overlay items), =R.draw=, the terminal |
-| keys | =CTL.next_ui=, =CTL.action= (an =Action= value) | =CTL.key=, =CTL.perform= |
+| keys | =CTL.next_ui= (=own UiState= in, the next one out), =CTL.action= (an =Action= value) | =CTL.key=, =CTL.perform= |
 | plugins | the registry's lookups and status, permission headers, the Lua sandbox lists, the Lua head chunk | loading, the runtimes, dispatch |
 Why: these rules are where the bugs are, and as pure functions they are tested on values (no player, no terminal, no Lua state) and cannot change what they were not given. A rendering function cannot move a cursor behind the controller's back; a queue rule cannot depend on the clock or a global random source.
 
-The shape is bent by one tallow limit: a field cannot be moved out of an object (no =take=), so a pure update cannot take the App's state =own=. State kept in the App goes through "borrow in, fresh value out" (=app.ui = CTL.next_ui(app, key)=), which copies; that is cheap for the UI state and the queue's =Nav=, and the queue keeps its tracks out of the Nav for that reason. See [[file:../development/tallow-gaps.org][Tallow gaps]].
+State kept in the App threads through the pure steps as an owned value (tallow 0.25): the shell moves it out of its field with =replace= (a fresh empty value holds the field meanwhile), the pure step changes it in place and returns it, the shell stores it back: =app.ui = CTL.next_ui(replace(app.ui, US.new()), app.reg, key)=, =q.nav = Q.step_next(replace(q.nav, nav_new(0)), n, auto)=. Nothing is copied. Before 0.25 a field could not be moved out, so these steps read a borrowed state and returned a fresh copy. Small in-place transitions on a borrowed state (=US.set_cursor=, =open=, =close=, =fit_scroll=) are pure with =@changes(u)=: they change only what they are given, and pure code may call them on a state it owns. Pure string builders use a local =Buf=. See [[file:../development/tallow-gaps.org][Tallow gaps]].
 
 * A sandbox from the first line of main
 szzl declares its capabilities (=uses= in =src/main.tlw=, tallow 0.18): the compiler checks every function against them and =main= confines the process with Landlock and seccomp before anything runs. The set is as wide as a music player needs (read anywhere, write in the home directory and a few runtime and media places, network, programs for GStreamer and plugins); what it buys is a stated, checked boundary and no writes into system directories, even from a plugin. [[file:../development/capabilities.org][Capabilities]] has the details.

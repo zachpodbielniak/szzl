@@ -94,12 +94,12 @@ Stateless plugins drop `init` and the `s` parameter; `visualize(name, w, h, band
 ### 6. The source tree
 
 ```bash
-make check-deps && make && make tests      # zero warnings, all tests (tallow >= 0.23.0 with libtallow-suet)
+make check-deps && make && make tests      # zero warnings, all tests (tallow >= 0.25.0 with libtallow-suet)
 make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests   # memory and UB checks
 make DEBUG=1 && gdb --args build/debug/szzl --daemon --sink "fakesink sync=true" DIR   # .tlw lines
 tallow check --caps -I src -I build/release/gen src/main.tlw   # what each function needs
 ```
-- Pure first: new functions are `pure`; rules (parsing, queue navigation, layout and widgets, keys, plugin bookkeeping) stay pure over values, effects go in thin shells. Rendering is `R.frame(app, inputs) -> Frame` (pure) inside `R.draw`; keys are `CTL.next_ui` + `CTL.action` (pure) inside `CTL.key`; the queue's rules are pure on its `Nav`.
+- Pure first: new functions are `pure`; rules (parsing, queue navigation, layout and widgets, keys, plugin bookkeeping) stay pure over values, effects go in thin shells. Rendering is `R.frame(app, inputs) -> Frame` (pure) inside `R.draw`; keys are `CTL.next_ui` (an owned `UiState` in, the next out) + `CTL.action` (pure) inside `CTL.key`; the queue's rules are pure on an owned `Nav`. State in the App threads through pure steps with `replace(app.ui, US.new())` (tallow 0.25), never a copy; in-place helpers on a borrowed value are `@changes(u) pure fn`; strings are built in a local `Buf`.
 - `src/main.tlw` declares the capabilities (`uses`) and main runs sandboxed; needing more is a compile error (E1002) — widen only with a reason in `docs/development/capabilities.org`.
 - Plugins: the host is language-neutral (`plugin/host`, `registry`, `permissions`, `trust`, `api`); `plugin/runtime.tlw` switches over languages; Lua lives in `plugin/lua/`, Tallow-on-suet in `plugin/suet/` (`host`, pure `sandbox` and `codec`, `bindings`; the C glue `src/c/szzl-suet.h`; the module plugins import `data/plugin-api/szzl.tlw`). A new plugin language is a `Runtime` variant plus its own directory (`docs/architecture/plugin-host.org`).
 - Debugging with gdb or `tallow dap` (Emacs dape): `docs/development/debugging.org`.

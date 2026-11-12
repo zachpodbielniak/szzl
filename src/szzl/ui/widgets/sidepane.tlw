@@ -17,8 +17,7 @@ import szzl.ui.screen as SC;
 import szzl.ui.widgets.bars as B;
 
 /* one "KEY value" row at y */
-pure fn row(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, key: str, value: str, vcol: i64) -> own SC.Frame {
-	var f = f0;
+pure fn row(f: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, key: str, value: str, vcol: i64) -> own SC.Frame {
 	let bg = B.col(app, "mantle");
 	f = SC.text(f, x + 1, y, 4, key, B.col(app, "overlay1"), bg, SC.BOLD);
 	return SC.text(f, x + 6, y, w - 7, value, vcol, bg, 0);
@@ -26,7 +25,7 @@ pure fn row(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, key: str, valu
 
 /* a bar of n cells filled to frac */
 pure fn meter(n: i64, frac: f64, uni: bool) -> own str {
-	var b: [str] = [];
+	let b = buf_new();
 	let full = (frac * n as f64 + 0.5) as i64;
 	for i in 0..n {
 		if i < full {
@@ -35,7 +34,7 @@ pure fn meter(n: i64, frac: f64, uni: bool) -> own str {
 			b.push(match uni { true => "▯", false => "." });
 		}
 	}
-	return b.join("");
+	return b.take();
 }
 
 /* the EQ curve as ten eighth-blocks */
@@ -44,7 +43,7 @@ pure fn curve(gains: [f64], uni: bool) -> own str {
 		return "".dup();
 	}
 	let steps = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-	var b: [str] = [];
+	let b = buf_new();
 	for g in gains {
 		var k = ((g + 12.0) / 24.0 * 7.0 + 0.5) as i64;
 		if k < 0 {
@@ -55,13 +54,12 @@ pure fn curve(gains: [f64], uni: bool) -> own str {
 		}
 		b.push(steps[k].dup());
 	}
-	return b.join("");
+	return b.take();
 }
 
 /* draw the pane into (x, y, w, h) */
 pure draw :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
-draw(f0, app, x, y, w, h) {
-	var f = f0;
+draw(f, app, x, y, w, h) {
 	let bg = B.col(app, "mantle");
 	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);
 	if w < 12 || h < 3 {

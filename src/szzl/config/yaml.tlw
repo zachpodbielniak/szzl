@@ -160,7 +160,8 @@ count_of(m, key) = (m["${key}.#"] ?? "0").parse_i64() ?? 0
 pure quote :: str -> own str
 quote(s) {
 	let b = s.bytes();
-	var parts: [str] = ["\"".dup()];
+	let parts = buf_new();
+	parts.push("\"");
 	var run = 0;
 	for i in 0..b.len() {
 		let ch = b[i];
@@ -180,8 +181,8 @@ quote(s) {
 	if b.len() > run {
 		parts.push(bytes_slice(b, run, b.len()));
 	}
-	parts.push("\"".dup());
-	return parts.join("");
+	parts.push("\"");
+	return parts.take();
 }
 
 /* a flow sequence of quoted strings: ["a", "b"] */

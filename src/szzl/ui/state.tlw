@@ -97,24 +97,14 @@ pure fn dup_all(xs: [str]) -> own [str] {
 /* u with the overlay closed (input and items cleared) */
 pure closed :: own UiState -> own UiState
 closed(u) {
-	u.overlay = "none".dup();
-	u.input = "".dup();
-	u.items = [];
+	close(u);
 	return u;
 }
 
 /* u with view's cursor at c (clamped to n items) */
 pure with_cursor :: own UiState -> str -> i64 -> i64 -> own UiState
 with_cursor(u, view, c, n) {
-	var x = c;
-	if x >= n {
-		x = n - 1;
-	}
-	if x < 0 {
-		x = 0;
-	}
-	let sc = scroll(u, view);
-	u.pos[view] = ListPos { cursor = x, scroll = sc };
+	set_cursor(u, view, c, n);
 	return u;
 }
 
@@ -131,9 +121,14 @@ scroll(u, view) = match u.pos[view] {
 	none => 0,
 }
 
-/* set a view's cursor, clamped to n items */
-set_cursor :: UiState -> str -> i64 -> i64 -> ()
-set_cursor(u, view, c, n) {
+/*
+ * set a view's cursor, clamped to n items. The in-place transitions below
+ * are pure with @changes(u) (tallow 0.25): they change only the state
+ * they are given, so pure code may call them on a state it owns. They
+ * use `pure fn` because @changes does not attach to a `::` signature.
+ */
+@changes(u)
+pure fn set_cursor(u: UiState, view: str, c: i64, n: i64) {
 	var x = c;
 	if x >= n {
 		x = n - 1;
@@ -162,8 +157,8 @@ scroll_for(cursor, scroll, rows) {
 }
 
 /* keep the cursor visible in `rows` rows */
-fit_scroll :: UiState -> str -> i64 -> ()
-fit_scroll(u, view, rows) {
+@changes(u)
+pure fn fit_scroll(u: UiState, view: str, rows: i64) {
 	if !u.pos.has(view) {
 		return;
 	}
@@ -172,16 +167,17 @@ fit_scroll(u, view, rows) {
 }
 
 /* open an overlay with a fresh input */
-open :: UiState -> str -> ()
-open(u, what) {
+@changes(u)
+pure fn open(u: UiState, what: str) {
 	u.overlay = what.dup();
 	u.input = "".dup();
 	u.item_cursor = 0;
 	u.item_scroll = 0;
 }
 
-close :: UiState -> ()
-close(u) {
+/* close the overlay (input and items cleared) */
+@changes(u)
+pure fn close(u: UiState) {
 	u.overlay = "none".dup();
 	u.input = "".dup();
 	u.items = [];

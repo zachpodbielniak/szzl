@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Pages
-- [[file:installing.org][Installing]] :: Fedora packages, tallow 0.22, the submodule, building and installing.
+- [[file:installing.org][Installing]] :: Fedora packages, tallow 0.25, the submodule, building and installing.
 - [[file:first-run.org][First run]] :: playing something, where files go, the config file.
 - [[file:quick-tour.org][Quick tour]] :: the screen, the views, the keys that matter, radio, plugins, scripting.
 

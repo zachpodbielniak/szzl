@@ -33,7 +33,7 @@ fit(s, n, unicode) {
 		return s.dup();
 	}
 	let cs = cells(s);
-	var b: [str] = [];
+	let b = buf_new();
 	var w = 0;
 	for c in cs {
 		var cw = 1;
@@ -52,7 +52,7 @@ fit(s, n, unicode) {
 	} else {
 		b.push("~");
 	}
-	return b.join("");
+	return b.take();
 }
 
 /* s padded with spaces (or cut) to exactly n cells */

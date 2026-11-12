@@ -50,12 +50,14 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.23: libtallow-suet host bindings for
-# Tallow plugins; 0.22: pure fn types, own params in pure code, the borrow
-# checker, capabilities, `build -g`; 0.16: tallow.lua). An installed tallow
+# szzl needs tallow >= TALLOW_MIN (0.25: take/replace of fields, assignable
+# own params, @changes and a pure Buf; 0.24: the deferred sandbox; 0.23:
+# libtallow-suet host bindings for Tallow plugins; 0.22: pure fn types, own
+# params in pure code, the borrow checker, capabilities, `build -g`; 0.16:
+# tallow.lua). An installed tallow
 # is used when present; otherwise the source tree at TALLOW_DIR (built with
 # `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.23.0
+TALLOW_MIN := 0.25.0
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')

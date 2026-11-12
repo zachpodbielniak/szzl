@@ -101,8 +101,7 @@ pure fn block(frac: f64, unicode: bool) -> own str {
 
 /* draw mode `vis` for `bands` into the rectangle (x, y, w, h) */
 pure draw :: own SC.Frame -> TH.Theme -> str -> [f64] -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
-draw(f0, th, vis, bands, x, y, w, h, bg) {
-	var f = f0;
+draw(f, th, vis, bands, x, y, w, h, bg) {
 	if h <= 0 || w <= 0 || vis == "none" {
 		return f;
 	}
@@ -169,8 +168,7 @@ draw(f0, th, vis, bands, x, y, w, h, bg) {
 
 /* draw rows a plugin visualizer returned, centred, in the accent colour */
 pure draw_rows :: own SC.Frame -> TH.Theme -> [str] -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
-draw_rows(f0, th, rows, x, y, w, h, bg) {
-	var f = f0;
+draw_rows(f, th, rows, x, y, w, h, bg) {
 	for i, r in rows {
 		if i >= h {
 			break;

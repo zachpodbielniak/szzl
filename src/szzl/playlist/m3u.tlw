@@ -62,7 +62,7 @@ parse(text, base) {
 /* extended M3U text for tracks */
 pure write :: [TR.Track] -> own str
 write(tracks) {
-	var b: [str] = [];
+	let b = buf_new();
 	b.push("#EXTM3U\n");
 	for t in tracks {
 		var secs = -1;
@@ -75,5 +75,5 @@ write(tracks) {
 		}
 		b.push("#EXTINF:${secs},${name}\n${t.uri}\n");
 	}
-	return b.join("");
+	return b.take();
 }

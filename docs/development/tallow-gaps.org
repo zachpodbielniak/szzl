@@ -7,7 +7,7 @@
 #+version: 0.2.0
 
 * Overview
-szzl is Tallow except where Tallow (0.22, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+szzl is Tallow except where Tallow (0.25, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
 
 * C helper headers (src/c)
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
@@ -39,6 +39,10 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
 
 ** Still open
+Found while moving to tallow 0.25:
+- =@changes= does not attach to a =::= signature :: =@changes(u)= before =pure set_cursor :: UiState -> str -> i64 -> i64 -> ()= is E0201 ("@changes goes before `fn` or `extern fn`, not a `name :: ...` signature"), although szzl writes every public function with a =::= signature. Repro: =struct U { n: i64 }= then =@changes(u)=, =pure bump :: U -> ()=, =bump(u) { u.n += 1; }=. Workaround: the =@changes= functions in =szzl.ui.state= use the =pure fn= form. Fix in tallow: accept the attribute before a =::= signature (it names a parameter of the definition line that follows).
+- =take= needs an empty value :: =take(app.ui)= on a struct is E0623 (only =?T=, =str=, arrays and maps have one), so threading a struct field needs =replace(app.ui, US.new())= with a throwaway value built per step (=US.new()=, =Q.nav_new(0)=, =Null= in the JSON parser). Cheap here; a =Default=-style empty value for structs whose fields all have one would make =take= work on them.
+
 Found while adding Tallow plugins (tallow 0.23, libtallow-suet's host bindings):
 - No "no GIR" allowlist in libtallow-suet :: an empty GIR allowlist admits every namespace, and with the sandbox on a GIR function whose capability kinds are "none" (most of GLib) runs. There is no way to say "no GIR calls at all" except an entry nothing matches. Repro: =import GLib from gir; fn main(args: [str]) -> int { print("user ${GLib.get_user_name()}"); return 0; }= runs with =tallow run --backend=suet --sandbox= and prints the user; with =--gir szzl.no-gir= it is denied. Workaround: =szzl.plugin.suet.sandbox.gir= adds the entry =szzl.no-gir= when =plugins.tallow.gir= is empty (marked there). Fix in tallow: a =gir-allow-none= property, or an empty list meaning none once the sandbox is on.
 - The build tree's =tallow-suet-1.0.pc= is for the install prefix :: =build/release/tallow-suet-1.0.pc= (and =tallow-rt-1.0.pc=) say =prefix=/usr/local=, so =PKG_CONFIG_PATH=$(TALLOW_DIR)/build/release= finds the package but points at headers and libraries that are not there. There is no =-uninstalled.pc=. Workaround: =config.mk= uses the tree by path when the packages are not installed ([[file:building.org][building]]). Fix in tallow: write =tallow-suet-1.0-uninstalled.pc= (pkg-config prefers it) with the tree's paths.
@@ -49,12 +53,6 @@ Found while adding Tallow plugins (tallow 0.23, libtallow-suet's host bindings):
 - =tallow fmt= and two lambda arguments :: formatting =new_c(name, \[..](a, b) { .. }, \[..](c, d) { .. })= indents the second lambda's body one level deeper than the first's (=src/szzl/plugin/suet/host.tlw= is left as written; =make fmt-check= already lists older files).
 
 Older:
-- Purity hole: changes through a binding :: tallow 0.22 accepts as =pure= a function that changes its borrowed parameter through a =match= or =for= binding (=match u.pos["a"] { some p => { p.c = 99; } }=, =for p in u.xs { p.c = 98; }=). szzl's =US.fit_scroll= did exactly that while the fixpoint marked it pure; it now assigns the map entry and is not pure. Repro: a =pure fn bump(u: U)= with either body compiles and changes =u=.
-- No move out of a field :: =move s.u=, or binding an =own= tuple element and moving it on, is E0605/E0601: there is no =take= / =replace= for a field. State threading (=pure fn update(own S, E) -> own S=, tallow 0.17) therefore works on locals only, never on state kept in an object field (=app.ui=, =app.queue.nav=), and a pure function cannot return two owned things to be split. szzl's ways around it: transitions that read a borrowed state and return a fresh copy (=CTL.next_ui=, =Q.step_next= on a small =Nav=), a separate pure function for the effect (=CTL.action=), and for the JSON parser a one-element =own [Json]= the caller =pop()=s to own the value.
-- Buf is not pure :: =buf_push=, =buf_push_byte=, =buf_take= (and the other mutators) are not =pure=, even on a local =Buf=, so pure code cannot use =Buf=. szzl builds strings from =[str]= parts and =join("")=, or bytes in a =[u8]= and =bytes_slice=.
-- =s[i]= is O(n) :: =tlw_str_at= runs =strlen= on every index, so a byte loop over a string is quadratic. szzl's parsers index =s.bytes()= instead.
-- GIR functions cannot be pure :: a GIR call is an effect to the checker, with no way to declare one pure (=g_uri_escape_string=, =g_filename_to_uri=, =json_parser_*=). szzl has pure Tallow versions (=szzl.core.uri=, =szzl.core.json=); C helpers of its own are declared =pure extern fn= (=szzl-text.h=).
-- =own= parameters are immutable bindings :: assigning a new value to an =own= parameter (=f = SC.put(f, …)=) is E0407; the body starts with =var f = f0;=. Fields and elements of an =own= parameter may change.
 - The borrow checker does not see into GObjects :: the App is a GObject, so borrows of its fields are untracked: =set_eq(app, app.eq_preset)= (a use-after-free found by ASan earlier) and a plugin reloading the plugins from inside its own Lua call (a crash, now prevented by a call bracket in the host) both compile. szzl copies such arguments first and defers unloads.
 - Method call on a qualified constant :: =BI.SRCDATADIR.path_join("x")= and =LSB.COMMENT.dup()= parse as calls of a module function (E0301). Bind the constant to a local first, or make it a function.
 - Qualified sum variants :: =EV.TrackChange { … }= / =J.Arr { … }= are not accepted (E0306); szzl imports modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and writes variants unqualified.
@@ -64,6 +62,13 @@ Older:
 - GIR floating references :: see =parse_bin= above.
 
 ** Closed
+Closed by tallow 0.25 (szzl's workarounds removed):
+- Purity hole: changes through a binding :: 0.22 accepted as =pure= a function that changed its borrowed parameter through a =match= or =for= binding; szzl's =US.fit_scroll= did and was made impure in 0.1.1. 0.25 rejects it (E0608, naming the binding). =fit_scroll=, =set_cursor=, =open= and =close= are now =@changes(u)= pure functions; the fixpoint over szzl found no other function relying on the hole.
+- No move out of a field :: 0.25's =replace(p, v)= / =take(p)= move an owned value out of a field. The "borrow in, fresh copy out" transitions are gone: =CTL.next_ui= takes =own UiState= (=app.ui = CTL.next_ui(replace(app.ui, US.new()), app.reg, key)=), the queue's rules take =own Nav= (=Q.out(q)=), and the JSON parser's =Step= holds its value in a field moved out with =replace(st.val, Null)= instead of a one-element array the caller popped.
+- Buf is not pure :: the =Buf= functions are pure with =@changes(b)= since 0.25; szzl's pure string builders (=json.quote=, =uri.escape=, the YAML/M3U/PLS writers, =screen.sgr= / =flush=, ...) use a local =Buf= instead of =[str]= parts and =join("")=.
+- =own= parameters are immutable bindings :: assignable since 0.25; the =var f = f0;= lines at the top of every widget are gone.
+- =s[i]= is O(n) :: 0.25 checks bounds in O(i) (no =strlen= per index); still not O(1), so szzl's parsers keep indexing =s.bytes()=.
+
 - =match= with only a =_= arm left an unused temporary in the C: fixed by 0.22 (only a legitimately unused parameter remains).
 - =pow= on =f64= needed =tallow.math= or C: the =**= operator (0.15); =ui/vis/vis.tlw= uses it.
 - Cell splitting was an =inline c= block: it is a =pure extern fn= over =szzl-text.h= now, so text measuring is pure.

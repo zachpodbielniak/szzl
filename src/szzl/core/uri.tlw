@@ -30,7 +30,7 @@ pure escape_except :: str -> str -> own str
 escape_except(s, allowed) {
 	let b = s.bytes();
 	let ok = allowed.bytes();
-	var parts: [str] = [];
+	let parts = buf_new();
 	var run = 0;
 	for i in 0..b.len() {
 		let c = b[i];
@@ -46,7 +46,7 @@ escape_except(s, allowed) {
 	if b.len() > run {
 		parts.push(bytes_slice(b, run, b.len()));
 	}
-	return parts.join("");
+	return parts.take();
 }
 
 /* percent-encode a query value: everything but the unreserved bytes */
@@ -71,7 +71,7 @@ pure fn hex(c: u8) -> i64 {
 pure unescape :: str -> own ?str
 unescape(s) {
 	let b = s.bytes();
-	var parts: [str] = [];
+	let parts = buf_new();
 	var run = 0;
 	var i = 0;
 	while i < b.len() {
@@ -97,7 +97,7 @@ unescape(s) {
 	if b.len() > run {
 		parts.push(bytes_slice(b, run, b.len()));
 	}
-	return some parts.join("");
+	return some parts.take();
 }
 
 /* the file:// URI of an absolute path (as g_filename_to_uri) */

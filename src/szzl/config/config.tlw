@@ -166,7 +166,7 @@ under(cfg, prefix) {
 /* the defaults as a commented YAML document (`szzl config defaults`) */
 pure defaults_yaml :: () -> own str
 defaults_yaml() {
-	var b: [str] = [];
+	let b = buf_new();
 	b.push("# szzl configuration: every key with its default.\n# Copy what you change to ~/.config/szzl/config.yaml.\n");
 	var section = "".dup();
 	for key in S.keys() {
@@ -186,5 +186,5 @@ defaults_yaml() {
 			b.push("  ${leaf}: ${Y.quote(key.default_)}\n");
 		}
 	}
-	return b.join("");
+	return b.take();
 }

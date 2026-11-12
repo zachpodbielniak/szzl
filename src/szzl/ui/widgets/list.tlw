@@ -15,8 +15,7 @@ import szzl.ui.widgets.bars as B;
 
 /* draw the current view into (x, y, w, h) */
 pure draw :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
-draw(f0, app, x, y, w, h) {
-	var f = f0;
+draw(f, app, x, y, w, h) {
 	let bg = B.base_bg(app);
 	let view = app.ui.view;
 	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);

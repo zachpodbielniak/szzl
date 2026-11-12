@@ -29,7 +29,8 @@ fn show(a: CT.Action) -> own str = match a {
 /* apply only the UI half of a key, as the shell does */
 fn type_(app: A.App, keys: [str]) {
 	for k in keys {
-		app.ui = CT.next_ui(app, k);
+		let before = replace(app.ui, US.new());
+		app.ui = CT.next_ui(before, app.reg, k);
 	}
 }
 
@@ -47,8 +48,8 @@ test "the palette edits, completes and runs, and the state is a value" {
 	US.open(app.ui, "palette");
 	type_(app, ["p", "l", "a", "y", "e", "r", ".", "n", "e"]);
 	assert(app.ui.input == "player.ne");
-	/* next_ui reads the state and leaves it alone */
-	let after = CT.next_ui(app, "tab");
+	/* next_ui is a function of the state it is given: a copy steps, the App's stays */
+	let after = CT.next_ui(US.copy(app.ui), app.reg, "tab");
 	assert(after.input == "player.next ");
 	assert(app.ui.input == "player.ne");
 	type_(app, ["tab", "C-w"]);
