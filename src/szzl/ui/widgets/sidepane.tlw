@@ -16,18 +16,17 @@ import szzl.player.eq as EQ;
 import szzl.ui.screen as SC;
 import szzl.ui.widgets.bars as B;
 
-/* one "KEY value" row; returns the next y */
-fn row(app: A.App, x: i64, y: i64, w: i64, key: str, value: str, vcol: i64) -> i64 {
-	let s = app.screen;
+/* one "KEY value" row at y */
+pure fn row(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, key: str, value: str, vcol: i64) -> own SC.Frame {
+	var f = f0;
 	let bg = B.col(app, "mantle");
-	SC.text(s, x + 1, y, 4, key, B.col(app, "overlay1"), bg, SC.BOLD);
-	SC.text(s, x + 6, y, w - 7, value, vcol, bg, 0);
-	return y + 1;
+	f = SC.text(f, x + 1, y, 4, key, B.col(app, "overlay1"), bg, SC.BOLD);
+	return SC.text(f, x + 6, y, w - 7, value, vcol, bg, 0);
 }
 
 /* a bar of n cells filled to frac */
-fn meter(n: i64, frac: f64, uni: bool) -> own str {
-	var b = buf_new();
+pure fn meter(n: i64, frac: f64, uni: bool) -> own str {
+	var b: [str] = [];
 	let full = (frac * n as f64 + 0.5) as i64;
 	for i in 0..n {
 		if i < full {
@@ -36,16 +35,16 @@ fn meter(n: i64, frac: f64, uni: bool) -> own str {
 			b.push(match uni { true => "▯", false => "." });
 		}
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* the EQ curve as ten eighth-blocks */
-fn curve(gains: [f64], uni: bool) -> own str {
+pure fn curve(gains: [f64], uni: bool) -> own str {
 	if !uni {
 		return "".dup();
 	}
 	let steps = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
-	var b = buf_new();
+	var b: [str] = [];
 	for g in gains {
 		var k = ((g + 12.0) / 24.0 * 7.0 + 0.5) as i64;
 		if k < 0 {
@@ -54,22 +53,22 @@ fn curve(gains: [f64], uni: bool) -> own str {
 		if k > 7 {
 			k = 7;
 		}
-		b.push(steps[k]);
+		b.push(steps[k].dup());
 	}
-	return b.take();
+	return b.join("");
 }
 
 /* draw the pane into (x, y, w, h) */
-draw :: A.App -> i64 -> i64 -> i64 -> i64 -> ()
-draw(app, x, y, w, h) {
-	let s = app.screen;
+pure draw :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
+draw(f0, app, x, y, w, h) {
+	var f = f0;
 	let bg = B.col(app, "mantle");
-	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
+	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);
 	if w < 12 || h < 3 {
-		return;
+		return f;
 	}
-	let uni = s.unicode;
-	SC.text(s, x + 1, y, w - 2, "signal chain", B.col(app, "accent2"), bg, SC.BOLD);
+	let uni = f.unicode;
+	f = SC.text(f, x + 1, y, w - 2, "signal chain", B.col(app, "accent2"), bg, SC.BOLD);
 	var yy = y + 1;
 	var src = "—".dup();
 	match Q.current(app.queue) {
@@ -82,29 +81,37 @@ draw(app, x, y, w, h) {
 		}
 		none => {}
 	}
-	yy = row(app, x, yy, w, "SRC", src, B.col(app, "accent"));
+	f = row(f, app, x, yy, w, "SRC", src, B.col(app, "accent"));
+	yy += 1;
 	let v = A.volume(app);
 	var vtext = "${meter(w - 13, v as f64 / 100.0, uni)} ${v}".dup();
 	if A.muted(app) {
 		vtext = "muted".dup();
 	}
-	yy = row(app, x, yy, w, "VOL", vtext, B.col(app, "accent"));
+	f = row(f, app, x, yy, w, "VOL", vtext, B.col(app, "accent"));
+	yy += 1;
 	var custom: [f64] = [];
 	for c in C.get_list(app.cfg, "audio.eq_custom") {
 		custom.push(c.parse_f64() ?? 0.0);
 	}
-	yy = row(app, x, yy, w, "EQ", "${app.eq_preset} ${curve(EQ.gains(app.eq_preset, custom), uni)}", B.col(app, "text"));
-	yy = row(app, x, yy, w, "SHF", match app.queue.nav.shuffle { true => "on", false => "off" }, B.col(app, "text"));
-	yy = row(app, x, yy, w, "RPT", Q.repeat_name(app.queue.nav.repeat), B.col(app, "text"));
-	yy = row(app, x, yy, w, "VIS", app.vis, B.col(app, "text"));
-	yy = row(app, x, yy, w, "THM", app.theme.id, B.col(app, "text"));
-	yy = row(app, x, yy, w, "PLG", "${app.plugins.len()} loaded", B.col(app, "text"));
+	f = row(f, app, x, yy, w, "EQ", "${app.eq_preset} ${curve(EQ.gains(app.eq_preset, custom), uni)}", B.col(app, "text"));
+	yy += 1;
+	f = row(f, app, x, yy, w, "SHF", match app.queue.nav.shuffle { true => "on", false => "off" }, B.col(app, "text"));
+	yy += 1;
+	f = row(f, app, x, yy, w, "RPT", Q.repeat_name(app.queue.nav.repeat), B.col(app, "text"));
+	yy += 1;
+	f = row(f, app, x, yy, w, "VIS", app.vis, B.col(app, "text"));
+	yy += 1;
+	f = row(f, app, x, yy, w, "THM", app.theme.id, B.col(app, "text"));
+	yy += 1;
+	f = row(f, app, x, yy, w, "PLG", "${app.plugins.len()} loaded", B.col(app, "text"));
+	yy += 1;
 	/* what is playing, in detail */
 	match Q.current(app.queue) {
 		some t => {
 			yy += 1;
 			if yy < y + h {
-				SC.text(s, x + 1, yy, w - 2, "now", B.col(app, "accent2"), bg, SC.BOLD);
+				f = SC.text(f, x + 1, yy, w - 2, "now", B.col(app, "accent2"), bg, SC.BOLD);
 				yy += 1;
 			}
 			var lines: [(str, str)] = [];
@@ -127,7 +134,8 @@ draw(app, x, y, w, h) {
 				match l {
 					(k, val) => {
 						if val.len() > 0 && yy < y + h {
-							yy = row(app, x, yy, w, k, val, B.col(app, "subtext1"));
+							f = row(f, app, x, yy, w, k, val, B.col(app, "subtext1"));
+							yy += 1;
 						}
 					}
 				}
@@ -137,6 +145,7 @@ draw(app, x, y, w, h) {
 	}
 	/* the left edge */
 	for i in 0..h {
-		SC.put(s, x, y + i, match uni { true => "│", false => "|" }, B.col(app, "surface1"), bg, 0);
+		f = SC.put(f, x, y + i, match uni { true => "│", false => "|" }, B.col(app, "surface1"), bg, 0);
 	}
+	return f;
 }

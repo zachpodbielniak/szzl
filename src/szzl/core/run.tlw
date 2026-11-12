@@ -124,8 +124,7 @@ fn tick(app: A.App) -> bool {
 	}
 	if app.dirty {
 		app.dirty = false;
-		R.frame(app);
-		TERM.write_out(SC.flush(app.screen));
+		TERM.write_out(R.draw(app));
 	}
 	return true;
 }
@@ -161,8 +160,7 @@ tui(app, locations) {
 		if a.dirty && !a.quitting {
 			/* answer keys at once instead of waiting for the next frame */
 			a.dirty = false;
-			R.frame(a);
-			TERM.write_out(SC.flush(a.screen));
+			TERM.write_out(R.draw(a));
 		}
 		return !a.quitting;
 	});

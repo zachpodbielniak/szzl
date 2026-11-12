@@ -101,12 +101,13 @@ pure fn block(frac: f64, unicode: bool) -> own str {
 }
 
 /* draw mode `vis` for `bands` into the rectangle (x, y, w, h) */
-draw :: SC.Screen -> TH.Theme -> str -> [f64] -> i64 -> i64 -> i64 -> i64 -> i64 -> ()
-draw(s, th, vis, bands, x, y, w, h, bg) {
+pure draw :: own SC.Frame -> TH.Theme -> str -> [f64] -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
+draw(f0, th, vis, bands, x, y, w, h, bg) {
+	var f = f0;
 	if h <= 0 || w <= 0 || vis == "none" {
-		return;
+		return f;
 	}
-	let uni = s.unicode;
+	let uni = f.unicode;
 	for cx in 0..w {
 		let v = level(bands, cx, w);
 		if vis == "bars" {
@@ -118,7 +119,7 @@ draw(s, th, vis, bands, x, y, w, h, bg) {
 					break;
 				}
 				let ch = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
-				SC.put(s, x + cx, y + h - 1 - r, ch, TH.gradient(th, (r as f64 + 0.5) / h as f64), bg, 0);
+				f = SC.put(f, x + cx, y + h - 1 - r, ch, TH.gradient(th, (r as f64 + 0.5) / h as f64), bg, 0);
 			}
 		} else if vis == "mirror" {
 			let half = h / 2;
@@ -130,8 +131,8 @@ draw(s, th, vis, bands, x, y, w, h, bg) {
 				}
 				let col = TH.gradient(th, (r as f64 + 0.5) / half as f64);
 				let up = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
-				SC.put(s, x + cx, y + half - 1 - r, up, col, bg, 0);
-				SC.put(s, x + cx, y + half + r, match uni { true => "▀".dup(), false => "#".dup() }, col, bg, 0);
+				f = SC.put(f, x + cx, y + half - 1 - r, up, col, bg, 0);
+				f = SC.put(f, x + cx, y + half + r, match uni { true => "▀".dup(), false => "#".dup() }, col, bg, 0);
 			}
 		} else if vis == "wave" || vis == "dots" {
 			var row = ((1.0 - v) * (h - 1) as f64 + 0.5) as i64;
@@ -158,21 +159,24 @@ draw(s, th, vis, bands, x, y, w, h, bg) {
 					b = t;
 				}
 				for r in a..b {
-					SC.put(s, x + cx, y + r, match uni { true => "┃".dup(), false => "|".dup() }, TH.gradient(th, 1.0 - r as f64 / h as f64), bg, 0);
+					f = SC.put(f, x + cx, y + r, match uni { true => "┃".dup(), false => "|".dup() }, TH.gradient(th, 1.0 - r as f64 / h as f64), bg, 0);
 				}
 			}
-			SC.put(s, x + cx, y + row, ch, TH.gradient(th, v), bg, 0);
+			f = SC.put(f, x + cx, y + row, ch, TH.gradient(th, v), bg, 0);
 		}
 	}
+	return f;
 }
 
 /* draw rows a plugin visualizer returned, centred, in the accent colour */
-draw_rows :: SC.Screen -> TH.Theme -> [str] -> i64 -> i64 -> i64 -> i64 -> i64 -> ()
-draw_rows(s, th, rows, x, y, w, h, bg) {
+pure draw_rows :: own SC.Frame -> TH.Theme -> [str] -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
+draw_rows(f0, th, rows, x, y, w, h, bg) {
+	var f = f0;
 	for i, r in rows {
 		if i >= h {
 			break;
 		}
-		SC.text(s, x, y + i, w, r, TH.gradient(th, 1.0 - i as f64 / h as f64), bg, 0);
+		f = SC.text(f, x, y + i, w, r, TH.gradient(th, 1.0 - i as f64 / h as f64), bg, 0);
 	}
+	return f;
 }

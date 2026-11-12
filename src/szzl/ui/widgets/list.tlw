@@ -14,16 +14,16 @@ import szzl.ui.views as VW;
 import szzl.ui.widgets.bars as B;
 
 /* draw the current view into (x, y, w, h) */
-draw :: A.App -> i64 -> i64 -> i64 -> i64 -> ()
-draw(app, x, y, w, h) {
-	let s = app.screen;
+pure draw :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
+draw(f0, app, x, y, w, h) {
+	var f = f0;
 	let bg = B.base_bg(app);
 	let view = app.ui.view;
-	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
+	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);
 	if h < 2 || w < 8 {
-		return;
+		return f;
 	}
-	let uni = s.unicode;
+	let uni = f.unicode;
 	/* the title row: the view, its tabs, the row count */
 	let rs = VW.rows(app, view);
 	var tx = x + 1;
@@ -34,20 +34,19 @@ draw(app, x, y, w, h) {
 		let active = v == view;
 		let label = " ${v} ";
 		if active {
-			tx += SC.text(s, tx, y, x + w - tx, label, B.col(app, "base"), B.col(app, "accent"), SC.BOLD);
+			f = SC.text(f, tx, y, x + w - tx, label, B.col(app, "base"), B.col(app, "accent"), SC.BOLD);
+			tx += f.last;
 		} else {
-			tx += SC.text(s, tx, y, x + w - tx, label, B.col(app, "overlay1"), bg, 0);
+			f = SC.text(f, tx, y, x + w - tx, label, B.col(app, "overlay1"), bg, 0);
+			tx += f.last;
 		}
 	}
 	let count = " ${rs.len()} ";
-	SC.text(s, x + w - TX.width(count) - 1, y, TX.width(count), count, B.col(app, "overlay0"), bg, 0);
-	SC.text(s, x + 1, y + 1, w - 2, VW.title(app, view), B.col(app, "accent2"), bg, SC.BOLD);
+	f = SC.text(f, x + w - TX.width(count) - 1, y, TX.width(count), count, B.col(app, "overlay0"), bg, 0);
+	f = SC.text(f, x + 1, y + 1, w - 2, VW.title(app, view), B.col(app, "accent2"), bg, SC.BOLD);
 	let top = y + 2;
 	let rows = h - 2;
-	app.ui.list_rows = rows;
-	/* keep the cursor in range and on screen */
-	US.set_cursor(app.ui, view, US.cursor(app.ui, view), rs.len());
-	US.fit_scroll(app.ui, view, rows);
+	/* the shell (szzl.ui.render.prepare) keeps the cursor in range and on screen */
 	let cur = US.cursor(app.ui, view);
 	let scroll = US.scroll(app.ui, view);
 	if rs.len() == 0 {
@@ -57,8 +56,8 @@ draw(app, x, y, w, h) {
 		} else if view == "radio" {
 			empty = "R search by name · T by tag · :radio.top · F favourites".dup();
 		}
-		SC.text(s, x + 2, top + 1, w - 4, empty, B.col(app, "overlay0"), bg, SC.ITALIC);
-		return;
+		f = SC.text(f, x + 2, top + 1, w - 4, empty, B.col(app, "overlay0"), bg, SC.ITALIC);
+		return f;
 	}
 	for i in 0..rows {
 		let k = scroll + i;
@@ -71,7 +70,7 @@ draw(app, x, y, w, h) {
 		let selected = k == cur && app.ui.overlay == "none" || k == cur && app.ui.overlay == "search";
 		if selected {
 			rbg = B.col(app, "surface0");
-			SC.fill(s, x, ry, w, 1, " ", B.col(app, "text"), rbg);
+			f = SC.fill(f, x, ry, w, 1, " ", B.col(app, "text"), rbg);
 		}
 		/* marker column */
 		var mark = " ".dup();
@@ -85,7 +84,7 @@ draw(app, x, y, w, h) {
 			mark = match uni { true => "★".dup(), false => "*".dup() };
 			mcol = B.col(app, "warning");
 		}
-		SC.text(s, x + 1, ry, 2, mark, mcol, rbg, SC.BOLD);
+		f = SC.text(f, x + 1, ry, 2, mark, mcol, rbg, SC.BOLD);
 		var tcol = B.col(app, "text");
 		var attr = 0;
 		if r.playing {
@@ -102,13 +101,14 @@ draw(app, x, y, w, h) {
 		if dw > 0 {
 			avail = w - 6 - dw;
 		}
-		SC.text(s, x + 3, ry, avail, r.text, tcol, rbg, attr);
+		f = SC.text(f, x + 3, ry, avail, r.text, tcol, rbg, attr);
 		if dw > 0 {
-			SC.text(s, x + w - dw - 1, ry, dw, r.detail, B.col(app, "overlay1"), rbg, 0);
+			f = SC.text(f, x + w - dw - 1, ry, dw, r.detail, B.col(app, "overlay1"), rbg, 0);
 		}
 	}
 	/* a scroll hint when there is more below */
 	if scroll + rows < rs.len() {
-		SC.text(s, x + w - 3, top + rows - 1, 2, match uni { true => "↓", false => "v" }, B.col(app, "overlay0"), bg, 0);
+		f = SC.text(f, x + w - 3, top + rows - 1, 2, match uni { true => "↓", false => "v" }, B.col(app, "overlay0"), bg, 0);
 	}
+	return f;
 }
