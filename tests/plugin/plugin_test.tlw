@@ -1,0 +1,97 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of the plugin host: permissions, sandbox, commands, sources, events */
+uses lua;
+import tallow.lua as Lua;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.build_info as BI;
+import szzl.core.commands as CM;
+import szzl.plugin.host as PH;
+import szzl.plugin.sandbox as SB;
+import szzl.plugin.trust as TRU;
+import szzl.plugin.api as API;
+
+fn fixtures() -> own str {
+	let data = BI.SRCDATADIR;
+	return data.dirname().path_join("tests").path_join("fixtures");
+}
+
+/* an app whose plugin directory is the fixtures, trust not required */
+fn app() -> own A.App {
+	let cfg = C.defaults();
+	C.set(cfg, "plugins.dirs", fixtures());
+	C.set(cfg, "plugins.require_trust", "false");
+	let a = A.new(cfg);
+	A.set_instance(a);
+	BLT.register(a);
+	return a;
+}
+
+test "permission headers" {
+	let p = SB.permissions("-- x\n-- szzl: permissions = net, exec, bogus\nprint(1)\n");
+	assert(p.len() == 2);
+	assert(p[0] == "net");
+	assert(SB.removed([]).len() > 5);
+	assert(SB.removed(["io".dup(), "exec".dup()]).len() == 2);
+}
+
+test "the sandbox removes what was not granted" {
+	let a = app();
+	PH.load_all(a);
+	match PH.find(a, "plugin_escape") {
+		some p => {
+			let st = p.st;
+			let open = inline lua in st () -> {str: i64} {
+				local out = {}
+				for k, v in pairs(probes) do out[k] = v and 1 or 0 end
+				return out
+			}?;
+			for k in open.keys() {
+				assert((open[k] ?? 1) == 0);
+			}
+		}
+		none => assert(false),
+	}
+}
+
+test "plugin commands, sources and events work" {
+	let a = app();
+	PH.load_all(a);
+	assert(CM.has(a.reg, "test.echo"));
+	assert(A.run_line(a, "test.echo a b") == "echo:a,b");
+	let items = PH.search_source(a, "testsrc", "q1")?;
+	assert(items.len() == 1);
+	assert(items[0].starts_with("http://x.example/q1\t"));
+	A.run_line(a, "queue.add http://x.example/1");
+	A.play_index(a, 0);
+	match PH.find(a, "plugin_ok") {
+		some p => {
+			let st = p.st;
+			assert(inline lua in st () -> i64 { return seen }? == 1);
+			/* net was granted, so http_get exists here */
+			assert(inline lua in st () -> bool { return szzl.http_get ~= nil }?);
+		}
+		none => assert(false),
+	}
+	PH.unload(a, "plugin_ok");
+	assert(!CM.has(a.reg, "test.echo"));
+}
+
+test "trust follows the exact text" {
+	var t: {str: str} = {};
+	t["p"] = TRU.sha256("print(1)");
+	assert(TRU.trusted(t, "p", "print(1)"));
+	assert(!TRU.trusted(t, "p", "print(2)"));
+	assert(!TRU.trusted(t, "q", "print(1)"));
+}
+
+test "lua quoting survives control characters" {
+	let st = Lua.new("q");
+	let src = "x = ${PH.lua_quote("a\"b\\c\nd\x01")}";
+	st.dostring(src, "q")?;
+	assert(inline lua in st () -> str { return x }? == "a\"b\\c\nd\x01");
+	if API.status().len() > 1000 {
+		assert(false);
+	}
+}
