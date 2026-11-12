@@ -1,0 +1,137 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.mpris.mpris - szzl as an MPRIS 2 player, for media keys,
+ * playerctl, desktop shells and status bars (gowlbar, waybar, ...).
+ *
+ * The D-Bus objects are in src/c/szzl-mpris.h; this module gives them
+ * the state (status) and turns their calls into szzl commands (call), so
+ * `playerctl next` is exactly the `player.next` command.
+ */
+module szzl.mpris.mpris;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.library.queue as Q;
+import szzl.library.queue;
+import szzl.library.track as TR;
+import szzl.library.track;
+
+extern include "szzl-mpris.h";
+
+struct Mpris {
+	on: bool,
+}
+
+new :: () -> own Mpris
+new() = Mpris { on = false }
+
+/* the state MPRIS properties are read from */
+status :: A.App -> own {str: str}
+status(app) {
+	var m: {str: str} = {};
+	let st = A.state(app);
+	m["PlaybackStatus"] = match st {
+		"playing" => "Playing".dup(),
+		"paused" => "Paused".dup(),
+		_ => "Stopped".dup(),
+	};
+	m["LoopStatus"] = match app.queue.repeat {
+		Off => "None".dup(),
+		All => "Playlist".dup(),
+		One => "Track".dup(),
+	};
+	m["Shuffle"] = "${app.queue.shuffle}";
+	let v = A.volume(app) as f64 / 100.0;
+	m["Volume"] = "${v:.3f}";
+	m["Position"] = "${app.position_ms * 1000}";
+	let n = Q.len(app.queue);
+	m["CanGoNext"] = "${n > 0}";
+	m["CanGoPrevious"] = "${n > 0}";
+	m["CanPlay"] = "${n > 0}";
+	m["CanPause"] = "${st != "stopped"}";
+	match Q.current(app.queue) {
+		some t => {
+			m["CanSeek"] = "${TR.seekable(t)}";
+			m["trackid"] = "/org/szzl/track/${app.queue.pos}";
+			m["title"] = match t.kind {
+				Radio => TR.display(t),
+				_ => match t.now.len() > 0 { true => t.now.dup(), false => t.title.dup() },
+			};
+			m["artist"] = t.artist.dup();
+			m["album"] = t.album.dup();
+			m["url"] = t.uri.dup();
+			var len = t.duration_ms;
+			if app.duration_ms > 0 {
+				len = app.duration_ms;
+			}
+			m["length"] = "${len * 1000}";
+		}
+		none => {
+			m["CanSeek"] = "false".dup();
+		}
+	}
+	return m;
+}
+
+/* an MPRIS method or property write, as szzl commands */
+call :: A.App -> str -> str -> own str
+call(app, method, arg) {
+	return match method {
+		"Next" => A.run(app, "player.next", []),
+		"Previous" => A.run(app, "player.prev", []),
+		"Pause" => A.run(app, "player.pause", []),
+		"Play" => A.run(app, "player.play", []),
+		"PlayPause" => A.run(app, "player.toggle", []),
+		"Stop" => A.run(app, "player.stop", []),
+		"Quit" => A.run(app, "app.quit", []),
+		"Seek" => A.run(app, "player.seek", ["${(arg.parse_i64() ?? 0) / 1000000}".dup()]),
+		"SetPosition" => A.run(app, "player.seek_to", ["${(arg.parse_i64() ?? 0) / 1000000}".dup()]),
+		"OpenUri" => A.run(app, "queue.play_uri", [arg.dup()]),
+		"Set:Volume" => A.run(app, "volume.set", ["${((arg.parse_f64() ?? 0.0) * 100.0) as i64}".dup()]),
+		"Set:Shuffle" => A.run(app, "playback.shuffle", [match arg == "true" { true => "on".dup(), false => "off".dup() }]),
+		"Set:LoopStatus" => A.run(app, "playback.repeat", [match arg {
+			"Track" => "one".dup(),
+			"Playlist" => "all".dup(),
+			_ => "off".dup(),
+		}]),
+		_ => "".dup(),
+	};
+}
+
+fn start_c(st: own fn() -> own {str: str}, cl: own fn(str, str) -> own str) = inline c (st, cl) -> () {
+	szzl_mpris_start(st, cl);
+}
+
+/* own the bus name (mpris.enabled) */
+start :: A.App -> ()
+start(app) {
+	if !C.get_bool(app.cfg, "mpris.enabled") {
+		return;
+	}
+	start_c(\[a = app.ref()]() {
+		return status(a);
+	}, \[a = app.ref()](m, arg) {
+		return call(a, m, arg);
+	});
+	app.mpris.on = true;
+}
+
+/* an event happened: tell the bus what changed */
+changed :: A.App -> str -> ()
+changed(app, event) {
+	if !app.mpris.on {
+		return;
+	}
+	if event == "playback.seek" {
+		let us = app.position_ms * 1000;
+		inline c (us) -> () {
+			szzl_mpris_emit_seeked(us);
+		};
+		return;
+	}
+	if event == "track.change" || event == "playback.state" || event == "track.title" || event == "volume.change" || event == "queue.change" || event == "config.change" {
+		inline c () -> () {
+			szzl_mpris_emit_changed();
+		};
+	}
+}

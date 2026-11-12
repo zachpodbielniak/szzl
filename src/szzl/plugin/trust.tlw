@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.trust - which plugin files the user approved.
+ *
+ * A plugin runs only after `szzl plugins trust NAME` recorded the SHA-256
+ * of its exact file (with plugins.require_trust, the default). Editing
+ * the file changes the hash, so it needs approving again; that keeps a
+ * plugin that was swapped behind your back from running.
+ *
+ *   $XDG_DATA_HOME/szzl/trust.yaml
+ *   plugins:
+ *     now-playing: "3f0c...e1"
+ */
+module szzl.plugin.trust;
+
+import GLib from gir;
+import szzl.config.yaml as Y;
+import szzl.core.paths as P;
+
+/* the trust file */
+path :: () -> own str
+path() = P.data_dir().path_join("trust.yaml")
+
+/* the SHA-256 of a text (hex) */
+sha256 :: str -> own str
+sha256(text) = GLib.compute_checksum_for_string(.sha256, text, -1) ?? "".dup()
+
+/* name -> approved hash */
+load :: () -> own {str: str}
+load() {
+	var out: {str: str} = {};
+	match Y.flatten_file(path()) {
+		ok m => {
+			for k in m.keys() {
+				if k.starts_with("plugins.") {
+					out[k[8..]] = (m[k] ?? "").dup();
+				}
+			}
+		}
+		err _ => {}
+	}
+	return out;
+}
+
+/* write the approvals */
+save :: {str: str} -> () ! GError
+save(t) {
+	var b = buf_new();
+	b.push("# szzl: SHA-256 of each approved plugin (written by `szzl plugins trust`)\nplugins:\n");
+	if t.len() == 0 {
+		b.push("  {}\n");
+	}
+	for k in t.keys() {
+		b.push("  ${Y.key(k)}: ${Y.quote(t[k] ?? "")}\n");
+	}
+	P.ensure_dir(path().dirname());
+	write_file(path(), b.str())?;
+}
+
+/* is this exact text of plugin `name` approved */
+trusted :: {str: str} -> str -> str -> bool
+trusted(t, name, text) = (t[name] ?? "") == sha256(text)

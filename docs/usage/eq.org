@@ -1,0 +1,41 @@
+#+title: Equalizer
+#+description: The ten-band equalizer, its presets and the custom curve
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage eq
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl uses GStreamer's =equalizer-10bands= (from gstreamer1-plugins-good) in the audio filter, so the equalizer applies to every source, local or streamed. Presets live in =src/szzl/player/eq.tlw=. =e= cycles presets, =E= opens the picker (each preset with its ten gains), =eq.set NAME= picks one, =audio.eq_preset= sets the start preset. The side pane draws the active curve.
+
+* Bands
+| Band | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|------+---+---+---+---+---+---+---+---+---+---|
+| Centre | 29 Hz | 59 Hz | 119 Hz | 237 Hz | 474 Hz | 947 Hz | 1.9 kHz | 3.8 kHz | 7.5 kHz | 15 kHz |
+Gains run from -24 to +12 dB.
+
+* Presets
+| Preset | 29 | 59 | 119 | 237 | 474 | 947 | 1.9k | 3.8k | 7.5k | 15k |
+|--------+----+----+-----+-----+-----+-----+------+------+------+-----|
+| flat | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| rock | 5 | 4 | 3 | 1 | -1 | -1 | 1 | 3 | 4 | 5 |
+| pop | -1 | 1 | 3 | 4 | 3 | 1 | -1 | -1 | 0 | 0 |
+| jazz | 3 | 2 | 1 | 2 | -1 | -1 | 0 | 1 | 2 | 3 |
+| classical | 4 | 3 | 2 | 1 | -1 | -1 | 0 | 2 | 3 | 4 |
+| bass | 7 | 6 | 5 | 3 | 1 | 0 | 0 | 0 | 0 | 0 |
+| treble | 0 | 0 | 0 | 0 | 0 | 1 | 3 | 5 | 6 | 7 |
+| vocal | -2 | -2 | -1 | 1 | 4 | 4 | 3 | 1 | 0 | -1 |
+| electronic | 5 | 4 | 1 | 0 | -2 | 1 | 0 | 1 | 4 | 5 |
+| loudness | 6 | 4 | 0 | 0 | -2 | 0 | -1 | -3 | 4 | 2 |
+| late-night | -4 | -2 | 0 | 1 | 2 | 2 | 1 | 0 | -2 | -3 |
+| podcast | -6 | -4 | -1 | 1 | 3 | 4 | 3 | 1 | -1 | -3 |
+| custom | =audio.eq_custom= | | | | | | | | | |
+
+* Custom
+#+begin_src yaml
+audio:
+  eq_preset: custom
+  eq_custom: [4, 3, 1, 0, -1, 0, 1, 2, 3, 3]
+#+end_src
+Missing bands are 0 and values outside -24..12 are clamped. =config.set audio.eq_custom "2,2,0,0,0,0,0,0,1,1"= then =eq.set custom= tries a curve without editing the file. The =auto-eq= example plugin picks a preset from each track's genre ([[file:../plugins/examples.org][examples]]).

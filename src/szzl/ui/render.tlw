@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.render - one frame: the layout, then the widgets into it.
+ *
+ *   ╭ title bar ─────────────────────────────────────────╮  row 0
+ *   │ ▶ Artist - Title                       1:23 / 4:56 │  row 1
+ *   │ ▁▃▅▇█▇▅▃ visualizer (ui.vis_rows)                   │
+ *   │ ━━━━━━━━━━━━●──────────────────── seek bar          │
+ *   │ queue radio browse  │ signal chain                  │
+ *   │ ▶ track             │ SRC VOL EQ SHF RPT VIS THM PLG │
+ *   │   track             │ now: title artist album codec │
+ *   │ status / palette input                              │  row h-2
+ *   │ key hints                                           │  row h-1
+ *
+ * Tiers: below 60x16 the visualizer and side pane go; below 40x8 only
+ * the now-playing line, seek bar and status remain. `V` (ui.zen) gives
+ * the whole screen to the visualizer.
+ */
+module szzl.ui.render;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.plugin.host as PH;
+import szzl.ui.overlays.overlays as OV;
+import szzl.ui.screen as SC;
+import szzl.ui.vis.vis as VIS;
+import szzl.ui.widgets.bars as B;
+import szzl.ui.widgets.list as L;
+import szzl.ui.widgets.sidepane as SP;
+
+/* the spectrum to draw (empty when stopped) */
+fn bands(app: A.App) -> own [f64] {
+	match app.player {
+		some p => {
+			if p.state == "playing" || p.state == "paused" {
+				var out: [f64] = [];
+				for v in p.spectrum {
+					out.push(v);
+				}
+				return out;
+			}
+		}
+		none => {}
+	}
+	return [];
+}
+
+/* draw the visualizer (built-in or a plugin's) into a rectangle */
+fn draw_vis(app: A.App, x: i64, y: i64, w: i64, h: i64) {
+	let s = app.screen;
+	let bg = B.base_bg(app);
+	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
+	let b = bands(app);
+	if VIS.is_builtin(app.vis) {
+		VIS.draw(s, app.theme, app.vis, b, x, y, w, h, bg);
+	} else {
+		VIS.draw_rows(s, app.theme, PH.visualize(app, app.vis, w, h, b), x, y, w, h, bg);
+	}
+}
+
+/* lay out and draw the whole frame into app.screen */
+frame :: A.App -> ()
+frame(app) {
+	let s = app.screen;
+	let w = s.w;
+	let h = s.h;
+	SC.clear(s, B.col(app, "text"), B.base_bg(app));
+	if app.ui.zen {
+		draw_vis(app, 0, 0, w, h - 2);
+		B.now_playing(app, h - 2, w);
+		B.seek_bar(app, h - 1, w);
+		return;
+	}
+	if h < 6 || w < 20 {
+		B.now_playing(app, 0, w);
+		if h > 1 {
+			B.seek_bar(app, 1, w);
+		}
+		if h > 2 {
+			B.status_line(app, h - 1, w);
+		}
+		return;
+	}
+	let compact = h < 16 || w < 60;
+	var y = 0;
+	if !compact {
+		B.header(app, 0, w);
+		y = 1;
+	}
+	B.now_playing(app, y, w);
+	y += 1;
+	if !compact {
+		var vr = C.get_int(app.cfg, "ui.vis_rows");
+		if vr > h / 3 {
+			vr = h / 3;
+		}
+		if vr > 0 && app.vis != "none" {
+			draw_vis(app, 0, y, w, vr);
+			y += vr;
+		}
+	}
+	B.seek_bar(app, y, w);
+	y += 1;
+	var bottom = h - 2;
+	if !C.get_bool(app.cfg, "ui.hints") {
+		bottom = h - 1;
+	}
+	let body = bottom - y;
+	var side = 0;
+	if !compact && app.ui.side_pane && w >= 70 {
+		side = C.get_int(app.cfg, "ui.side_pane_width");
+		if side > w / 2 {
+			side = w / 2;
+		}
+	}
+	L.draw(app, 0, y, w - side, body);
+	if side > 0 {
+		SP.draw(app, w - side, y, side, body);
+	}
+	B.status_line(app, bottom, w);
+	if bottom < h - 1 {
+		B.hints(app, h - 1, w);
+	}
+	OV.draw(app);
+}

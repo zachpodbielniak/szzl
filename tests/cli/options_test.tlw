@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of the command line parser */
+import szzl.cli.options as O;
+
+fn argv(s: str) -> own [str] {
+	var out: [str] = [];
+	for w in s.split(" ") {
+		if w.len() > 0 {
+			out.push(w.dup());
+		}
+	}
+	return out;
+}
+
+test "locations and overrides" {
+	let o = O.parse(argv("--shuffle -t nord --volume=30 a.flac http://x/y"));
+	assert(o.action == "run");
+	assert((o.sets["playback.shuffle"] ?? "") == "true");
+	assert((o.sets["ui.theme"] ?? "") == "nord");
+	assert((o.sets["audio.volume"] ?? "") == "30");
+	assert(o.locations.len() == 2);
+}
+
+test "subcommands take the rest" {
+	let o = O.parse(argv("ctl radio.search jazz --shuffle"));
+	assert(o.sub == "ctl");
+	assert(o.sub_args.len() == 3);
+	assert(o.sub_args[2] == "--shuffle");
+}
+
+test "help, version, license, daemon, --set and --" {
+	assert(O.parse(argv("-h")).action == "help");
+	assert(O.parse(argv("--version")).action == "version");
+	assert(O.parse(argv("--license")).action == "license");
+	assert(O.parse(argv("-d x")).action == "daemon");
+	assert((O.parse(argv("--set ui.fps=60")).sets["ui.fps"] ?? "") == "60");
+	let o = O.parse(argv("-- -weird-file ctl"));
+	assert(o.locations.len() == 2);
+	assert(o.sub.len() == 0);
+}
+
+test "errors" {
+	assert(O.parse(argv("--bogus")).action == "error");
+	assert(O.parse(argv("--theme")).action == "error");
+	assert(O.parse(argv("--set nokey")).action == "error");
+	assert(O.help().contains("Examples:"));
+	assert(O.license().contains("Affero"));
+}

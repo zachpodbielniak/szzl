@@ -1,0 +1,17 @@
+#+title: Development
+#+description: Working on szzl: building, testing, releasing, and where it uses C because of Tallow gaps
+#+authors: Zach Podbielniak
+#+categories: szzl docs development
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Pages
+- [[file:building.org][Building]] :: the three-file make setup, every target and option, the tallow toolchain, the generated YAML GIR.
+- [[file:testing.org][Testing]] :: the test suites, how they are built, fixtures, live tests, the docs check.
+- [[file:releasing.org][Releasing]] :: versioning, tags and the merge procedure.
+- [[file:tallow-gaps.org][Tallow gaps]] :: every =inline c= block and C helper, why it exists, and tallow issues found.
+
+The repository's =AGENTS.md= holds the same rules for coding agents (workflow in =trees/= worktrees, Conventional Commits, style). Docs are updated in the same commit as the code they describe.
+
+Back to [[file:../00_index.org][the documentation index]].

@@ -1,0 +1,144 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.library.scan - audio files under a directory, through GIO so
+ * names with any bytes work. Hidden files and directories are skipped;
+ * results are sorted by path so albums play in track order when files
+ * are named "01 ...", "02 ...".
+ */
+module szzl.library.scan;
+
+import Gio from gir;
+import szzl.library.track as TR;
+
+/* does the name end in one of the extensions (case-insensitive) */
+has_ext :: str -> [str] -> bool
+has_ext(name, exts) {
+	let l = name.lower();
+	for e in exts {
+		if l.ends_with(".${e.lower()}") {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the paths of audio files under dir */
+fn walk(dir: str, exts: [str], recursive: bool, out: [str]) {
+	let d = Gio.File.new_for_path(dir);
+	match d.enumerate_children("standard::name,standard::type", .none, none) {
+		ok en => {
+			var subdirs: [str] = [];
+			while true {
+				match en.next_file(none) {
+					ok maybe => {
+						match maybe {
+							some info => {
+								let name = info.get_name();
+								if name.starts_with(".") {
+									continue;
+								}
+								let path = dir.path_join(name);
+								if info.get_file_type() == .directory {
+									if recursive {
+										subdirs.push(path);
+									}
+								} else if has_ext(name, exts) {
+									out.push(path);
+								}
+							}
+							none => break,
+						}
+					}
+					err _ => break,
+				}
+			}
+			for s in subdirs {
+				walk(s, exts, recursive, out);
+			}
+		}
+		err _ => {}
+	}
+}
+
+/* the tracks under dir, sorted by path (see sort_paths for library.sort) */
+scan :: str -> [str] -> bool -> own [TR.Track]
+scan(dir, exts, recursive) = scan_sorted(dir, exts, recursive, "path")
+
+/* order paths: "path" (full path), "name" (file name), "none" (as found) */
+sort_paths :: [str] -> str -> own [str]
+sort_paths(paths, how) {
+	var out: [str] = [];
+	if how == "name" {
+		var keyed: [str] = [];
+		for p in paths {
+			keyed.push("${p.basename()}\x1f${p}");
+		}
+		keyed.sort();
+		for k in keyed {
+			let sep = k.find("\x1f") ?? 0;
+			out.push(k[sep + 1..]);
+		}
+		return out;
+	}
+	for p in paths {
+		out.push(p.dup());
+	}
+	if how == "path" {
+		out.sort();
+	}
+	return out;
+}
+
+/* the tracks under dir in library.sort order */
+scan_sorted :: str -> [str] -> bool -> str -> own [TR.Track]
+scan_sorted(dir, exts, recursive, how) {
+	var found: [str] = [];
+	walk(dir, exts, recursive, found);
+	let paths = sort_paths(found, how);
+	var out: [TR.Track] = [];
+	for p in paths {
+		out.push(TR.from_location(p));
+	}
+	return out;
+}
+
+/* the entries of a directory for the file browser: subdirectories first
+ * (with a trailing /), then audio and playlist files; both sorted */
+list_dir :: str -> [str] -> own [str]
+list_dir(dir, exts) {
+	var dirs: [str] = [];
+	var files: [str] = [];
+	let d = Gio.File.new_for_path(dir);
+	match d.enumerate_children("standard::name,standard::type", .none, none) {
+		ok en => {
+			while true {
+				match en.next_file(none) {
+					ok maybe => {
+						match maybe {
+							some info => {
+								let name = info.get_name();
+								if name.starts_with(".") {
+									continue;
+								}
+								if info.get_file_type() == .directory {
+									dirs.push("${name}/");
+								} else if has_ext(name, exts) || has_ext(name, ["m3u", "m3u8", "pls", "yaml", "yml"]) {
+									files.push(name.dup());
+								}
+							}
+							none => break,
+						}
+					}
+					err _ => break,
+				}
+			}
+		}
+		err _ => {}
+	}
+	dirs.sort();
+	files.sort();
+	for f in files {
+		dirs.push(f.dup());
+	}
+	return dirs;
+}

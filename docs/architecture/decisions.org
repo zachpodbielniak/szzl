@@ -1,0 +1,34 @@
+#+title: Design decisions
+#+description: Why szzl is built the way it is
+#+authors: Zach Podbielniak
+#+categories: szzl docs architecture decisions
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Commands and events as the core
+cliamp (which szzl borrows ideas from) ties features to keys and screens. szzl makes every action a named command and every change an event first, then hangs keys, a palette, a socket, MPRIS and plugins off that. The result: anything is scriptable from a shell or an editor, plugins are first-class (their commands are indistinguishable from built-ins), and new front ends cost little.
+
+* YAML over TOML
+Configuration, themes, playlists, favourites and trust are YAML, read through yaml-glib's GIR (=YamlGlib-1.0=). YAML is the format the author uses everywhere else, nests naturally for =keys:= and =plugins.settings:=, and yaml-glib is a GObject library in the same ecosystem. Since yaml-glib installs no GIR, the build generates =build/gir/YamlGlib-1.0.gir= from the =deps/yaml-glib= submodule and links the system library. Internally a document is flattened into dotted keys, which keeps the schema, validation and plugin access trivial.
+
+* playbin3 instead of GstPlay
+GstPlay would give a player object for free, but its GIR is not shipped by the installed GStreamer packages (only a typelib), and Tallow imports from =.gir= files. playbin3 through =Gst-1.0= plus a small filter bin does the same job and lets szzl put the EQ and spectrum in the audio path for every source.
+
+* libsoup callbacks through a C helper
+Tallow's async/await runs libsoup requests on libdex fibers, but tallow 0.16 cannot match the result of an =await= with =ok=/=err= (E0417): a failed request (no network) would reject a fiber nobody observes and the user would never hear about it. =src/c/szzl-http.h= uses libsoup's callback API and always calls a Tallow closure with a status (or -1 and the error), so failures reach the status line. A side effect: szzl does not need libdex.
+
+* One Lua state per plugin, via a tallow feature
+Plugins need isolation (no shared globals) and a way to call szzl. Tallow 0.15's =inline lua= had one shared state and no host functions; rather than embedding Lua by hand in C, the missing pieces were added to tallow itself (0.16: =tallow.lua=, =inline lua in st=, =@lua= exports) and szzl builds on them. LuaJIT is what tallow is built with on the target systems.
+
+* MPRIS and IPC plumbing in C
+GDBus exports objects through a C vtable of callbacks, and line-by-line asynchronous reading of many socket clients needs per-connection C callbacks and bookkeeping; neither can be expressed in Tallow yet. =src/c/szzl-mpris.h= and =src/c/szzl-ipc.h= keep that plumbing small and call Tallow closures for everything that decides behaviour (status, commands, replies), so the logic stays in Tallow. See [[file:../development/tallow-gaps.org][Tallow gaps]].
+
+* Trust by SHA-256, permissions in the file
+A plugin runs only after its exact text was approved, and its permissions are in that text. Approval is a deliberate act (=szzl plugins trust=), editing invalidates it, and there is no network install path that could run unreviewed code. Simple to explain, simple to audit.
+
+* A diffing cell screen instead of a TUI library
+A small cell buffer with a diff flush (≈250 lines) gives full control over colour, layout and Unicode width, with no dependency, and makes a 30 fps visualizer cheap over SSH.
+
+* No database
+Directories are scanned when added; favourites and playlists are small files. szzl stays a player, not a library manager, and there is nothing to migrate.

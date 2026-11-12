@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.player.eq - equalizer presets for GStreamer's equalizer-10bands
+ * (29, 59, 119, 237, 474, 947 Hz, 1.9, 3.8, 7.5, 15 kHz; -24..+12 dB).
+ * "custom" is audio.eq_custom from the config.
+ */
+module szzl.player.eq;
+
+/* the band centres, for labels */
+let BANDS = "29 59 119 237 474 947 1.9k 3.8k 7.5k 15k";
+
+/* the preset names, in cycling order */
+names :: () -> own [str]
+names() = ["flat".dup(), "rock".dup(), "pop".dup(), "jazz".dup(), "classical".dup(), "bass".dup(), "treble".dup(),
+	"vocal".dup(), "electronic".dup(), "loudness".dup(), "late-night".dup(), "podcast".dup(), "custom".dup()]
+
+/* the ten gains of a preset; custom (or an unknown name) uses `custom` */
+gains :: str -> [f64] -> own [f64]
+gains(name, custom) {
+	let g: [f64] = match name {
+		"flat" => [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		"rock" => [5.0, 4.0, 3.0, 1.0, -1.0, -1.0, 1.0, 3.0, 4.0, 5.0],
+		"pop" => [-1.0, 1.0, 3.0, 4.0, 3.0, 1.0, -1.0, -1.0, 0.0, 0.0],
+		"jazz" => [3.0, 2.0, 1.0, 2.0, -1.0, -1.0, 0.0, 1.0, 2.0, 3.0],
+		"classical" => [4.0, 3.0, 2.0, 1.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0],
+		"bass" => [7.0, 6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		"treble" => [0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 5.0, 6.0, 7.0],
+		"vocal" => [-2.0, -2.0, -1.0, 1.0, 4.0, 4.0, 3.0, 1.0, 0.0, -1.0],
+		"electronic" => [5.0, 4.0, 1.0, 0.0, -2.0, 1.0, 0.0, 1.0, 4.0, 5.0],
+		"loudness" => [6.0, 4.0, 0.0, 0.0, -2.0, 0.0, -1.0, -3.0, 4.0, 2.0],
+		"late-night" => [-4.0, -2.0, 0.0, 1.0, 2.0, 2.0, 1.0, 0.0, -2.0, -3.0],
+		"podcast" => [-6.0, -4.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, -1.0, -3.0],
+		_ => [],
+	};
+	if g.len() == 10 {
+		return g;
+	}
+	var out: [f64] = [];
+	for i in 0..10 {
+		var v = 0.0;
+		if i < custom.len() {
+			v = custom[i];
+		}
+		if v < -24.0 {
+			v = -24.0;
+		}
+		if v > 12.0 {
+			v = 12.0;
+		}
+		out.push(v);
+	}
+	return out;
+}
+
+/* the preset after `name` */
+next_name :: str -> own str
+next_name(name) {
+	let ns = names();
+	for i, n in ns {
+		if n == name {
+			return ns[(i + 1) % ns.len()].dup();
+		}
+	}
+	return "flat".dup();
+}

@@ -1,0 +1,46 @@
+#+title: Testing
+#+description: szzl's test suites, how they are built and run, fixtures, live tests and the docs check
+#+authors: Zach Podbielniak
+#+categories: szzl docs development testing
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Tests are Tallow =test "name" { … }= blocks in =tests/**/*.tlw=, one file per area mirroring =src/=. =make tests= renders each file with =tallow render --test= (the test blocks plus a GTest =main=) into =build/<type>/tests/…c=, compiles it with exactly the program's =CFLAGS= and libraries (so the =src/c= helpers and every package are available), and runs it. A failing test fails =make tests=. The suite is hermetic: no network, no audio device (GStreamer tests use =fakesink=), no access to your config.
+
+* Running
+#+begin_src sh
+make tests                               # everything
+make DEBUG=1 ASAN=1 tests                # under AddressSanitizer (make clean DEBUG=1 first)
+./build/release/tests/library/queue_test # one suite
+./build/release/tests/library/queue_test -p '/queue_test/shuffle visits every track once'
+make test-live                           # needs the network
+#+end_src
+Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/<type>/tests/= so nothing touches your files.
+
+* Suites
+| File | Covers |
+|------+--------|
+| =tests/config/yaml_test.tlw= | flattening, lists, sequences of mappings, nulls, bad YAML, quoting |
+| =tests/config/config_test.tlw= | defaults, overrides, type errors, unknown keys, =set=, the defaults document round trip, a missing file |
+| =tests/theme/theme_test.tlw= | hex parsing, fallbacks, every bundled theme loads cleanly, gradients |
+| =tests/library/queue_test.tlw= | order, repeat all/one, play-next, shuffle coverage, remove, prev, titles from file names, time formatting |
+| =tests/playlist/playlist_test.tlw= | M3U/EXTINF, PLS ordering, YAML playlists, round trips, detection |
+| =tests/ui/ui_test.tlw= | key decoding (control, CSI, SS3, Alt, UTF-8, paste), text widths and fitting, the screen diff |
+| =tests/player/player_test.tlw= | EQ presets and ranges, cycling, building the playbin with its filter (=fakesink=) |
+| =tests/core/commands_test.tlw= | command-line splitting, every default key names a command, built-in commands, queue commands, rebinding, completion |
+| =tests/ipc/protocol_test.tlw= | request parsing, bad requests, JSON escaping |
+| =tests/cli/options_test.tlw= | locations, overrides, subcommands, help/version/license, =--=, errors |
+| =tests/radio/radio_test.tlw= | Radio Browser JSON (fixture), URLs from the config, favourites round trip, station tracks |
+| =tests/plugin/plugin_test.tlw= | permission headers, the sandbox (=plugin_escape.lua= probes), plugin commands, sources, events, unloading, trust, Lua quoting |
+| =tests/live/radio_live_test.tlw= | (=make test-live=) a real tag search returns stations |
+
+* Fixtures
+=tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=) and =plugin_escape.lua= (probes the sandbox). Tests find them through the source tree path compiled into =build_info=.
+
+* The docs check
+=tests/support/check-docs.sh= runs after the suites: it is meant to require a heading in =docs/configuration/reference.org= for every schema key, every schema key in =data/config.example.yaml=, a =00_index.org= in every docs directory and the org headers on every page. ShellCheck runs on =tests/support/*.sh=.
+
+* Manual checks
+Before a release, beyond =make tests=: play a directory, seek, switch views and themes, a radio search and station with ICY titles, =szzl status= from another terminal, =playerctl -p szzl next=, a trusted example plugin.

@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.playlist.m3u - M3U and extended M3U (M3U8 is the same in UTF-8).
+ *
+ *   #EXTM3U
+ *   #EXTINF:245,Miles Davis - So What
+ *   relative/or/absolute.flac
+ *   http://stream.example/live
+ *
+ * Relative entries resolve against the playlist's directory. #EXTINF
+ * gives the duration (seconds, -1 for streams) and "Artist - Title".
+ */
+module szzl.playlist.m3u;
+
+import szzl.library.track as TR;
+
+/* the tracks of M3U text; `base` is the directory relative paths start from */
+parse :: str -> str -> own [TR.Track]
+parse(text, base) {
+	var out: [TR.Track] = [];
+	var info_secs = -1;
+	var info_title = "".dup();
+	for raw in text.lines() {
+		let line = raw.trim();
+		if line.len() == 0 {
+			continue;
+		}
+		if line.starts_with("#EXTINF:") {
+			let rest = line[8..];
+			let comma = rest.find(",") ?? rest.len();
+			info_secs = rest[0..comma].trim().parse_i64() ?? -1;
+			if comma < rest.len() {
+				info_title = rest[comma + 1..].trim();
+			}
+			continue;
+		}
+		if line.starts_with("#") {
+			continue;
+		}
+		var loc = line.dup();
+		if !line.contains("://") && !line.starts_with("/") {
+			loc = base.path_join(line);
+		}
+		var t = TR.from_location(loc);
+		if info_title.len() > 0 {
+			match info_title.find(" - ") {
+				some i => {
+					t.artist = info_title[0..i];
+					t.title = info_title[i + 3..];
+				}
+				none => {
+					t.title = info_title.dup();
+				}
+			}
+		}
+		if info_secs > 0 {
+			t.duration_ms = info_secs * 1000;
+		}
+		out.push(t);
+		info_secs = -1;
+		info_title = "".dup();
+	}
+	return out;
+}
+
+/* extended M3U text for tracks */
+write :: [TR.Track] -> own str
+write(tracks) {
+	var b = buf_new();
+	b.push("#EXTM3U\n");
+	for t in tracks {
+		var secs = -1;
+		if t.duration_ms > 0 {
+			secs = t.duration_ms / 1000;
+		}
+		var name = t.title.dup();
+		if t.artist.len() > 0 {
+			name = "${t.artist} - ${t.title}";
+		}
+		b.push("#EXTINF:${secs},${name}\n${t.uri}\n");
+	}
+	return b.take();
+}

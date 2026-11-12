@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Rosé Pine for szzl. See docs/themes/format.org for what each colour paints.
+name: "Rosé Pine"
+variant: dark
+author: "Rosé Pine (palette), szzl (mapping)"
+colors:
+  base: "#191724"
+  mantle: "#1f1d2e"
+  crust: "#16141f"
+  surface0: "#26233a"
+  surface1: "#403d52"
+  surface2: "#524f67"
+  overlay0: "#6e6a86"
+  overlay1: "#908caa"
+  overlay2: "#a8a4c0"
+  text: "#e0def4"
+  subtext0: "#908caa"
+  subtext1: "#c4c0dc"
+  accent: "#c4a7e7"
+  accent2: "#ebbcba"
+  success: "#9ccfd8"
+  warning: "#f6c177"
+  error: "#eb6f92"
+spectrum: ["#9ccfd8", "#f6c177", "#eb6f92"]
+# true: leave the terminal's own background showing through
+transparent: false

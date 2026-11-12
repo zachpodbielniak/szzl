@@ -1,0 +1,48 @@
+#+title: CLI client
+#+description: szzl ctl, szzl status and szzl subscribe, and scripting with them
+#+authors: Zach Podbielniak
+#+categories: szzl docs ipc cli
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The =szzl= binary is also the client of a running szzl. These subcommands connect to the socket ([[file:protocol.org][protocol]]), send one request and print the JSON reply lines to stdout. They read the configuration for the socket path, so =--socket=, =ipc.socket= and =SZZL_SOCKET= apply. When nothing listens they exit 1 with =szzl: error: cannot reach szzl at PATH: …=.
+
+* szzl ctl COMMAND [ARGS…]
+Runs a command; prints ={"ok": …}=.
+#+begin_src sh
+szzl ctl player.toggle
+szzl ctl volume.set 40
+szzl ctl radio.search "deep house"        # one argument, the shell keeps the quotes
+szzl ctl queue.add ~/Music/new-album
+szzl ctl theme.set nord
+szzl ctl config.set ui.fps 60
+#+end_src
+Each shell word is one argument (no re-splitting). The exit status is 0 whenever the reply arrived, even for =ok: false=; check the reply in scripts:
+#+begin_src sh
+szzl ctl eq.set rock | yq -p json -e '.ok' >/dev/null || echo "failed"
+#+end_src
+
+* szzl status [--json]
+Prints ={"ok": true, "status": {…}}=. The output is JSON either way; =--json= is accepted for scripts that want to say so.
+#+begin_src sh
+szzl status | yq -p json '.status."track.display"'
+szzl status | yq -p json -o yaml '.status'
+#+end_src
+
+* szzl subscribe [EVENT…]
+Subscribes (to the named events, or all) and prints event lines until szzl quits or you interrupt it.
+#+begin_src bash
+szzl subscribe track.change track.title | while read -r line; do
+	yq -p json '.fields."track.display"' <<<"$line"
+done
+#+end_src
+
+* Status bars
+#+begin_src bash
+# waybar / gowlbar custom module: one line per change
+szzl subscribe track.change track.title playback.state |
+	while read -r line; do yq -p json '.fields."track.display" // ""' <<<"$line"; done
+#+end_src
+The =now-playing= example plugin writes the same into a file for bars that poll files ([[file:../plugins/examples.org][examples]]).

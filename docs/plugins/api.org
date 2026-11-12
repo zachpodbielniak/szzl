@@ -1,0 +1,100 @@
+#+title: Plugin API
+#+description: Every szzl.* function and field available to Lua plugins, and every event with its fields (plugin API 1)
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins api reference
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The =szzl= table has three parts: fields set before the plugin runs, functions implemented in szzl (Tallow =@lua= functions, =src/szzl/plugin/api.tlw=), and helpers written in Lua (the prelude in =src/szzl/plugin/host.tlw=) that keep your Lua functions inside your own state. Values cross between Lua and szzl by copy: strings, numbers, booleans, lists of strings, and tables of strings. A wrong argument type raises a Lua error such as =szzl.enqueue: argument 3 must be bool, not string=. Plugin API version 1 (=szzl.api_version=); it changes only with an incompatible change to this page.
+
+* Fields
+| Field | Type | Value |
+|-------+------+-------|
+| =szzl.name= | string | the plugin's name |
+| =szzl.api_version= | number | 1 |
+| =szzl.version= | string | szzl's version, e.g. "0.1.0" |
+| =szzl.settings= | table | =plugins.settings.NAME= from the config, all values strings |
+| =szzl.permissions= | table | the granted permissions as a list of strings, e.g. ={ "io", "exec" }= (={}= for none) |
+
+* Functions provided by szzl
+** szzl.notify(message)
+Shows "NAME: message" on the status line for a few seconds (and logs it). Returns nothing.
+
+** szzl.log(message)
+Writes "plugin NAME: message" to the log at info level.
+
+** szzl.run(command_line) -> string
+Runs a command line exactly as typed at =:= ([[file:../usage/commands.org][commands]]) and returns its result; failures return ="error: …"= (and are shown on the status line).
+#+begin_src lua
+szzl.run("eq.set rock")
+szzl.run('radio.search "deep house"')
+local vol = tonumber(szzl.run("volume.up 10"))
+#+end_src
+
+** szzl.bind(key, command_line)
+Binds a key ([[file:../usage/keybindings.org::#key-names][key names]]) to a command line, replacing any binding of that key.
+
+** szzl.track() -> table
+The playing track's fields, ={}= when nothing is current: =uri=, =title=, =artist=, =album=, =duration_ms=, =kind= (=local=, =stream=, =radio=), =station=, =now= (the stream's current song), =display= (what the now-playing line shows), and =extra.KEY= for extras (=extra.codec=, =extra.bitrate= in bit/s, =extra.genre=, =extra.homepage=, =extra.country=, =extra.tags=, =extra.source=). All values are strings.
+
+** szzl.status() -> table
+=state= (=playing=, =paused=, =stopped=), =volume= (0-100), =muted=, =position_ms= (-1 when stopped), =duration_ms=, =shuffle=, =repeat= (=off=, =all=, =one=), =theme=, =queue_length=, =queue_position= (-1 before anything played), =eq=, =visualizer=. All strings ("true"/"false" for booleans).
+
+** szzl.config(key) -> string
+Any configuration value as text (lists are joined with the unit separator, =\31=); ="" when unset.
+
+** szzl.enqueue(location, title, play) -> number
+Adds a path, =file://= or =http(s)://= URL to the queue; =title= (may be ="") replaces the guessed title; =play= (boolean) starts it now. Returns its 0-based queue index (-1 when szzl is not running).
+
+** szzl.emit(name, data)
+Sends a custom event =plugin.NAME= with the table of strings =data= (plus =from= = the sending plugin) to every plugin listening and to IPC subscribers.
+
+* Helpers written in Lua (the prelude)
+** szzl.on(event, handler)
+Calls =handler(fields, event)= for every =event= ([[*Events][events]]); ="*"= receives every event. Several handlers per event are allowed. Errors in a handler are caught, logged and shown. Only events someone listens to are delivered to a plugin.
+
+** szzl.command(name, handler [, help [, args]])
+Registers a command any front end can run (=:name=, =szzl ctl name=, keys, other plugins). =handler(args)= gets the arguments as a list of strings; its return value (converted with =tostring=; =nil= is ="") is the command's result. Raise an error or return ="error: …"= to fail. =help= and =args= appear in =?=, the palette and =szzl ctl= ={"commands": true}=. Names conventionally start with the plugin name: =auto-eq.show=. Unloading the plugin removes its commands.
+
+** szzl.visualizer(name, fn)
+Registers a visualizer; see [[file:visualizers.org][visualizers]]. =fn(width, height, bands)= returns a list of up to =height= strings.
+
+** szzl.source(name, search)
+Registers a searchable source; see [[file:sources.org][sources]]. =search(query)= returns a list of tables with =uri= (required), =title=, =artist=.
+
+** szzl.http_get(url, callback)
+Only with the =net= permission. Starts an asynchronous GET (libsoup, szzl's user agent) and returns at once; later calls =callback(body, status)= — =status= is the HTTP status, or -1 with =body= holding the error message.
+#+begin_src lua
+-- szzl: permissions = net
+szzl.http_get("https://example.com/now.json", function(body, status)
+	if status == 200 then szzl.notify("got " .. #body .. " bytes") end
+end)
+#+end_src
+
+** Internal entry points
+=szzl._dispatch=, =szzl._run_command=, =szzl._vis=, =szzl._search=, =szzl._http_done= (Lua, called by szzl) and =szzl._listen=, =szzl._register_command=, =szzl._register_visualizer=, =szzl._register_source=, =szzl._http_get= (szzl functions called by the helpers) are not part of the API; do not call or replace them.
+
+* Events
+Every event's fields include the current track as =track.*= (the keys of =szzl.track()= prefixed with =track.=), =state= and =volume=, plus its own:
+| Event | When | Own fields |
+|-------+------+------------|
+| =app.start= | after start-up, plugins loaded, before autoplay | |
+| =app.quit= | szzl is quitting | |
+| =track.change= | a track starts playing | =index= (queue index) |
+| =playback.state= | play, pause, stop | =state= |
+| =track.title= | a stream's song changed (ICY) | =title= |
+| =volume.change= | volume or mute changed | |
+| =playback.seek= | after a seek | =position_ms= |
+| =queue.change= | tracks added, removed, moved, play-next changed, cleared | |
+| =queue.end= | the queue ran out (repeat off) | |
+| =theme.change= | theme switched | =theme= |
+| =config.change= | =config.set=, =config.reload= (=key= is =*=), shuffle and repeat changes | =key= |
+| =notify= | (reserved; status messages are not events in 0.1.0) | =message= |
+| =error= | a playback error | =message= |
+| =plugin.NAME= | a plugin called =szzl.emit(NAME, data)= | =data=, =from= |
+=szzl events= prints the list.
+#+begin_src lua
+szzl.on("*", function(e, name) szzl.log(name .. " " .. (e["track.title"] or "")) end)
+#+end_src

@@ -1,0 +1,18 @@
+#+title: Usage
+#+description: Using szzl day to day: keys, commands, playlists, the queue, radio, the visualizer and the equalizer
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Pages
+- [[file:keybindings.org][Keybindings]] :: the default keys and the key-name syntax.
+- [[file:commands.org][Commands]] :: every built-in command; command-line syntax.
+- [[file:playlists.org][Playlists]] :: M3U, PLS and szzl's YAML playlists; saving and loading.
+- [[file:queue.org][Queue]] :: play-next, shuffle and repeat rules.
+- [[file:radio.org][Radio]] :: searching Radio Browser, favourites, stream titles.
+- [[file:visualizer.org][Visualizer]] :: the modes and the zen screen.
+- [[file:eq.org][Equalizer]] :: presets and bands.
+
+Back to [[file:../00_index.org][the documentation index]].

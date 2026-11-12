@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ui: key decoding, cell text, the screen diff */
+import szzl.ui.input as IN;
+import szzl.ui.text as TX;
+import szzl.ui.screen as SC;
+
+test "plain keys, control keys and space" {
+	let k = IN.decode("a \x01\r\x7f:");
+	assert(k.len() == 6);
+	assert(k[0] == "a");
+	assert(k[1] == "space");
+	assert(k[2] == "C-a");
+	assert(k[3] == "enter");
+	assert(k[4] == "backspace");
+	assert(k[5] == ":");
+}
+
+test "escape sequences" {
+	let k = IN.decode("\x1b[A\x1b[1;2C\x1b[5~\x1bOP\x1b[Z");
+	assert(k.len() == 5);
+	assert(k[0] == "up");
+	assert(k[1] == "S-right");
+	assert(k[2] == "pgup");
+	assert(k[3] == "f1");
+	assert(k[4] == "S-tab");
+}
+
+test "alt and a lone escape" {
+	let k = IN.decode("\x1bx");
+	assert(k.len() == 1);
+	assert(k[0] == "M-x");
+	let e = IN.decode("\x1b");
+	assert(e[0] == "esc");
+}
+
+test "utf-8 keys and bracketed paste" {
+	let k = IN.decode("é\x1b[200~hello world\x1b[201~");
+	assert(k.len() == 2);
+	assert(k[0] == "é");
+	assert(k[1] == "paste:hello world");
+	assert(IN.typed(k[1]) == "hello world");
+	assert(IN.typed("space") == " ");
+	assert(IN.typed("up") == "");
+}
+
+test "text widths and fitting" {
+	assert(TX.width("abc") == 3);
+	assert(TX.width("日本") == 4);
+	assert(TX.cells("日a").len() == 3);
+	assert(TX.fit("abcdef", 4, false) == "abc~");
+	assert(TX.width(TX.pad("ab", 5, true)) == 5);
+	assert(TX.center("ab", 6, true) == "  ab  ");
+	assert(TX.matches("Miles Davis - So What", "davis what"));
+	assert(!TX.matches("Miles Davis", "coltrane"));
+}
+
+test "the screen flushes only changes" {
+	let s = SC.new(10, 2);
+	SC.text(s, 0, 0, 10, "hello", 0xffffff, 0, 0);
+	let first = SC.flush(s);
+	assert(first.contains("hello"));
+	assert(SC.flush(s).len() == 0);
+	SC.put(s, 1, 0, "a", 0xffffff, 0, 0);
+	let second = SC.flush(s);
+	assert(second.contains("a"));
+	assert(!second.contains("hello"));
+	assert(SC.dump(s).starts_with("hallo"));
+}

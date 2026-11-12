@@ -1,0 +1,46 @@
+#+title: Writing a first plugin
+#+description: A first szzl Lua plugin: where it goes, approving it, reloading and debugging
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* A first plugin
+=~/.config/szzl/plugins/hello.lua=:
+#+begin_src lua
+-- hello: greet each track and add a command.
+-- (no permissions needed)
+
+szzl.on("track.change", function(e)
+	szzl.notify("now: " .. (e["track.display"] or "?"))
+end)
+
+szzl.command("hello.count", function(args)
+	local s = szzl.status()
+	return "queue has " .. s.queue_length .. " tracks"
+end, "how many tracks are queued")
+
+szzl.bind("H", "hello.count")
+#+end_src
+The file runs once at load: it registers handlers, commands and bindings; szzl calls back into them later.
+
+* Approve and load
+#+begin_src sh
+szzl plugins list            # hello  untrusted  -  ~/.config/szzl/plugins/hello.lua
+szzl plugins trust hello     # records the SHA-256 of this exact text
+#+end_src
+Start szzl, or in a running one run =:plugins.reload=. =szzl plugins list= shows =ok= once approved. After every edit, trust it again (the hash changed) and reload. On a private machine you may set =plugins.require_trust: false= while developing.
+
+* Layout
+- =NAME.lua=, or =NAME/init.lua= for a plugin with more files (=require= needs the =io= permission).
+- The name is the file name (or directory name); it appears in messages, =szzl.name= and as the owner of its commands.
+- Settings come from =plugins.settings.NAME= in the config as =szzl.settings= ([[file:../configuration/plugins.org][plugin configuration]]).
+- Permissions: a comment near the top, =-- szzl: permissions = io, exec, net= ([[file:sandbox-and-trust.org][sandbox]]).
+
+* Debugging
+- Errors while loading (syntax, a runtime error at the top level) are shown on the status line and logged; the plugin is not loaded.
+- Errors in handlers are caught per handler: the message goes to the status line and the log, other handlers and plugins keep running.
+- =szzl.log(msg)= writes to =~/.local/state/szzl/szzl.log=; =--log-level debug= also logs every event and command.
+- =szzl subscribe= shows the exact event fields your handlers get.
+- Try commands interactively: =:hello.count=.

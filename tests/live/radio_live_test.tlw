@@ -1,0 +1,19 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* live: Radio Browser answers a search (needs the network; make test-live) */
+import GLib from gir;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.radio.browser as RB;
+
+test "a tag search returns stations" {
+	let a = A.new(C.defaults());
+	RB.search(a, "tag", "jazz");
+	let ctx = GLib.MainContext.default();
+	var i = 0;
+	while a.radio.busy && i < 2000 {
+		ctx.iteration(true);
+		i += 1;
+	}
+	assert(!a.radio.busy);
+	assert(a.radio.results.len() > 0);
+}

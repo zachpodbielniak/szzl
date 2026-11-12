@@ -1,0 +1,188 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.run - starting the App and the main loop.
+ *
+ * Start order: commands and keys, the radio favourites, GStreamer,
+ * plugins (so they see a working player), IPC and MPRIS, then the
+ * locations from the command line. One GLib main loop carries
+ * everything: the GStreamer bus, stdin, the IPC socket, D-Bus, libsoup
+ * and the frame timer, which reads terminal signals, refreshes the
+ * position and draws when something changed.
+ */
+module szzl.core.run;
+
+import GLib from gir;
+import GLibUnix from gir;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.events as EV;
+import szzl.core.events;
+import szzl.core.log as LOG;
+import szzl.core.paths as P;
+import szzl.ipc.server as IPC;
+import szzl.library.queue as Q;
+import szzl.library.track as TR;
+import szzl.library.track;
+import szzl.mpris.mpris as MP;
+import szzl.player.engine as PE;
+import szzl.plugin.host as PH;
+import szzl.radio.station as RS;
+import szzl.ui.controller as CTL;
+import szzl.ui.keymap as KM;
+import szzl.ui.render as R;
+import szzl.ui.screen as SC;
+import szzl.ui.term as TERM;
+import szzl.ui.views as VW;
+/* the @lua functions plugins call live here; importing it links them */
+import szzl.plugin.api as API;
+
+/* everything except the terminal: the parts daemon mode also needs */
+setup :: A.App -> [str] -> ()
+setup(app, locations) {
+	var logf = C.get(app.cfg, "log.file");
+	if logf.len() == 0 {
+		P.ensure_dir(P.state_dir());
+		logf = P.state_dir().path_join("szzl.log");
+	}
+	LOG.setup(P.expand_home(logf), C.get(app.cfg, "log.level"));
+	LOG.info("szzl starting");
+	A.set_instance(app);
+	BLT.register(app);
+	app.keymap = KM.build(app.cfg);
+	app.ui.side_pane = C.get_bool(app.cfg, "ui.side_pane");
+	let rproblem = RS.load(app.radio);
+	if rproblem.len() > 0 {
+		A.warn(app, "radio favourites: ${rproblem}");
+	}
+	A.start_player(app);
+	PH.load_all(app);
+	IPC.start(app);
+	MP.start(app);
+	/* the command line: files, directories, playlists, URLs */
+	var added = 0;
+	for loc in locations {
+		added += VW.add_location(app, loc, false);
+	}
+	if added == 0 && locations.len() == 0 {
+		if C.get_bool(app.cfg, "playback.resume_radio") && app.radio.last_url.len() > 0 {
+			A.enqueue(app, TR.radio(app.radio.last_url, app.radio.last_name), false);
+		}
+	}
+	A.emit(app, AppStart);
+	if Q.len(app.queue) > 0 && C.get_bool(app.cfg, "playback.autoplay") {
+		A.next(app, false);
+	}
+}
+
+/* one tick of the frame timer */
+fn tick(app: A.App) -> bool {
+	let sig = TERM.take_signal();
+	if sig != 0 {
+		LOG.info("signal ${sig}: quitting");
+		A.quit(app);
+		return false;
+	}
+	if app.quitting {
+		return false;
+	}
+	match app.player {
+		some p => {
+			if p.state != "stopped" {
+				let pos = PE.position_ms(p);
+				if pos >= 0 && pos != app.position_ms {
+					app.position_ms = pos;
+					app.dirty = true;
+				}
+				if app.duration_ms <= 0 {
+					app.duration_ms = PE.duration_ms(p);
+				}
+				/* remember a local file's length for the queue view and events */
+				if app.duration_ms > 0 && app.queue.pos >= 0 && app.queue.pos < Q.len(app.queue) {
+					let t = app.queue.tracks[app.queue.pos];
+					if t.duration_ms <= 0 && t.kind == Local {
+						t.duration_ms = app.duration_ms;
+					}
+				}
+				if p.state == "playing" && app.vis != "none" {
+					app.dirty = true;
+				}
+			}
+		}
+		none => {}
+	}
+	if app.status.len() > 0 && A.now_us() >= app.status_until {
+		app.status = "".dup();
+		app.dirty = true;
+	}
+	if !app.tui {
+		return true;
+	}
+	if TERM.take_resize() || app.screen.w != TERM.cols() || app.screen.h != TERM.rows() {
+		SC.resize(app.screen, TERM.cols(), TERM.rows());
+		app.dirty = true;
+	}
+	if app.dirty {
+		app.dirty = false;
+		R.frame(app);
+		TERM.write_out(SC.flush(app.screen));
+	}
+	return true;
+}
+
+/* the frame interval in ms (ui.fps, 1..120) */
+fn interval(app: A.App) -> u32 {
+	var fps = C.get_int(app.cfg, "ui.fps");
+	if fps < 1 {
+		fps = 1;
+	}
+	if fps > 120 {
+		fps = 120;
+	}
+	return (1000 / fps) as u32;
+}
+
+/* the interactive player; returns the exit status */
+tui :: A.App -> [str] -> i64
+tui(app, locations) {
+	if !TERM.is_tty() {
+		printerr("szzl: the interface needs a terminal; use `szzl --daemon` or `szzl ctl` instead");
+		return 2;
+	}
+	app.tui = true;
+	SC.resize(app.screen, TERM.cols(), TERM.rows());
+	setup(app, locations);
+	if !TERM.enter() {
+		printerr("szzl: cannot put the terminal in raw mode");
+		return 1;
+	}
+	GLibUnix.fd_add_full(0, 0, .in, \[a = app.ref()](fd, cond) {
+		CTL.input(a, TERM.read_input());
+		if a.dirty && !a.quitting {
+			/* answer keys at once instead of waiting for the next frame */
+			a.dirty = false;
+			R.frame(a);
+			TERM.write_out(SC.flush(a.screen));
+		}
+		return !a.quitting;
+	});
+	GLib.timeout_add(0, interval(app), \[a = app.ref()]() {
+		return tick(a);
+	});
+	app.loop_.run();
+	TERM.leave();
+	LOG.info("szzl stopped");
+	return 0;
+}
+
+/* no interface: plays and listens on IPC and MPRIS until a quit signal */
+daemon :: A.App -> [str] -> i64
+daemon(app, locations) {
+	TERM.watch_signals();
+	setup(app, locations);
+	GLib.timeout_add(0, 250, \[a = app.ref()]() {
+		return tick(a);
+	});
+	app.loop_.run();
+	return 0;
+}

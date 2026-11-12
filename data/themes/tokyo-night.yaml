@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Tokyo Night for szzl. See docs/themes/format.org for what each colour paints.
+name: "Tokyo Night"
+variant: dark
+author: "enkia (palette), szzl (mapping)"
+colors:
+  base: "#1a1b26"
+  mantle: "#16161e"
+  crust: "#13131a"
+  surface0: "#292e42"
+  surface1: "#343a55"
+  surface2: "#414868"
+  overlay0: "#565f89"
+  overlay1: "#737aa2"
+  overlay2: "#9aa5ce"
+  text: "#c0caf5"
+  subtext0: "#a9b1d6"
+  subtext1: "#b4bce0"
+  accent: "#bb9af7"
+  accent2: "#7aa2f7"
+  success: "#9ece6a"
+  warning: "#e0af68"
+  error: "#f7768e"
+spectrum: ["#7dcfff", "#e0af68", "#f7768e"]
+# true: leave the terminal's own background showing through
+transparent: false

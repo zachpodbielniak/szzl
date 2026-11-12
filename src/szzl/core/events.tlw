@@ -1,0 +1,92 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.events - what happened, for everyone who listens.
+ *
+ * The app emits an Event after every change worth knowing about; the UI
+ * redraws, plugins get `szzl.on(name, fn)` callbacks, IPC subscribers a
+ * JSON line and MPRIS a PropertiesChanged. Every event has a stable
+ * dotted name (the plugin and IPC contract, docs/plugins/api.org) and a
+ * flat map of string fields the app fills in (szzl.core.app:event_fields).
+ */
+module szzl.core.events;
+
+type Event =
+	| AppStart
+	| AppQuit
+	| TrackChange { index: i64 }
+	| StateChange { state: own str }
+	| StreamTitle { title: own str }
+	| VolumeChange
+	| Seek { ms: i64 }
+	| QueueChange
+	| QueueEnd
+	| ThemeChange { id: own str }
+	| ConfigChange { key: own str }
+	| Notify { message: own str }
+	| Failure { message: own str }
+	/* a plugin's own event (szzl.emit), delivered to the other plugins */
+	| Custom { name: own str, data: own {str: str} };
+
+/* the event's name in the plugin and IPC contract */
+name :: Event -> own str
+name(e) = match e {
+	AppStart => "app.start".dup(),
+	AppQuit => "app.quit".dup(),
+	TrackChange { .. } => "track.change".dup(),
+	StateChange { .. } => "playback.state".dup(),
+	StreamTitle { .. } => "track.title".dup(),
+	VolumeChange => "volume.change".dup(),
+	Seek { .. } => "playback.seek".dup(),
+	QueueChange => "queue.change".dup(),
+	QueueEnd => "queue.end".dup(),
+	ThemeChange { .. } => "theme.change".dup(),
+	ConfigChange { .. } => "config.change".dup(),
+	Notify { .. } => "notify".dup(),
+	Failure { .. } => "error".dup(),
+	Custom { name, .. } => "plugin.${name}",
+}
+
+/* every built-in event name (szzl events, docs) */
+all_names :: () -> own [str]
+all_names() = ["app.start".dup(), "app.quit".dup(), "track.change".dup(), "playback.state".dup(), "track.title".dup(),
+	"volume.change".dup(), "playback.seek".dup(), "queue.change".dup(), "queue.end".dup(), "theme.change".dup(),
+	"config.change".dup(), "notify".dup(), "error".dup()]
+
+/* the fields the event itself carries; the app adds the current track */
+own_fields :: Event -> own {str: str}
+own_fields(e) {
+	var m: {str: str} = {};
+	match e {
+		TrackChange { index } => {
+			m["index"] = "${index}";
+		}
+		StateChange { state } => {
+			m["state"] = state.dup();
+		}
+		StreamTitle { title } => {
+			m["title"] = title.dup();
+		}
+		Seek { ms } => {
+			m["position_ms"] = "${ms}";
+		}
+		ThemeChange { id } => {
+			m["theme"] = id.dup();
+		}
+		ConfigChange { key } => {
+			m["key"] = key.dup();
+		}
+		Notify { message } => {
+			m["message"] = message.dup();
+		}
+		Failure { message } => {
+			m["message"] = message.dup();
+		}
+		Custom { data, .. } => {
+			for k in data.keys() {
+				m[k] = (data[k] ?? "").dup();
+			}
+		}
+		_ => {}
+	}
+	return m;
+}

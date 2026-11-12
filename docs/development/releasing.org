@@ -1,0 +1,41 @@
+#+title: Releasing and versioning
+#+description: Version numbers in config.mk, annotated git tags, micro/minor/major rules and the merge procedure
+#+authors: Zach Podbielniak
+#+categories: szzl docs development release
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+The version lives in =config.mk= (=VERSION_MAJOR=, =VERSION_MINOR=, =VERSION_MICRO=), and every release on master carries an annotated tag =v<MAJOR>.<MINOR>.<MICRO>= on the commit that sets it. =v0.0.1= is the initial scaffold; =0.0.x= releases lead up to the MVP, and =v0.1.0= marks the MVP (core player and TUI, internet radio, themes and visualizer, Lua plugins with IPC and MPRIS). These rules mirror =AGENTS.md=.
+
+* What bumps what
+- Micro (+1) :: every change landing on master that changes what is built: fixes, small features, options, polish (=fix=, =perf=, small =feat=, =refactor=). Changes touching only docs, tests or tooling (=docs=, =test=, =ci=, =chore=) do not bump; they ride with the next release.
+- Minor (+1, micro to 0) :: a major feature (a new subsystem or front end), a roadmap milestone, or anything incompatible with earlier versions: config keys, the IPC protocol, the plugin API, the theme format, CLI flags or output.
+- Major :: never without the maintainer's decision.
+- =PLUGIN_API_VERSION= (=config.mk=, exposed as =szzl.api_version=) is separate: it changes only with an incompatible change to the plugin contract, and that change is also a minor bump.
+One bump per landing, the highest kind it contains.
+
+* Every landing is released at once
+A landing that changes the build is bumped, tagged and pushed immediately; nothing that changes the build waits on master untagged. Tag only after =make clean all= and =make tests= pass with zero warnings; longer runs (=make DEBUG=1 ASAN=1 tests=, =make test-live=) follow, and fixes they need land as their own micros.
+
+* Merging a branch
+Work happens in a worktree under =trees/= on its own branch. Bump in the merge commit so the tag marks the merge:
+#+begin_src sh
+git merge --no-ff --no-commit feat/x     # resolve conflicts if any
+$EDITOR config.mk                        # bump VERSION_MINOR or VERSION_MICRO
+make clean all && make tests
+git commit                               # the message names the new version
+git tag -a v0.2.0 -m 'v0.2.0'
+git push origin master v0.2.0
+#+end_src
+Fast-forward merges have no commit to hold the bump, so use =--no-ff=. A merge that lands only docs or tests may fast-forward and is not tagged.
+
+* Working directly on master
+Bump =config.mk= in the change's own commit (or the last of a run), tag that commit, push it with the tag.
+
+* Rules for tags
+Tag only a commit whose =config.mk= matches the tag, after its build and tests pass. Never move or delete a pushed tag; a broken release is fixed by the next micro.
+
+* Commit messages
+Conventional Commits: =feat(radio): …=, =fix(ui): …=, =docs: …=, with =!= after the type for breaking changes.

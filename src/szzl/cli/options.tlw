@@ -1,0 +1,212 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.cli.options - the command line.
+ *
+ * Options override the config file for this run; everything else on the
+ * line is a file, directory, playlist or URL to queue, or a subcommand
+ * (szzl.cli.client). parse() is pure, so the rules are tested directly.
+ */
+module szzl.cli.options;
+
+import szzl.core.build_info as BI;
+
+struct Options {
+	/* help, version, license, run, daemon, error */
+	action: own str,
+	config: own str,
+	/* config overrides: key -> value */
+	sets: own {str: str},
+	locations: own [str],
+	/* a subcommand and its arguments (ctl, status, plugins, ...) */
+	sub: own str,
+	sub_args: own [str],
+	error: own str,
+}
+
+/* the subcommands */
+fn is_sub(w: str) -> bool = match w {
+	"ctl" => true,
+	"status" => true,
+	"subscribe" => true,
+	"plugins" => true,
+	"themes" => true,
+	"config" => true,
+	"commands" => true,
+	"events" => true,
+	_ => false,
+}
+
+/* option -> config key for options that take a value */
+fn value_key(opt: str) -> own str = match opt {
+	"-t" => "ui.theme".dup(),
+	"--theme" => "ui.theme".dup(),
+	"--volume" => "audio.volume".dup(),
+	"--repeat" => "playback.repeat".dup(),
+	"--vis" => "ui.visualizer".dup(),
+	"--eq" => "audio.eq_preset".dup(),
+	"--sink" => "audio.sink".dup(),
+	"--log-level" => "log.level".dup(),
+	"--socket" => "ipc.socket".dup(),
+	_ => "".dup(),
+}
+
+/* flag -> (config key, value) for options without a value */
+fn flag_set(opt: str) -> own (str, str) = match opt {
+	"--shuffle" => ("playback.shuffle".dup(), "true".dup()),
+	"--no-plugins" => ("plugins.enabled".dup(), "false".dup()),
+	"--no-ipc" => ("ipc.enabled".dup(), "false".dup()),
+	"--no-mpris" => ("mpris.enabled".dup(), "false".dup()),
+	"--ascii" => ("ui.unicode".dup(), "false".dup()),
+	"--no-autoplay" => ("playback.autoplay".dup(), "false".dup()),
+	_ => ("".dup(), "".dup()),
+}
+
+/* parse argv (without the program name) */
+parse :: [str] -> own Options
+parse(argv) {
+	var o = Options { action = "run".dup(), config = "".dup(), sets = {}, locations = [], sub = "".dup(), sub_args = [], error = "".dup() };
+	var i = 0;
+	var only_files = false;
+	while i < argv.len() {
+		let a = argv[i];
+		if only_files {
+			o.locations.push(a.dup());
+		} else if o.sub.len() > 0 {
+			o.sub_args.push(a.dup());
+		} else if a == "--" {
+			only_files = true;
+		} else if a == "-h" || a == "--help" {
+			o.action = "help".dup();
+		} else if a == "-V" || a == "--version" {
+			o.action = "version".dup();
+		} else if a == "--license" {
+			o.action = "license".dup();
+		} else if a == "-d" || a == "--daemon" {
+			o.action = "daemon".dup();
+		} else if a == "-c" || a == "--config" {
+			if i + 1 >= argv.len() {
+				o.action = "error".dup();
+				o.error = "${a} needs a file".dup();
+				return o;
+			}
+			i += 1;
+			o.config = argv[i].dup();
+		} else if a.starts_with("--config=") {
+			o.config = a[9..];
+		} else if a == "--set" {
+			/* --set key=value: any config key */
+			if i + 1 >= argv.len() || !argv[i + 1].contains("=") {
+				o.action = "error".dup();
+				o.error = "--set needs key=value".dup();
+				return o;
+			}
+			i += 1;
+			let kv = argv[i];
+			let eq = kv.find("=") ?? 0;
+			o.sets[kv[0..eq]] = kv[eq + 1..];
+		} else if value_key(a).len() > 0 {
+			if i + 1 >= argv.len() {
+				o.action = "error".dup();
+				o.error = "${a} needs a value".dup();
+				return o;
+			}
+			i += 1;
+			o.sets[value_key(a)] = argv[i].dup();
+		} else if a.starts_with("--") && a.contains("=") && value_key(a[0..(a.find("=") ?? 0)]).len() > 0 {
+			let eq = a.find("=") ?? 0;
+			o.sets[value_key(a[0..eq])] = a[eq + 1..];
+		} else if a.starts_with("-") && a.len() > 1 {
+			match flag_set(a) {
+				(k, v) => {
+					if k.len() == 0 {
+						o.action = "error".dup();
+						o.error = "unknown option ${a} (szzl --help)";
+						return o;
+					}
+					o.sets[k] = v.dup();
+				}
+			}
+		} else if o.locations.len() == 0 && is_sub(a) {
+			o.sub = a.dup();
+		} else {
+			o.locations.push(a.dup());
+		}
+		i += 1;
+	}
+	return o;
+}
+
+/* --help */
+help :: () -> own str
+help() = """
+	szzl ${BI.VERSION} - Sound-Zone Zen Loader, a terminal music player
+
+	Usage:
+	  szzl [OPTIONS] [FILE|DIR|PLAYLIST|URL ...]
+	  szzl ctl COMMAND [ARGS ...]      run a command in the running szzl
+	  szzl status [--json]             what the running szzl is doing
+	  szzl subscribe [EVENT ...]       print events from the running szzl as JSON lines
+	  szzl commands                    every command, with its arguments and help
+	  szzl events                      every event name plugins and subscribers get
+	  szzl plugins list|trust NAME|untrust NAME|dir
+	  szzl themes                      the themes szzl can find
+	  szzl config defaults|path|keys|check
+
+	Options:
+	  -h, --help             this help
+	  -V, --version          the version
+	      --license          the license (AGPL-3.0-or-later)
+	  -c, --config FILE      the config file (default ~/.config/szzl/config.yaml)
+	  -d, --daemon           no interface: play, and listen on IPC and MPRIS
+	  -t, --theme NAME       theme (ui.theme)
+	      --volume N         start volume 0-100 (audio.volume)
+	      --shuffle          start shuffled (playback.shuffle)
+	      --repeat MODE      off, all or one (playback.repeat)
+	      --vis NAME         visualizer: bars, mirror, wave, dots, none (ui.visualizer)
+	      --eq NAME          equalizer preset (audio.eq_preset)
+	      --sink DESC        GStreamer audio sink (audio.sink)
+	      --socket PATH      control socket (ipc.socket)
+	      --log-level LEVEL  error, warning, info or debug (log.level)
+	      --set KEY=VALUE    any config key
+	      --ascii            no Unicode symbols (ui.unicode: false)
+	      --no-plugins       do not load Lua plugins
+	      --no-ipc           no control socket
+	      --no-mpris         no MPRIS on the session bus
+	      --no-autoplay      queue the arguments without playing
+	  --                     everything after is a location
+
+	Examples:
+	  szzl ~/Music/Coltrane                      play a directory
+	  szzl --shuffle --repeat all ~/Music        everything, shuffled, forever
+	  szzl https://ice.example.com/jazz.mp3      a stream
+	  szzl -t nord --vis mirror night.m3u        a playlist, another look
+	  szzl ctl radio.search "deep house"         search radio in the running szzl
+	  szzl ctl player.next                       skip (as do media keys, via MPRIS)
+	  szzl status --json | yq .track.title       scripts and status bars
+	  szzl subscribe track.change                follow track changes
+	  szzl --daemon ~/Music &                    music without a terminal
+	  szzl plugins trust now-playing             approve a plugin after reading it
+
+	Inside szzl: ? for keys and commands, : for the command line.
+	Docs: https://git.podbielniak.com/zachpodbielniak/szzl (docs/00_index.org)
+	"""
+
+/* --license */
+license :: () -> own str
+license() = """
+	szzl - Sound-Zone Zen Loader
+	Copyright (C) 2026 Zach Podbielniak
+
+	This program is free software: you can redistribute it and/or modify
+	it under the terms of the GNU Affero General Public License as published
+	by the Free Software Foundation, either version 3 of the License, or
+	(at your option) any later version.
+
+	This program is distributed in the hope that it will be useful,
+	but WITHOUT ANY WARRANTY; without even the implied warranty of
+	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+	GNU Affero General Public License for more details.
+
+	You should have received a copy of the GNU Affero General Public License
+	along with this program.  If not, see <https://www.gnu.org/licenses/>.
+	"""

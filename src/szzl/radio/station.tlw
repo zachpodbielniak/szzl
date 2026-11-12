@@ -1,0 +1,202 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.radio.station - internet radio stations, search results and the
+ * favourites file.
+ *
+ * $XDG_DATA_HOME/szzl/radio.yaml holds the favourites and the last
+ * station played (for playback.resume_radio):
+ *
+ *   last:
+ *     url: "https://ice.example/jazz"
+ *     name: "Jazz FM"
+ *   favorites:
+ *     - name: "Jazz FM"
+ *       url: "https://ice.example/jazz"
+ *       country: "GB"
+ *       tags: "jazz,smooth"
+ *       codec: "MP3"
+ *       bitrate: "128"
+ */
+module szzl.radio.station;
+
+import szzl.config.yaml as Y;
+import szzl.core.paths as P;
+import szzl.library.track as TR;
+
+struct Station {
+	name: own str,
+	url: own str,
+	country: own str,
+	tags: own str,
+	codec: own str,
+	bitrate: i64,
+	votes: i64,
+	/* Radio Browser's id, to count a click when it is played */
+	uuid: own str,
+}
+
+struct RadioState {
+	/* the last search and its results */
+	query: own str,
+	results: own [Station],
+	/* a search in flight */
+	busy: bool,
+	favorites: own [Station],
+	last_url: own str,
+	last_name: own str,
+	/* the API server found by discovery ("" until then) */
+	server: own str,
+	/* the favourites file */
+	path: own str,
+}
+
+new :: () -> own RadioState
+new() = RadioState { query = "".dup(), results = [], busy = false, favorites = [], last_url = "".dup(), last_name = "".dup(),
+	server = "".dup(), path = P.data_dir().path_join("radio.yaml") }
+
+copy :: Station -> own Station
+copy(s) = Station { name = s.name.dup(), url = s.url.dup(), country = s.country.dup(), tags = s.tags.dup(),
+	codec = s.codec.dup(), bitrate = s.bitrate, votes = s.votes, uuid = s.uuid.dup() }
+
+/* the queue entry for a station */
+to_track :: Station -> own TR.Track
+to_track(s) {
+	var t = TR.radio(s.url, s.name);
+	t.extra["country"] = s.country.dup();
+	t.extra["tags"] = s.tags.dup();
+	t.extra["codec"] = s.codec.dup();
+	if s.bitrate > 0 {
+		t.extra["bitrate"] = "${s.bitrate * 1000}";
+	}
+	t.extra["source"] = "radio".dup();
+	return t;
+}
+
+/* one line for the list: name, country, codec/bitrate, tags */
+line :: Station -> own str
+line(s) {
+	var meta: [str] = [];
+	if s.country.len() > 0 {
+		meta.push(s.country.dup());
+	}
+	if s.codec.len() > 0 {
+		if s.bitrate > 0 {
+			meta.push("${s.codec} ${s.bitrate}k");
+		} else {
+			meta.push(s.codec.dup());
+		}
+	}
+	if s.tags.len() > 0 {
+		meta.push(s.tags.replace(",", " "));
+	}
+	if meta.len() == 0 {
+		return s.name.dup();
+	}
+	return "${s.name}  ·  ${meta.join("  ·  ")}";
+}
+
+/* is the url a favourite */
+is_favorite :: RadioState -> str -> bool
+is_favorite(r, url) {
+	for f in r.favorites {
+		if f.url == url {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* add or remove a favourite; true when it is now a favourite */
+toggle_favorite :: RadioState -> Station -> bool
+toggle_favorite(r, s) {
+	var keep: [Station] = [];
+	var found = false;
+	for f in r.favorites {
+		if f.url == s.url {
+			found = true;
+		} else {
+			keep.push(copy(f));
+		}
+	}
+	if !found {
+		keep.push(copy(s));
+	}
+	r.favorites = keep;
+	save(r);
+	return !found;
+}
+
+/* the station of the last one played */
+remember_last :: RadioState -> str -> str -> ()
+remember_last(r, url, name) {
+	r.last_url = url.dup();
+	r.last_name = name.dup();
+}
+
+/* the favourites file as YAML */
+to_yaml :: RadioState -> own str
+to_yaml(r) {
+	var b = buf_new();
+	b.push("# szzl radio favourites and last station (written by szzl)\n");
+	if r.last_url.len() > 0 {
+		b.push("last:\n  url: ${Y.quote(r.last_url)}\n  name: ${Y.quote(r.last_name)}\n");
+	}
+	b.push("favorites:\n");
+	if r.favorites.len() == 0 {
+		b.push("  []\n");
+	}
+	for f in r.favorites {
+		b.push("  - name: ${Y.quote(f.name)}\n    url: ${Y.quote(f.url)}\n    country: ${Y.quote(f.country)}\n    tags: ${Y.quote(f.tags)}\n    codec: ${Y.quote(f.codec)}\n    bitrate: ${f.bitrate}\n");
+		if f.uuid.len() > 0 {
+			b.push("    uuid: ${Y.quote(f.uuid)}\n");
+		}
+	}
+	return b.take();
+}
+
+/* read favourites and the last station from YAML text */
+from_yaml :: RadioState -> str -> () ! GError
+from_yaml(r, text) {
+	let m = Y.flatten_text(text)?;
+	r.last_url = (m["last.url"] ?? "").dup();
+	r.last_name = (m["last.name"] ?? "").dup();
+	var favs: [Station] = [];
+	for i in 0..Y.count_of(m, "favorites") {
+		let pre = "favorites.${i}";
+		let url = m["${pre}.url"] ?? "";
+		if url.len() == 0 {
+			continue;
+		}
+		favs.push(Station { name = (m["${pre}.name"] ?? url).dup(), url = url.dup(), country = (m["${pre}.country"] ?? "").dup(),
+			tags = (m["${pre}.tags"] ?? "").dup(), codec = (m["${pre}.codec"] ?? "").dup(),
+			bitrate = (m["${pre}.bitrate"] ?? "0").parse_i64() ?? 0, votes = 0, uuid = (m["${pre}.uuid"] ?? "").dup() });
+	}
+	r.favorites = favs;
+}
+
+/* load the favourites file; problems are returned, not thrown */
+load :: RadioState -> own str
+load(r) {
+	if !file_exists(r.path) {
+		return "".dup();
+	}
+	match read_file(r.path) {
+		ok text => {
+			match from_yaml(r, text) {
+				ok _ => return "".dup(),
+				err e => return "${r.path}: ${e.message}",
+			}
+		}
+		err e => return e.message.dup(),
+	}
+}
+
+/* write the favourites file */
+save :: RadioState -> ()
+save(r) {
+	P.ensure_dir(r.path.dirname());
+	match write_file(r.path, to_yaml(r)) {
+		ok _ => {}
+		err _ => {}
+	}
+}

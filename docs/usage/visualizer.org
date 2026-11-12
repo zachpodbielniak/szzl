@@ -1,0 +1,27 @@
+#+title: Visualizer
+#+description: The spectrum visualizer modes, the zen screen and plugin visualizers
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage visualizer
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+GStreamer's =spectrum= element in the audio filter posts 64 band magnitudes about 30 times a second (=interval= 33 ms, threshold -70 dB). szzl scales them to 0..1 and draws them across the visualizer area (=src/szzl/ui/vis/vis.tlw=). Because most of the energy is in the low bands, columns map to bands on a logarithmic scale over the lower three quarters of the spectrum; a column takes the loudest band it covers.
+
+* Modes
+| Mode | Looks like |
+|------+------------|
+| =bars= | bars from the floor in eighth-blocks (▁▂▃▄▅▆▇█), coloured along the theme's spectrum gradient by height |
+| =mirror= | bars growing up and down from the middle |
+| =wave= | a line (━) through the band levels, joined by vertical strokes |
+| =dots= | one dot (•) per column at its level |
+| =none= | nothing; the area stays for the layout (set =ui.vis_rows: 0= to remove it) |
+| plugin names | visualizers registered by plugins ([[file:../plugins/visualizers.org][plugin visualizers]]) |
+=v= (=vis.next=) cycles through the built-in modes then the plugin ones; =vis.set NAME= picks one; =ui.visualizer= sets the start mode. In ASCII mode (=ui.unicode: false=) bars become =#=.
+
+* Zen
+=V= (=ui.zen=) gives the whole screen to the visualizer with just the now-playing line and seek bar below; =V= or =esc= returns.
+
+* Cost
+While playing with a visualizer, every frame redraws, but the screen writes only the cells that changed. =vis.set none= or a lower =ui.fps= reduces work on slow terminals. When stopped, the visualizer is blank.

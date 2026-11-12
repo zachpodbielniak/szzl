@@ -1,0 +1,443 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.host - loading Lua plugins and calling into them.
+ *
+ * A plugin is ~/.config/szzl/plugins/NAME.lua or NAME/init.lua (or the
+ * same in a plugins.dirs directory). Each gets its own LuaJIT state
+ * (tallow.lua), the sandbox of szzl.plugin.sandbox, the `szzl` API table
+ * (the @lua functions of szzl.plugin.api plus the Lua prelude below) and
+ * its settings from plugins.settings.NAME in the config.
+ *
+ * The prelude keeps a plugin's callbacks in its own state: szzl.on()
+ * stores handlers in a table and the host calls szzl._dispatch(event,
+ * fields) for each event; commands, visualizers and sources work the same
+ * way, so Lua functions never have to cross into C.
+ *
+ * A plugin error is shown on the status line and logged; it never stops
+ * the player or the other plugins.
+ */
+module szzl.plugin.host;
+
+uses lua;
+import tallow.lua as Lua;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.build_info as BI;
+import szzl.core.commands as CM;
+import szzl.core.log as LOG;
+import szzl.core.paths as P;
+import szzl.plugin.sandbox as SB;
+import szzl.plugin.trust as TRU;
+
+struct Plugin {
+	name: own str,
+	path: own str,
+	st: own Lua.LuaState,
+	perms: own [str],
+	/* what it registered */
+	visualizers: own [str],
+	sources: own [str],
+	/* events it listens to ("*" for all), so dispatch skips the others */
+	events: own [str],
+}
+
+/* a plugin file found on disk, loaded or not */
+struct Found {
+	name: own str,
+	path: own str,
+	/* loaded, untrusted, disabled, error: ... */
+	status: own str,
+	perms: own [str],
+	hash: own str,
+}
+
+/*
+ * The Lua side of the API, run in every state before the plugin. The
+ * underscore functions are the host's entry points.
+ */
+let PRELUDE = """
+	local handlers, commands, visualizers, sources, http = {}, {}, {}, {}, {}
+	local http_next = 0
+	szzl = szzl or {}
+	function szzl.on(event, fn)
+		if type(fn) ~= "function" then error("szzl.on: the handler must be a function", 2) end
+		handlers[event] = handlers[event] or {}
+		table.insert(handlers[event], fn)
+		szzl._listen(event)
+	end
+	function szzl._dispatch(event, fields)
+		for _, key in ipairs({event, "*"}) do
+			for _, fn in ipairs(handlers[key] or {}) do
+				local ok, err = pcall(fn, fields, event)
+				if not ok then szzl.log("error in " .. event .. " handler: " .. tostring(err)); szzl.notify(tostring(err)) end
+			end
+		end
+	end
+	function szzl.command(name, fn, help, args)
+		if type(fn) ~= "function" then error("szzl.command: the handler must be a function", 2) end
+		commands[name] = fn
+		szzl._register_command(name, args or "", help or "")
+	end
+	function szzl._run_command(name, args)
+		local fn = commands[name]
+		if not fn then return "error: no such plugin command " .. name end
+		local ok, res = pcall(fn, args)
+		if not ok then return "error: " .. tostring(res) end
+		if res == nil then return "" end
+		return tostring(res)
+	end
+	function szzl.visualizer(name, fn)
+		visualizers[name] = fn
+		szzl._register_visualizer(name)
+	end
+	function szzl._vis(name, w, h, bands)
+		local fn = visualizers[name]
+		if not fn then return {} end
+		local rows = fn(w, h, bands) or {}
+		local out = {}
+		for i = 1, h do out[i] = tostring(rows[i] or "") end
+		return out
+	end
+	function szzl.source(name, search)
+		sources[name] = search
+		szzl._register_source(name)
+	end
+	function szzl._search(name, query)
+		local fn = sources[name]
+		if not fn then return {} end
+		local out = {}
+		for _, item in ipairs(fn(query) or {}) do
+			if type(item) == "table" and item.uri then
+				table.insert(out, item.uri .. "\t" .. (item.title or item.uri) .. "\t" .. (item.artist or ""))
+			end
+		end
+		return out
+	end
+	if szzl._http_get then
+		function szzl.http_get(url, fn)
+			http_next = http_next + 1
+			http[http_next] = fn
+			szzl._http_get(url, http_next)
+		end
+	end
+	function szzl._http_done(id, status, body)
+		local fn = http[id]
+		http[id] = nil
+		if fn then
+			local ok, err = pcall(fn, body, status)
+			if not ok then szzl.notify(tostring(err)) end
+		end
+	end
+	""";
+
+/* the plugin files in the plugin directories: (name, path) */
+fn discover(cfg: C.Config) -> own [Found] {
+	var out: [Found] = [];
+	var seen: {str: bool} = {};
+	for d in P.plugin_dirs(C.get_list(cfg, "plugins.dirs")) {
+		if !dir_exists(d) {
+			continue;
+		}
+		for f in glob"${d}/*.lua" {
+			let name = f.basename().strip_suffix(".lua");
+			if !seen.has(name) {
+				seen[name] = true;
+				out.push(Found { name = name.dup(), path = f.dup(), status = "".dup(), perms = [], hash = "".dup() });
+			}
+		}
+		for f in glob"${d}/*/init.lua" {
+			let name = f.dirname().basename();
+			if !seen.has(name) {
+				seen[name] = true;
+				out.push(Found { name = name.dup(), path = f.dup(), status = "".dup(), perms = [], hash = "".dup() });
+			}
+		}
+	}
+	return out;
+}
+
+/* every plugin on disk with what would happen to it (`szzl plugins list`) */
+survey :: C.Config -> own [Found]
+survey(cfg) {
+	let trust = TRU.load();
+	let disabled = C.get_list(cfg, "plugins.disabled");
+	var out = discover(cfg);
+	for f in out {
+		match read_file(f.path) {
+			ok text => {
+				f.perms = SB.permissions(text);
+				f.hash = TRU.sha256(text);
+				var off = false;
+				for d in disabled {
+					if d == f.name {
+						off = true;
+					}
+				}
+				if off {
+					f.status = "disabled".dup();
+				} else if C.get_bool(cfg, "plugins.require_trust") && !TRU.trusted(trust, f.name, text) {
+					f.status = "untrusted".dup();
+				} else {
+					f.status = "ok".dup();
+				}
+			}
+			err e => {
+				f.status = "error: ${e.message}";
+			}
+		}
+	}
+	return out;
+}
+
+/* the settings of a plugin as Lua source: szzl.settings = { k = "v", ... } */
+fn settings_lua(cfg: C.Config, name: str) -> own str {
+	let s = C.under(cfg, "plugins.settings.${name}.");
+	var b = buf_new();
+	b.push("szzl.settings = {");
+	for k in s.keys() {
+		b.push(" [${lua_quote(k)}] = ${lua_quote(s[k] ?? "")},");
+	}
+	b.push(" }\n");
+	return b.take();
+}
+
+/* a Lua string literal */
+lua_quote :: str -> own str
+lua_quote(s) {
+	var b = buf_new();
+	b.push("\"");
+	for i in 0..s.len() {
+		let ch = s[i];
+		if ch == '"' || ch == '\\' {
+			b.push_byte('\\');
+			b.push_byte(ch);
+		} else if ch == '\n' {
+			b.push("\\n");
+		} else if ch < 32 {
+			b.push("\\${ch as i64:03}");
+		} else {
+			b.push_byte(ch);
+		}
+	}
+	b.push("\"");
+	return b.take();
+}
+
+/* a Lua list of quoted names: "io", "net" */
+fn perm_list(ps: [str]) -> own str {
+	var parts: [str] = [];
+	for p in ps {
+		parts.push(lua_quote(p));
+	}
+	return parts.join(", ");
+}
+
+/* load one plugin file into a fresh state; the error, or "" */
+fn load_one(app: A.App, f: Found) -> own str {
+	let st = Lua.new(f.name);
+	SB.apply(st, f.perms);
+	if !SB.may_net(f.perms) {
+		st.remove(["szzl._http_get"]);
+	}
+	let head = "szzl.name = ${lua_quote(f.name)}\nszzl.api_version = ${BI.PLUGIN_API_VERSION}\nszzl.version = ${lua_quote(BI.VERSION)}\nszzl.permissions = { ${perm_list(f.perms)} }\n${settings_lua(app.cfg, f.name)}";
+	match st.dostring(head, "szzl-prelude") {
+		ok _ => {}
+		err e => return "prelude: ${e.message}",
+	}
+	match st.dostring(PRELUDE, "szzl-prelude") {
+		ok _ => {}
+		err e => return "prelude: ${e.message}",
+	}
+	app.plugins.push(Plugin { name = f.name.dup(), path = f.path.dup(), st = st, perms = [], visualizers = [], sources = [], events = [] });
+	let idx = app.plugins.len() - 1;
+	for pm in f.perms {
+		app.plugins[idx].perms.push(pm.dup());
+	}
+	match app.plugins[idx].st.dofile(f.path) {
+		ok _ => {}
+		err e => {
+			unload(app, f.name);
+			return e.message.dup();
+		}
+	}
+	return "".dup();
+}
+
+/*
+ * load_all: every enabled, trusted plugin. Untrusted ones are named on
+ * the status line with the command that approves them.
+ */
+load_all :: A.App -> ()
+load_all(app) {
+	if !C.get_bool(app.cfg, "plugins.enabled") {
+		return;
+	}
+	var untrusted: [str] = [];
+	for f in survey(app.cfg) {
+		if f.status == "untrusted" {
+			untrusted.push(f.name.dup());
+			continue;
+		}
+		if f.status != "ok" {
+			continue;
+		}
+		let problem = load_one(app, f);
+		if problem.len() > 0 {
+			A.warn(app, "plugin ${f.name}: ${problem}");
+		} else {
+			LOG.info("plugin ${f.name} loaded (permissions: ${f.perms.join(",")})");
+		}
+	}
+	if untrusted.len() > 0 {
+		A.notify(app, "not loaded until trusted: ${untrusted.join(", ")} (szzl plugins trust NAME)");
+	}
+}
+
+/* drop a plugin and everything it registered */
+unload :: A.App -> str -> ()
+unload(app, name) {
+	CM.remove_owner(app.reg, name);
+	var keep: [Plugin] = [];
+	while app.plugins.len() > 0 {
+		let p = app.plugins.pop();
+		if p.name != name {
+			keep.insert(0, p);
+		}
+	}
+	app.plugins = keep;
+	/* bindings a plugin made point at its commands; those now fail politely */
+}
+
+/* unload every plugin and load them again (plugins.reload) */
+reload :: A.App -> ()
+reload(app) {
+	var names: [str] = [];
+	for p in app.plugins {
+		names.push(p.name.dup());
+	}
+	for n in names {
+		unload(app, n);
+	}
+	load_all(app);
+}
+
+/* the plugin named name */
+find :: A.App -> str -> ?Plugin
+find(app, name) {
+	for p in app.plugins {
+		if p.name == name {
+			return some p;
+		}
+	}
+	return none;
+}
+
+/* does plugin p listen to event */
+fn listens(p: Plugin, event: str) -> bool {
+	for e in p.events {
+		if e == event || e == "*" {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* deliver an event to every plugin that listens to it */
+dispatch :: A.App -> str -> {str: str} -> ()
+dispatch(app, event, fields) {
+	for p in app.plugins {
+		if !listens(p, event) {
+			continue;
+		}
+		let st = p.st;
+		match inline lua in st (event, fields) -> () { szzl._dispatch(event, fields) } {
+			ok _ => {}
+			err e => LOG.warning("plugin ${p.name}: ${e.message}"),
+		}
+	}
+}
+
+/* run a plugin's command */
+run_command :: A.App -> str -> str -> [str] -> own str
+run_command(app, plugin, name, args) {
+	match find(app, plugin) {
+		some p => {
+			let st = p.st;
+			return match inline lua in st (name, args) -> str { return szzl._run_command(name, args) } {
+				ok r => r,
+				err e => "error: ${e.message}",
+			};
+		}
+		none => return "error: plugin ${plugin} is not loaded",
+	}
+}
+
+/* the rows a plugin visualizer draws for this frame */
+visualize :: A.App -> str -> i64 -> i64 -> [f64] -> own [str]
+visualize(app, vis, w, h, bands) {
+	for p in app.plugins {
+		for v in p.visualizers {
+			if v == vis {
+				let st = p.st;
+				return match inline lua in st (vis, w, h, bands) -> [str] { return szzl._vis(vis, w, h, bands) } {
+					ok rows => rows,
+					err e => [e.message.dup()],
+				};
+			}
+		}
+	}
+	return [];
+}
+
+/* every visualizer plugins registered */
+visualizer_names :: A.App -> own [str]
+visualizer_names(app) {
+	var out: [str] = [];
+	for p in app.plugins {
+		for v in p.visualizers {
+			out.push(v.dup());
+		}
+	}
+	return out;
+}
+
+/* search a plugin source: lines "uri\ttitle\tartist" */
+search_source :: A.App -> str -> str -> own [str] ! GError
+search_source(app, source, q) {
+	for p in app.plugins {
+		for s in p.sources {
+			if s == source {
+				let st = p.st;
+				return inline lua in st (source, q) -> [str] { return szzl._search(source, q) }?;
+			}
+		}
+	}
+	fail("no source named ${source}");
+}
+
+/* every source plugins registered */
+source_names :: A.App -> own [str]
+source_names(app) {
+	var out: [str] = [];
+	for p in app.plugins {
+		for s in p.sources {
+			out.push(s.dup());
+		}
+	}
+	return out;
+}
+
+/* hand a finished HTTP request back to the plugin that asked */
+http_done :: A.App -> str -> i64 -> i64 -> str -> ()
+http_done(app, plugin, id, status, body) {
+	match find(app, plugin) {
+		some p => {
+			let st = p.st;
+			match inline lua in st (id, status, body) -> () { szzl._http_done(id, status, body) } {
+				ok _ => {}
+				err e => A.warn(app, "plugin ${plugin}: ${e.message}"),
+			}
+		}
+		none => {}
+	}
+}

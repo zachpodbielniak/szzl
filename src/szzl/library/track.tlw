@@ -1,0 +1,168 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.library.track - one playable item: a local file, a stream URL or
+ * a radio station. Tags fill in as GStreamer reports them; until then the
+ * title is derived from the file name or URL.
+ */
+module szzl.library.track;
+
+import GLib from gir;
+
+/* what a track is; decides seeking and how the title is shown */
+type Kind = Local | Stream | Radio;
+
+struct Track {
+	/* what GStreamer plays: file:// or http(s):// */
+	uri: own str,
+	title: own str,
+	artist: own str,
+	album: own str,
+	/* milliseconds, 0 while unknown (always for live streams) */
+	duration_ms: i64,
+	kind: Kind,
+	/* a radio station's name, or a stream's current song (ICY title) */
+	station: own str,
+	now: own str,
+	/* free-form extras: codec, bitrate, country, tags, the source name */
+	extra: own {str: str},
+}
+
+/* an absolute path or URL -> a playable URI */
+to_uri :: str -> own str
+to_uri(p) {
+	if p.contains("://") {
+		return p.dup();
+	}
+	var abs = p.dup();
+	if !p.starts_with("/") {
+		abs = GLib.get_current_dir().path_join(p);
+	}
+	return match GLib.filename_to_uri(abs, none) {
+		ok u => u,
+		err _ => "file://${abs}",
+	};
+}
+
+/* the readable name of a URI's last path element, extension removed */
+title_from_uri :: str -> own str
+title_from_uri(uri) {
+	var s = uri.dup();
+	if s.starts_with("file://") {
+		match GLib.filename_from_uri(uri) {
+			ok f => {
+				s = f.dup();
+			}
+			err _ => {}
+		}
+	}
+	var base = s.basename();
+	if base.len() == 0 {
+		return uri.dup();
+	}
+	match base.rfind(".") {
+		some i => {
+			if i > 0 && base.len() - i <= 5 {
+				base = base[0..i];
+			}
+		}
+		none => {}
+	}
+	let unescaped = GLib.uri_unescape_string(base, none) ?? base.dup();
+	return unescaped.replace("_", " ");
+}
+
+/* a track for a path or URL, title guessed from the name */
+from_location :: str -> own Track
+from_location(loc) {
+	let uri = to_uri(loc);
+	var kind: Kind = Local;
+	if !uri.starts_with("file://") {
+		kind = Stream;
+	}
+	return Track { uri = uri.dup(), title = title_from_uri(uri), artist = "".dup(), album = "".dup(), duration_ms = 0,
+		kind = kind, station = "".dup(), now = "".dup(), extra = {} };
+}
+
+/* a radio station */
+radio :: str -> str -> own Track
+radio(url, name) = Track { uri = url.dup(), title = name.dup(), artist = "".dup(), album = "".dup(), duration_ms = 0,
+	kind = Radio, station = name.dup(), now = "".dup(), extra = {} }
+
+/* a copy (queues and views keep their own) */
+copy :: Track -> own Track
+copy(t) {
+	var ex: {str: str} = {};
+	for k in t.extra.keys() {
+		ex[k] = (t.extra[k] ?? "").dup();
+	}
+	return Track { uri = t.uri.dup(), title = t.title.dup(), artist = t.artist.dup(), album = t.album.dup(),
+		duration_ms = t.duration_ms, kind = t.kind, station = t.station.dup(), now = t.now.dup(), extra = ex };
+}
+
+/* can the player seek in it */
+seekable :: Track -> bool
+seekable(t) = match t.kind {
+	Local => true,
+	_ => t.duration_ms > 0,
+}
+
+/* "Artist - Title", the station and its song, or the title */
+display :: Track -> own str
+display(t) {
+	if t.kind == Radio {
+		if t.now.len() > 0 {
+			return "${t.station} | ${t.now}";
+		}
+		return t.station.dup();
+	}
+	if t.now.len() > 0 {
+		return t.now.dup();
+	}
+	if t.artist.len() > 0 {
+		return "${t.artist} - ${t.title}";
+	}
+	return t.title.dup();
+}
+
+/* the kind as a word (events, IPC, plugins) */
+kind_name :: Track -> own str
+kind_name(t) = match t.kind {
+	Local => "local".dup(),
+	Stream => "stream".dup(),
+	Radio => "radio".dup(),
+}
+
+/* the fields plugins and IPC see */
+fields :: Track -> own {str: str}
+fields(t) {
+	var m: {str: str} = {};
+	m["uri"] = t.uri.dup();
+	m["title"] = t.title.dup();
+	m["artist"] = t.artist.dup();
+	m["album"] = t.album.dup();
+	m["duration_ms"] = "${t.duration_ms}";
+	m["kind"] = kind_name(t);
+	m["station"] = t.station.dup();
+	m["now"] = t.now.dup();
+	m["display"] = display(t);
+	for k in t.extra.keys() {
+		m["extra.${k}"] = (t.extra[k] ?? "").dup();
+	}
+	return m;
+}
+
+/* m:ss or h:mm:ss */
+format_ms :: i64 -> own str
+format_ms(ms) {
+	var s = ms / 1000;
+	if s < 0 {
+		s = 0;
+	}
+	let h = s / 3600;
+	let m = (s % 3600) / 60;
+	let sec = s % 60;
+	if h > 0 {
+		return "${h}:${m:02}:${sec:02}";
+	}
+	return "${m}:${sec:02}";
+}

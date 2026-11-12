@@ -1,0 +1,25 @@
+#+title: Themes
+#+description: Colour themes in szzl: the format, the bundled themes and writing your own
+#+authors: Zach Podbielniak
+#+categories: szzl docs themes
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+A theme is a small YAML file of semantic colours in the Catppuccin style (background layers, surfaces, muted and plain text, two accents, three states and a spectrum gradient). Catppuccin Mocha is the default and is compiled into the binary, so szzl always has a theme. Themes switch live: =t= opens a picker that previews as you move, =theme.set NAME= and =theme.next= change it, =ui.theme= sets it at start. szzl draws in 24-bit colour.
+
+* Pages
+- [[file:format.org][Format]] :: every colour role and what it paints.
+- [[file:bundled.org][Bundled themes]] :: the nine themes shipped with szzl.
+- [[file:writing-a-theme.org][Writing a theme]] :: making and testing your own.
+
+* Where themes come from
+Searched in order, the first =NAME.yaml= wins:
+1. =~/.config/szzl/themes/= (yours; a file named like a bundled theme overrides it)
+2. =$(PREFIX)/share/szzl/themes/= (installed)
+3. the source tree's =data/themes/= (uninstalled builds)
+4. built-in Catppuccin Mocha
+=szzl themes= lists every name found.
+
+Back to [[file:../00_index.org][the documentation index]].

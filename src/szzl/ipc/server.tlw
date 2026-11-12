@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ipc.server - the control socket ($XDG_RUNTIME_DIR/szzl.sock).
+ *
+ * Anything that can write a line to a Unix socket can drive szzl:
+ * `szzl ctl`, scripts (socat, nc -U), cmacs (docs/ipc/emacs.org), other
+ * programs. Requests run through the same command registry as keys;
+ * subscribed clients get every event as a JSON line
+ * (szzl.ipc.protocol). The socket is mode 0600.
+ */
+module szzl.ipc.server;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.commands as CM;
+import szzl.core.paths as P;
+import szzl.ipc.protocol as PR;
+import szzl.library.queue as Q;
+import szzl.library.track as TR;
+
+extern include "szzl-ipc.h";
+
+struct Server {
+	/* the socket path while listening ("" when not) */
+	path: own str,
+	/* subscribed client -> event names joined by "," ("" for all) */
+	subs: own {i64: str},
+}
+
+new :: () -> own Server
+new() = Server { path = "".dup(), subs = {} }
+
+/* the socket path from the config (empty: the default) */
+socket_path :: C.Config -> own str
+socket_path(cfg) {
+	let p = C.get(cfg, "ipc.socket");
+	if p.len() > 0 {
+		return P.expand_home(p);
+	}
+	return P.socket_path();
+}
+
+/* the status object (also `szzl status --json`) */
+status_json :: A.App -> own str
+status_json(app) {
+	var m: {str: str} = {};
+	m["state"] = A.state(app);
+	m["volume"] = "${A.volume(app)}";
+	m["muted"] = "${A.muted(app)}";
+	m["position_ms"] = "${app.position_ms}";
+	m["duration_ms"] = "${app.duration_ms}";
+	m["shuffle"] = "${app.queue.shuffle}";
+	m["repeat"] = Q.repeat_name(app.queue.repeat);
+	m["theme"] = app.theme.id.dup();
+	m["eq"] = app.eq_preset.dup();
+	m["visualizer"] = app.vis.dup();
+	m["queue_length"] = "${Q.len(app.queue)}";
+	m["queue_position"] = "${app.queue.pos}";
+	match Q.current(app.queue) {
+		some t => {
+			let f = TR.fields(t);
+			for k in f.keys() {
+				m["track.${k}"] = (f[k] ?? "").dup();
+			}
+		}
+		none => {}
+	}
+	return PR.map_json(m);
+}
+
+/* the commands as JSON objects */
+fn commands_json(app: A.App) -> own str {
+	var parts: [str] = [];
+	for n in app.reg.order {
+		match app.reg.cmds[n] {
+			some c => parts.push("{\"name\": ${PR.str_json(c.name)}, \"args\": ${PR.str_json(c.args)}, \"help\": ${PR.str_json(c.help)}, \"owner\": ${PR.str_json(c.owner)}}"),
+			none => {}
+		}
+	}
+	return "[${parts.join(", ")}]";
+}
+
+/* the reply to one request line from client id */
+handle :: A.App -> i64 -> str -> own str
+handle(app, id, line) {
+	let r = PR.parse(line);
+	if r.kind == "invalid" {
+		return PR.error_reply(r.cmd);
+	}
+	if r.kind == "status" {
+		return "{\"ok\": true, \"status\": ${status_json(app)}}";
+	}
+	if r.kind == "commands" {
+		return "{\"ok\": true, \"commands\": ${commands_json(app)}}";
+	}
+	if r.kind == "subscribe" {
+		app.ipc.subs[id] = r.events.join(",");
+		return "{\"ok\": true, \"subscribed\": ${PR.list_json(r.events)}}";
+	}
+	var res = "".dup();
+	if r.kind == "line" {
+		res = A.run_line(app, r.cmd);
+	} else {
+		res = A.run(app, r.cmd, r.args);
+	}
+	if CM.failed(res) {
+		return PR.error_reply(res[7..]);
+	}
+	return PR.ok_result(res);
+}
+
+/* the C side's hooks (src/c/szzl-ipc.h) */
+fn listen_c(path: str, on_line: own fn(i64, str) -> own str, on_close: own fn(i64) -> ()) -> own str = inline c (path, on_line, on_close) -> own str {
+	gchar *err = szzl_ipc_listen(path, on_line, on_close);
+
+	return err != NULL ? err : g_strdup("");
+}
+
+fn send_c(id: i64, line: str) -> bool = inline c (id, line) -> bool {
+	return szzl_ipc_send(id, line);
+}
+
+/* start listening (ipc.enabled); problems go to the status line */
+start :: A.App -> ()
+start(app) {
+	if !C.get_bool(app.cfg, "ipc.enabled") {
+		return;
+	}
+	let path = socket_path(app.cfg);
+	P.ensure_dir(path.dirname());
+	let err = listen_c(path, \[a = app.ref()](id, line) {
+		return handle(a, id, line);
+	}, \[a = app.ref()](id) {
+		a.ipc.subs.remove(id);
+	});
+	if err.len() > 0 {
+		A.warn(app, "ipc: ${err}");
+		return;
+	}
+	app.ipc.path = path.dup();
+}
+
+/* send an event to its subscribers */
+broadcast :: A.App -> str -> {str: str} -> ()
+broadcast(app, name, fields) {
+	if app.ipc.subs.len() == 0 {
+		return;
+	}
+	let line = PR.event_line(name, fields);
+	var gone: [i64] = [];
+	for id in app.ipc.subs.keys() {
+		let want = app.ipc.subs[id] ?? "";
+		var match_ = want.len() == 0;
+		for w in want.split(",") {
+			if w == name {
+				match_ = true;
+			}
+		}
+		if match_ && !send_c(id, line) {
+			gone.push(id);
+		}
+	}
+	for id in gone {
+		app.ipc.subs.remove(id);
+	}
+}
+
+/* stop listening and remove the socket */
+stop :: A.App -> ()
+stop(app) {
+	if app.ipc.path.len() == 0 {
+		return;
+	}
+	inline c () -> () {
+		szzl_ipc_stop();
+	};
+	app.ipc.path = "".dup();
+}
+
+/*
+ * request: the client side. Sends one JSON line to the socket and prints
+ * `lines` reply lines (-1: until the socket closes, for subscribe).
+ */
+request :: str -> str -> i64 -> () ! GError
+request(path, line, lines) {
+	let err = inline c (path, line, lines) -> own str {
+		gchar *e = szzl_ipc_request(path, line, lines);
+
+		return e != NULL ? e : g_strdup("");
+	};
+	if err.len() > 0 {
+		fail(err);
+	}
+}

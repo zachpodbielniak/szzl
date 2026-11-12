@@ -1,0 +1,61 @@
+#+title: Playlists
+#+description: The playlist formats szzl reads and writes (M3U, PLS, YAML), and saving and loading the queue
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage playlists
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl reads and writes three formats, chosen by file extension (=src/szzl/playlist/=): extended M3U (=.m3u=, =.m3u8=), PLS (=.pls=) and its own YAML (=.yaml=, =.yml=). A playlist given on the command line, added with =queue.add= or opened in the browser is expanded into tracks; relative entries resolve against the playlist's directory.
+
+* M3U and M3U8
+#+begin_example
+#EXTM3U
+#EXTINF:245,Miles Davis - So What
+kob/01 So What.flac
+#EXTINF:-1,Groove Salad
+https://ice6.somafm.com/groovesalad-128-mp3
+#+end_example
+- =#EXTINF:SECONDS,TEXT= sets the duration (=-1= for streams) and, when TEXT contains " - ", the artist and title.
+- Other =#= lines and blank lines are ignored.
+- Written by szzl with =#EXTINF= for every track and full URIs.
+
+* PLS
+#+begin_example
+[playlist]
+File1=https://ice6.somafm.com/groovesalad-128-mp3
+Title1=Groove Salad
+Length1=-1
+NumberOfEntries=1
+Version=2
+#+end_example
+Entries are read in =FileN= order whatever order they appear in; =TitleN= and =LengthN= are optional. Many radio stations publish PLS files: =szzl https://example.com/station.pls= does not expand a remote PLS (only local playlist files are read), so download it or give the stream URL.
+
+* YAML
+#+begin_src yaml
+name: "Late night"
+tracks:
+  - ~/Music/Miles Davis/Kind of Blue/        # a directory: every track in it
+  - uri: "https://ice6.somafm.com/groovesalad-128-mp3"
+    title: "Groove Salad"
+    kind: radio
+  - path: "~/Music/one.flac"
+    artist: "Someone"
+    album: "Something"
+#+end_src
+- =name= becomes the queue's name when the queue was empty.
+- A plain string entry is a path or URL; a directory expands to its tracks (sorted by path).
+- A mapping takes =uri= or =path= (=~= expanded), and optional =title=, =artist=, =album= and =kind= (=local=, =stream=, =radio=; =radio= makes it a station whose title is the station name).
+- A list of only plain strings is also accepted: =tracks: [a.flac, b.flac]=.
+szzl writes every entry as a mapping with =uri=, =title=, =artist=, =album= (when set) and =kind=.
+
+* Saving and loading
+#+begin_src sh
+:queue.save evening              # ~/.local/share/szzl/playlists/evening.yaml
+:queue.save evening.m3u          # same directory, M3U
+:queue.save ~/Music/best.pls     # a path: written there
+:queue.load ~/Music/best.pls     # replace the queue with it and play
+:queue.add ~/Music/best.pls      # append it
+#+end_src
+=w= asks for a name and saves, =o= asks for a path or URL and adds it. =queue.save= creates missing directories.

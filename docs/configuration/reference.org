@@ -1,0 +1,625 @@
+#+title: Configuration reference
+#+description: Every szzl configuration key: type, default, values, effect and an example
+#+authors: Zach Podbielniak
+#+categories: szzl configuration reference
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+This page lists every key of =src/szzl/config/schema.tlw=, the single source of truth the loader validates against (=szzl config keys= prints the same list, =szzl config defaults= writes it as YAML). Keys are written in YAML nested by their dotted name: =ui.theme= is =theme:= under =ui:=. A value of the wrong type is reported and the default is used; an unknown key is reported and kept, so plugins can read it with =szzl.config()=. The check script =tests/support/check-docs.sh= requires a heading here for every schema key.
+
+Types: =str= (text), =int= (integer), =bool= (=true= / =false=), =list= (a YAML sequence; a comma-separated string is also accepted), =enum:a|b= (one of the listed words).
+
+* audio: sound, volume, equalizer, seeking
+:PROPERTIES:
+:CUSTOM_ID: audio
+:END:
+
+*** audio.volume
+- Type :: =int=
+- Default :: =70=
+- Values :: an integer 0-100 (clamped)
+- Since :: 0.1.0
+
+Start volume, 0-100. The volume is applied on a cubic curve (volume.set 50 is about 12.5% of full amplitude), which is what ears hear as even steps. Changed at run time with volume.up, volume.down, volume.set, MPRIS Volume.
+
+#+begin_src yaml
+audio:
+  volume: 140
+#+end_src
+
+*** audio.volume_step
+- Type :: =int=
+- Default :: =5=
+- Values :: an integer
+- Since :: 0.1.0
+
+How much volume.up / volume.down change the volume.
+
+#+begin_src yaml
+audio:
+  volume_step: 10
+#+end_src
+
+*** audio.muted
+- Type :: =bool=
+- Default :: =false=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Start muted.
+
+#+begin_src yaml
+audio:
+  muted: true
+#+end_src
+
+*** audio.sink
+- Type :: =str=
+- Default :: (empty)
+- Values :: any text
+- Since :: 0.1.0
+
+GStreamer audio sink description, e.g. "pulsesink" or "alsasink device=hw:1" (empty: autoaudiosink). Any GStreamer bin description works; it is built with gst_parse_bin_from_description and set as playbin3 audio-sink. A description that does not parse stops audio with an error on the status line (szzl keeps running without sound). fakesink sync=true is useful for tests.
+
+#+begin_src yaml
+audio:
+  sink: "pulsesink"
+#+end_src
+
+*** audio.eq_preset
+- Type :: =str=
+- Default :: =flat=
+- Values :: any text
+- Since :: 0.1.0
+
+Equalizer preset at start (flat, rock, pop, jazz, classical, bass, treble, vocal, electronic, loudness, late-night, podcast, custom). Applied to the equalizer-10bands element at start; eq.next, eq.set and the E picker change it. Needs gstreamer1-plugins-good; without it szzl warns and plays without EQ.
+
+#+begin_src yaml
+audio:
+  eq_preset: rock
+#+end_src
+
+*** audio.eq_custom
+- Type :: =list=
+- Default :: =[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]=
+- Values :: a list of strings
+- Since :: 0.1.0
+
+The ten bands of the custom preset in dB (-24..12), 29 Hz to 15 kHz. Ten numbers, one per band (29, 59, 119, 237, 474, 947 Hz, 1.9, 3.8, 7.5, 15 kHz); missing bands are 0, values are clamped to -24..12.
+
+#+begin_src yaml
+audio:
+  eq_custom: [4, 3, 0, 0, -1, 0, 1, 2, 3, 3]
+#+end_src
+
+*** audio.seek_step
+- Type :: =int=
+- Default :: =5=
+- Values :: an integer
+- Since :: 0.1.0
+
+Seconds moved by player.seek_forward / player.seek_back.
+
+#+begin_src yaml
+audio:
+  seek_step: 10
+#+end_src
+
+*** audio.seek_step_large
+- Type :: =int=
+- Default :: =30=
+- Values :: an integer
+- Since :: 0.1.0
+
+Seconds moved by player.seek_forward_large / player.seek_back_large.
+
+#+begin_src yaml
+audio:
+  seek_step_large: 60
+#+end_src
+
+* playback: shuffle, repeat, start-up
+:PROPERTIES:
+:CUSTOM_ID: playback
+:END:
+
+*** playback.shuffle
+- Type :: =bool=
+- Default :: =false=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Start with shuffle on.
+
+#+begin_src yaml
+playback:
+  shuffle: true
+#+end_src
+
+*** playback.repeat
+- Type :: =enum:off|all|one=
+- Default :: =off=
+- Values :: one of =off=, =all=, =one=
+- Since :: 0.1.0
+
+Start repeat mode. off stops at the end of the queue, all wraps around, one replays the current track when it ends by itself (a key press still moves on).
+
+#+begin_src yaml
+playback:
+  repeat: one
+#+end_src
+
+*** playback.autoplay
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Start playing the first track given on the command line. With locations on the command line (or playback.resume_radio), the first queued track starts playing.
+
+#+begin_src yaml
+playback:
+  autoplay: false
+#+end_src
+
+*** playback.resume_radio
+- Type :: =bool=
+- Default :: =false=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Play the last radio station at start when nothing else is given. Only applies when szzl starts with no locations. The last station is remembered in $XDG_DATA_HOME/szzl/radio.yaml.
+
+#+begin_src yaml
+playback:
+  resume_radio: true
+#+end_src
+
+* ui: the terminal interface
+:PROPERTIES:
+:CUSTOM_ID: ui
+:END:
+
+*** ui.theme
+- Type :: =str=
+- Default :: =catppuccin-mocha=
+- Values :: any text
+- Since :: 0.1.0
+
+Theme name (a file name in a themes directory, without .yaml). Searched in ~/.config/szzl/themes, then $(PKGDATADIR)/themes, then the source tree data/themes; Catppuccin Mocha is compiled in as the fallback.
+
+#+begin_src yaml
+ui:
+  theme: nord
+#+end_src
+
+*** ui.visualizer
+- Type :: =str=
+- Default :: =bars=
+- Values :: any text
+- Since :: 0.1.0
+
+Visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer. Plugin visualizers registered with szzl.visualizer() are also valid names.
+
+#+begin_src yaml
+ui:
+  visualizer: mirror
+#+end_src
+
+*** ui.vis_rows
+- Type :: =int=
+- Default :: =6=
+- Values :: an integer
+- Since :: 0.1.0
+
+Height of the visualizer in rows. Capped at a third of the terminal height. 0 hides the visualizer in the normal layout.
+
+#+begin_src yaml
+ui:
+  vis_rows: 12
+#+end_src
+
+*** ui.fps
+- Type :: =int=
+- Default :: =30=
+- Values :: an integer
+- Since :: 0.1.0
+
+Frames per second while playing (redraws are skipped when nothing changed). Clamped to 1..120. The frame timer also polls the position and terminal signals, so very low values make the time display coarse.
+
+#+begin_src yaml
+ui:
+  fps: 60
+#+end_src
+
+*** ui.side_pane
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Show the signal-chain side pane. Only shown when the terminal is at least 70 columns wide and not in the compact tier. Toggled with b (ui.side_pane).
+
+#+begin_src yaml
+ui:
+  side_pane: false
+#+end_src
+
+*** ui.side_pane_width
+- Type :: =int=
+- Default :: =28=
+- Values :: an integer
+- Since :: 0.1.0
+
+Width of the side pane in columns. Never more than half the terminal width.
+
+#+begin_src yaml
+ui:
+  side_pane_width: 56
+#+end_src
+
+*** ui.hints
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Show the key hint line at the bottom. When false the status line moves to the last row.
+
+#+begin_src yaml
+ui:
+  hints: false
+#+end_src
+
+*** ui.unicode
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Draw with Unicode blocks and symbols (false: ASCII only). ASCII mode replaces blocks, arrows, the seek knob and box corners with # - | + > and similar. --ascii sets it to false.
+
+#+begin_src yaml
+ui:
+  unicode: false
+#+end_src
+
+*** ui.title
+- Type :: =str=
+- Default :: =szzl=
+- Values :: any text
+- Since :: 0.1.0
+
+Text at the left of the title bar.
+
+#+begin_src yaml
+ui:
+  title: "♫ zen"
+#+end_src
+
+*** ui.time_remaining
+- Type :: =bool=
+- Default :: =false=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Show the time left instead of the time played.
+
+#+begin_src yaml
+ui:
+  time_remaining: true
+#+end_src
+
+* library: local music
+:PROPERTIES:
+:CUSTOM_ID: library
+:END:
+
+*** library.dirs
+- Type :: =list=
+- Default :: =[~/Music]=
+- Values :: a list of strings
+- Since :: 0.1.0
+
+Music directories offered by the browser and used when szzl starts without arguments. The browser (3 / view.browse) opens the first directory. ~ is expanded.
+
+#+begin_src yaml
+library:
+  dirs: ["~/Music", "/srv/music"]
+#+end_src
+
+*** library.extensions
+- Type :: =list=
+- Default :: =[mp3, flac, ogg, oga, opus, m4a, aac, wav, wv, ape, mka, webm, mp4, aiff, alac]=
+- Values :: a list of strings
+- Since :: 0.1.0
+
+File extensions treated as audio. Compared case-insensitively against the end of the file name.
+
+#+begin_src yaml
+library:
+  extensions: [mp3, flac, opus]
+#+end_src
+
+*** library.recursive
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Descend into subdirectories when adding a directory.
+
+#+begin_src yaml
+library:
+  recursive: false
+#+end_src
+
+*** library.sort
+- Type :: =enum:path|name|none=
+- Default :: =path=
+- Values :: one of =path=, =name=, =none=
+- Since :: 0.1.0
+
+Order of tracks added from a directory (queue.add, the browser, YAML playlist directory entries): =path= sorts by the full path (albums in track order when files are numbered), =name= by file name across directories, =none= keeps the order the filesystem returned.
+
+#+begin_src yaml
+library:
+  sort: none
+#+end_src
+
+* radio: Radio Browser
+:PROPERTIES:
+:CUSTOM_ID: radio
+:END:
+
+*** radio.api
+- Type :: =str=
+- Default :: =https://de1.api.radio-browser.info=
+- Values :: any text
+- Since :: 0.1.0
+
+Radio Browser API server. Any Radio Browser mirror works (de1, fi1, nl1 ... .api.radio-browser.info). A trailing / is stripped.
+
+#+begin_src yaml
+radio:
+  api: "https://fi1.api.radio-browser.info"
+#+end_src
+
+*** radio.limit
+- Type :: =int=
+- Default :: =100=
+- Values :: an integer
+- Since :: 0.1.0
+
+Stations per search.
+
+#+begin_src yaml
+radio:
+  limit: 200
+#+end_src
+
+*** radio.hide_broken
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Skip stations Radio Browser marks as broken.
+
+#+begin_src yaml
+radio:
+  hide_broken: false
+#+end_src
+
+*** radio.order
+- Type :: =enum:votes|clickcount|name|bitrate=
+- Default :: =votes=
+- Values :: one of =votes=, =clickcount=, =name=, =bitrate=
+- Since :: 0.1.0
+
+Order of search results. name sorts ascending; the others descending (most first).
+
+#+begin_src yaml
+radio:
+  order: bitrate
+#+end_src
+
+*** radio.country
+- Type :: =str=
+- Default :: (empty)
+- Values :: any text
+- Since :: 0.1.0
+
+ISO 3166 country code that narrows every search (empty: worldwide). Not applied to radio.country searches, which choose the country themselves.
+
+#+begin_src yaml
+radio:
+  country: DE
+#+end_src
+
+*** radio.user_agent
+- Type :: =str=
+- Default :: =szzl=
+- Values :: any text
+- Since :: 0.1.0
+
+User-Agent sent to Radio Browser. Set on the shared libsoup session, so plugin http_get requests send it too.
+
+#+begin_src yaml
+radio:
+  user_agent: "szzl/0.1"
+#+end_src
+
+* plugins: Lua plugins
+:PROPERTIES:
+:CUSTOM_ID: plugins
+:END:
+
+*** plugins.enabled
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Load Lua plugins. --no-plugins sets it to false.
+
+#+begin_src yaml
+plugins:
+  enabled: false
+#+end_src
+
+*** plugins.dirs
+- Type :: =list=
+- Default :: (empty)
+- Values :: a list of strings
+- Since :: 0.1.0
+
+Extra plugin directories (the config directory's plugins/ is always searched).
+
+#+begin_src yaml
+plugins:
+  dirs: ["~/src/szzl-plugins"]
+#+end_src
+
+*** plugins.disabled
+- Type :: =list=
+- Default :: (empty)
+- Values :: a list of strings
+- Since :: 0.1.0
+
+Plugin names never loaded.
+
+#+begin_src yaml
+plugins:
+  disabled: [notify-send]
+#+end_src
+
+*** plugins.require_trust
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Load only plugins whose SHA-256 was approved with `szzl plugins trust`. Turning this off runs every plugin found; only do it on a machine where nobody else can write to your plugin directories.
+
+#+begin_src yaml
+plugins:
+  require_trust: false
+#+end_src
+
+* ipc: the control socket
+:PROPERTIES:
+:CUSTOM_ID: ipc
+:END:
+
+*** ipc.enabled
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Listen on the control socket. --no-ipc sets it to false. Without the socket, szzl ctl, status and subscribe cannot reach this instance.
+
+#+begin_src yaml
+ipc:
+  enabled: false
+#+end_src
+
+*** ipc.socket
+- Type :: =str=
+- Default :: (empty)
+- Values :: any text
+- Since :: 0.1.0
+
+Socket path (empty: $XDG_RUNTIME_DIR/szzl.sock). Also settable with --socket or the SZZL_SOCKET environment variable (used when this key is empty). The socket is mode 0600; a stale socket file is replaced.
+
+#+begin_src yaml
+ipc:
+  socket: "~/.cache/szzl.sock"
+#+end_src
+
+* mpris: desktop media integration
+:PROPERTIES:
+:CUSTOM_ID: mpris
+:END:
+
+*** mpris.enabled
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.1.0
+
+Publish org.mpris.MediaPlayer2.szzl on the session bus. --no-mpris sets it to false. A second szzl does not queue for the bus name.
+
+#+begin_src yaml
+mpris:
+  enabled: false
+#+end_src
+
+* log: the log file
+:PROPERTIES:
+:CUSTOM_ID: log
+:END:
+
+*** log.level
+- Type :: =enum:error|warning|info|debug=
+- Default :: =info=
+- Values :: one of =error=, =warning=, =info=, =debug=
+- Since :: 0.1.0
+
+The least severe message written to the log. debug also logs every command and event.
+
+#+begin_src yaml
+log:
+  level: debug
+#+end_src
+
+*** log.file
+- Type :: =str=
+- Default :: (empty)
+- Values :: any text
+- Since :: 0.1.0
+
+Log file (empty: $XDG_STATE_HOME/szzl/szzl.log). ~ is expanded. The directory of the default file is created.
+
+#+begin_src yaml
+log:
+  file: "~/.local/state/szzl/debug.log"
+#+end_src
+
+* Open maps
+:PROPERTIES:
+:CUSTOM_ID: open-maps
+:END:
+Two prefixes are not single keys but maps whose entries you choose. Any key under them is accepted without a warning.
+
+*** keys.*
+- Type :: map of key name to command line
+- Default :: the built-in keymap ([[file:../usage/keybindings.org][keybindings]])
+- Since :: 0.1.0
+
+Each entry binds one key (in the key-name syntax of [[file:../usage/keybindings.org::#key-names][keybindings]]) to a whole command line, so arguments are allowed. Entries replace the default for that key; the value =none= (or an empty value) removes the binding. =config.set keys.X CMD= and plugins' =szzl.bind()= change bindings at run time.
+
+#+begin_src yaml
+keys:
+  F: "radio.search \"lofi\""
+  "C-n": player.next
+  q: none
+#+end_src
+
+*** plugins.settings.*
+- Type :: map of plugin name to a map of strings
+- Default :: empty
+- Since :: 0.1.0
+
+=plugins.settings.NAME.KEY= is handed to plugin =NAME= as =szzl.settings.KEY= (always a string). See [[file:../plugins/api.org][the plugin API]].
+
+#+begin_src yaml
+plugins:
+  settings:
+    now-playing:
+      file: "~/.cache/szzl/now-playing.txt"
+      format: "{artist} - {title}"
+#+end_src

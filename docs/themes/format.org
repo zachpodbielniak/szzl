@@ -1,0 +1,63 @@
+#+title: Theme format
+#+description: The YAML theme format: every colour role, what it paints, the spectrum and transparency
+#+authors: Zach Podbielniak
+#+categories: szzl docs themes format
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+#+begin_src yaml
+name: "Catppuccin Mocha"        # shown in the title bar
+variant: dark                   # dark or light (informational)
+author: "Catppuccin (palette), szzl (mapping)"
+colors:
+  base: "#1e1e2e"
+  mantle: "#181825"
+  crust: "#11111b"
+  surface0: "#313244"
+  surface1: "#45475a"
+  surface2: "#585b70"
+  overlay0: "#6c7086"
+  overlay1: "#7f849c"
+  overlay2: "#9399b2"
+  text: "#cdd6f4"
+  subtext0: "#a6adc8"
+  subtext1: "#bac2de"
+  accent: "#cba6f7"
+  accent2: "#89b4fa"
+  success: "#a6e3a1"
+  warning: "#f9e2af"
+  error: "#f38ba8"
+spectrum: ["#a6e3a1", "#f9e2af", "#f38ba8"]
+transparent: false
+#+end_src
+Colours are =#rrggbb= (the =#= is optional). Any colour left out, or malformed, keeps Catppuccin Mocha's value; malformed ones are reported on the status line. The theme's id is its file name without =.yaml=; =name= defaults to the id.
+
+* Colour roles
+Every role and what szzl paints with it (=src/szzl/ui/widgets/=, =ui/overlays/=, =ui/vis/=):
+| Role | Paints |
+|------+--------|
+| =base= | the main background: now-playing line, visualizer, seek bar, list |
+| =mantle= | title bar, status line, side pane, overlay boxes |
+| =crust= | the key hint line |
+| =surface0= | the selected row in lists and overlays; the palette completions |
+| =surface1= | the unplayed part of the seek bar, the side pane's left edge, the highlighted completion |
+| =surface2= | (reserved) |
+| =overlay0= | the row count, empty-list hints, the scroll arrow |
+| =overlay1= | the subtitle in the title bar, inactive view tabs, list details (durations, votes), side pane labels, hint descriptions, the stopped glyph, overlay footers |
+| =overlay2= | the filter reminder on the status line |
+| =text= | normal text: titles, list rows, typed input, side pane values |
+| =subtext0= | title bar flags (queue size, shuffle, theme name), command help in completions |
+| =subtext1= | the time, status messages, the "now" details in the side pane |
+| =accent= | the ♫ mark and app title, the active view tab (as its background, with =base= text), played part of the seek bar, the command-line prompt and cursor, key names in hints, overlay borders and titles, command names in completions, SRC and VOL values |
+| =accent2= | the seek knob, the list title, section titles in the side pane, directories in the browser |
+| =success= | the playing glyph (▶) and the playing row |
+| =warning= | the paused glyph, play-next numbers, favourite stars |
+| =error= | error messages, the "● live" stream marker |
+
+* Spectrum
+=spectrum= is a list of colour stops; the visualizer blends between them from the floor (first stop) to the top (last stop). Two or more stops make a gradient, one a flat colour; an empty list uses =accent=. Three stops (green, yellow, red) give the classic level-meter look.
+
+* Transparency
+=transparent: true= draws no background for the =base= areas, so the terminal's own background (and its opacity or image) shows through; bars and boxes (=mantle=, =crust=, =surface0=) keep theirs.

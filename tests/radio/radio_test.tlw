@@ -1,0 +1,62 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.radio: parsing Radio Browser JSON, URLs, favourites */
+import szzl.config.config as C;
+import szzl.radio.browser as RB;
+import szzl.radio.station as RS;
+import szzl.core.build_info as BI;
+
+fn fixture(name: str) -> own str ! GError {
+	let data = BI.SRCDATADIR;
+	return read_file(data.dirname().path_join("tests").path_join("fixtures").path_join(name))?;
+}
+
+test "stations parse, url_resolved preferred, entries without a url skipped" {
+	let ss = RB.parse(fixture("radio_search.json")?)?;
+	assert(ss.len() == 2);
+	assert(ss[0].url == "https://ice6.somafm.com/groovesalad-128-mp3");
+	assert(ss[0].bitrate == 128);
+	assert(ss[1].name == "Padded Name FM");
+	assert(ss[1].url == "http://padded.example/live");
+}
+
+test "a non-list response is an error" {
+	match RB.parse("{\"error\": 1}") {
+		ok _ => assert(false),
+		err _ => {}
+	}
+}
+
+test "search urls carry the config" {
+	let cfg = C.defaults();
+	C.set(cfg, "radio.country", "de");
+	let u = RB.url_for(cfg, "tag", "deep house");
+	assert(u.contains("/json/stations/search?tag=deep%20house"));
+	assert(u.contains("countrycode=de"));
+	assert(u.contains("hidebroken=true"));
+	assert(RB.url_for(cfg, "top", "").ends_with("/json/stations/topvote/100"));
+	assert(RB.url_for(cfg, "country", "jp").contains("countrycode=JP"));
+}
+
+test "favourites toggle and round trip through yaml" {
+	var r = RS.new();
+	r.path = "/nonexistent/radio.yaml".dup();
+	let s = RS.Station { name = "A \"FM\"".dup(), url = "http://a".dup(), country = "US".dup(), tags = "jazz".dup(),
+		codec = "MP3".dup(), bitrate = 128, votes = 1, uuid = "u1".dup() };
+	r.favorites.push(RS.copy(s));
+	RS.remember_last(r, "http://a", "A FM");
+	var back = RS.new();
+	RS.from_yaml(back, RS.to_yaml(r))?;
+	assert(back.favorites.len() == 1);
+	assert(back.favorites[0].name == "A \"FM\"");
+	assert(back.favorites[0].bitrate == 128);
+	assert(back.last_url == "http://a");
+	assert(RS.is_favorite(back, "http://a"));
+}
+
+test "a station becomes a radio track" {
+	let s = RS.Station { name = "R".dup(), url = "http://r".dup(), country = "".dup(), tags = "".dup(), codec = "".dup(),
+		bitrate = 64, votes = 0, uuid = "".dup() };
+	let t = RS.to_track(s);
+	assert(t.station == "R");
+	assert((t.extra["bitrate"] ?? "") == "64000");
+}

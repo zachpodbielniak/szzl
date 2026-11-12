@@ -1,0 +1,102 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.paths - where szzl reads and writes, following the XDG base
+ * directory spec:
+ *
+ *   config   $XDG_CONFIG_HOME/szzl   config.yaml, themes/, plugins/
+ *   data     $XDG_DATA_HOME/szzl     radio.yaml, trust.yaml, history.csv, playlists/
+ *   state    $XDG_STATE_HOME/szzl    szzl.log
+ *   runtime  $XDG_RUNTIME_DIR        szzl.sock (IPC)
+ *
+ * SZZL_CONFIG_DIR overrides the config directory (tests, alternate setups).
+ */
+module szzl.core.paths;
+
+import GLib from gir;
+import szzl.core.build_info as BI;
+
+/* $XDG_CONFIG_HOME/szzl, or $SZZL_CONFIG_DIR */
+config_dir :: () -> own str
+config_dir() {
+	let o = getenv("SZZL_CONFIG_DIR") ?? "";
+	if o.len() > 0 {
+		return o.dup();
+	}
+	return GLib.get_user_config_dir().path_join("szzl");
+}
+
+/* $XDG_DATA_HOME/szzl */
+data_dir :: () -> own str
+data_dir() {
+	let o = getenv("SZZL_DATA_DIR") ?? "";
+	if o.len() > 0 {
+		return o.dup();
+	}
+	return GLib.get_user_data_dir().path_join("szzl");
+}
+
+/* $XDG_STATE_HOME/szzl */
+state_dir :: () -> own str
+state_dir() = GLib.get_user_state_dir().path_join("szzl")
+
+/* the IPC socket: $SZZL_SOCKET, else $XDG_RUNTIME_DIR/szzl.sock */
+socket_path :: () -> own str
+socket_path() {
+	let o = getenv("SZZL_SOCKET") ?? "";
+	if o.len() > 0 {
+		return o.dup();
+	}
+	return GLib.get_user_runtime_dir().path_join("szzl.sock");
+}
+
+/* the config file */
+config_file :: () -> own str
+config_file() = config_dir().path_join("config.yaml")
+
+/* theme directories, most specific first: user, installed, source tree */
+theme_dirs :: () -> own [str]
+theme_dirs() {
+	var out: [str] = [config_dir().path_join("themes")];
+	let pkg = BI.PKGDATADIR;
+	let src = BI.SRCDATADIR;
+	out.push(pkg.path_join("themes"));
+	out.push(src.path_join("themes"));
+	return out;
+}
+
+/* plugin directories: the user's, then any from the config */
+plugin_dirs :: [str] -> own [str]
+plugin_dirs(extra) {
+	var out: [str] = [config_dir().path_join("plugins")];
+	for e in extra {
+		out.push(expand_home(e));
+	}
+	return out;
+}
+
+/* "~/x" -> "$HOME/x" */
+expand_home :: str -> own str
+expand_home(p) {
+	if p == "~" {
+		return GLib.get_home_dir().dup();
+	}
+	if p.starts_with("~/") {
+		return GLib.get_home_dir().path_join(p[2..]);
+	}
+	return p.dup();
+}
+
+/* make the directory (and parents); failures are reported by the writer */
+ensure_dir :: str -> ()
+ensure_dir(d) {
+	match mkdir_p(d) {
+		ok _ => {}
+		err _ => {}
+	}
+}
+
+test "expand_home leaves absolute paths alone" {
+	assert(expand_home("/tmp/x") == "/tmp/x");
+	assert(expand_home("~/m").ends_with("/m"));
+	assert(!expand_home("~/m").starts_with("~"));
+}

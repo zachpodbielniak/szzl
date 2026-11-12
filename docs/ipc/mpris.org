@@ -1,0 +1,57 @@
+#+title: MPRIS
+#+description: szzl as an MPRIS 2 media player on the session bus: names, properties, methods and their mapping to commands
+#+authors: Zach Podbielniak
+#+categories: szzl docs ipc mpris
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+With =mpris.enabled= (default) szzl owns =org.mpris.MediaPlayer2.szzl= on the session bus and exports =/org/mpris/MediaPlayer2= with the =org.mpris.MediaPlayer2= and =org.mpris.MediaPlayer2.Player= interfaces. Media keys (through your desktop), =playerctl=, desktop shells and bars control it. The D-Bus side is C (=src/c/szzl-mpris.h=, a GDBus vtable); it reads state and runs calls through =src/szzl/mpris/mpris.tlw=, so every call becomes an ordinary szzl command. A second szzl does not wait for the name.
+
+* Methods
+| MPRIS | szzl command |
+|-------+--------------|
+| =Next= | =player.next= |
+| =Previous= | =player.prev= |
+| =Play= | =player.play= |
+| =Pause= | =player.pause= |
+| =PlayPause= | =player.toggle= |
+| =Stop= | =player.stop= |
+| =Seek(offset µs)= | =player.seek SECONDS= (whole seconds) |
+| =SetPosition(track, µs)= | =player.seek_to SECONDS= |
+| =OpenUri(uri)= | =queue.play_uri URI= |
+| =Quit= | =app.quit= |
+| =Raise= | nothing (a terminal cannot be raised) |
+
+* Properties
+| Property | Value |
+|----------+-------|
+| =Identity=, =DesktopEntry= | =szzl= |
+| =CanQuit= / =CanRaise= / =HasTrackList= | true / false / false |
+| =SupportedUriSchemes= | file, http, https |
+| =SupportedMimeTypes= | audio/mpeg, audio/flac, audio/ogg, audio/x-wav, audio/mp4, audio/aac, audio/opus |
+| =PlaybackStatus= | =Playing=, =Paused=, =Stopped= |
+| =LoopStatus= (rw) | =None= ↔ repeat off, =Playlist= ↔ all, =Track= ↔ one (writes run =playback.repeat=) |
+| =Shuffle= (rw) | shuffle (writes run =playback.shuffle on/off=) |
+| =Volume= (rw) | volume / 100 (writes run =volume.set=) |
+| =Position= | position in µs |
+| =Rate=, =MinimumRate=, =MaximumRate= | 1.0 (writes ignored) |
+| =CanGoNext=, =CanGoPrevious=, =CanPlay= | the queue is not empty |
+| =CanPause= | not stopped |
+| =CanSeek= | the track is seekable |
+| =CanControl= | true |
+| =Metadata= | =mpris:trackid= (=/org/szzl/track/INDEX=), =mpris:length= (µs, when known), =xesam:title= (the stream's song or the station for radio), =xesam:artist=, =xesam:album=, =xesam:url= |
+
+* Signals
+=PropertiesChanged= (Player interface, all the properties above) follows =track.change=, =playback.state=, =track.title=, =volume.change=, =queue.change= and =config.change= events; =Seeked= follows =playback.seek=.
+
+* playerctl
+#+begin_src sh
+playerctl -p szzl play-pause
+playerctl -p szzl next
+playerctl -p szzl metadata --format '{{ artist }} - {{ title }}'
+playerctl -p szzl position 30+
+playerctl -p szzl volume 0.5
+playerctl -p szzl open https://ice6.somafm.com/groovesalad-128-mp3
+#+end_src

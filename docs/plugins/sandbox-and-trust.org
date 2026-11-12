@@ -1,0 +1,46 @@
+#+title: Sandbox and trust
+#+description: What a plugin may touch, how it asks for more, and how szzl decides to run it
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins security
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Two layers protect you from plugins: isolation (each plugin has its own Lua state with the dangerous parts removed unless it asked for them) and approval (a plugin runs only after you approved its exact text). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
+
+* Isolation
+Each plugin gets its own LuaJIT state (=Lua.new(name)= from tallow.lua): no plugin sees another's globals, and a crash of one handler cannot corrupt another plugin. The standard libraries are opened, then =src/szzl/plugin/sandbox.tlw= removes globals according to the permissions.
+
+* Permissions
+Declared in a comment within the first 20 lines:
+#+begin_src lua
+-- szzl: permissions = io, exec, net
+#+end_src
+| Permission | Grants | Without it these are removed |
+|------------+--------+------------------------------|
+| (always) | string, table, math, coroutine, os.time/date/clock/getenv, the szzl API | =debug=, =os.exit= (always removed) |
+| =io= | files: =io.*=, =require=, =package=, =dofile=, =loadfile=, =os.remove=, =os.rename=, =os.tmpname= | all of those |
+| =exec= | =os.execute=, and =io.popen= when =io= is also granted | =os.execute= (and =io.popen=) |
+| =net= | =szzl.http_get= | =szzl.http_get= |
+Unknown words are ignored. Note that =load= and =loadstring= remain (they compile code within the same sandbox).
+
+* Trust
+With =plugins.require_trust: true= (default) a plugin loads only when =$XDG_DATA_HOME/szzl/trust.yaml= holds the SHA-256 of its current file under its name:
+#+begin_src yaml
+# szzl: SHA-256 of each approved plugin (written by `szzl plugins trust`)
+plugins:
+  now-playing: "3611e4eb6d05…"
+#+end_src
+#+begin_src sh
+szzl plugins list               # status: ok, untrusted, disabled, error: …
+szzl plugins trust now-playing  # approve the text as it is now (and its permissions)
+szzl plugins untrust now-playing
+#+end_src
+- Changing one byte changes the hash: the plugin is skipped until approved again. A plugin swapped behind your back never runs.
+- The permissions are part of the text, so approving the text approves its permissions.
+- For =NAME/init.lua= only =init.lua= is hashed; files it =require=s are not covered (they need =io=, which you should consider carefully).
+- At start szzl names unapproved plugins on the status line.
+
+* Turning it off
+=plugins.require_trust: false= loads every plugin found. Only do this when nobody else can write to your plugin directories. =plugins.enabled: false= or =--no-plugins= loads none.

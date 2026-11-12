@@ -1,0 +1,78 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.keymap - which key runs which command line.
+ *
+ * The defaults are vim-flavoured and close to cliamp's where they can be;
+ * `keys:` in the config replaces single bindings (a value of "none"
+ * unbinds a key), and plugins add their own with szzl.bind(). Values are
+ * whole command lines, so a key can carry arguments:
+ *
+ *   keys:
+ *     F: "radio.search \"lofi\""
+ *     "C-n": player.next
+ *     q: none
+ */
+module szzl.ui.keymap;
+
+import szzl.config.config as C;
+
+/* the built-in bindings, in help order */
+defaults :: () -> own [(str, str)]
+defaults() = [
+	("space", "player.toggle"), ("s", "player.stop"), ("n", "player.next"), ("p", "player.prev"),
+	(">", "player.next"), ("<", "player.prev"),
+	("right", "player.seek_forward"), ("left", "player.seek_back"),
+	("S-right", "player.seek_forward_large"), ("S-left", "player.seek_back_large"),
+	("+", "volume.up"), ("=", "volume.up"), ("-", "volume.down"), ("m", "volume.mute"),
+	("z", "playback.shuffle"), ("r", "playback.repeat"),
+	("e", "eq.next"), ("E", "ui.eq"), ("v", "vis.next"), ("V", "ui.zen"), ("t", "ui.themes"),
+	("j", "cursor.down"), ("down", "cursor.down"), ("k", "cursor.up"), ("up", "cursor.up"),
+	("g", "cursor.top"), ("home", "cursor.top"), ("G", "cursor.bottom"), ("end", "cursor.bottom"),
+	("C-d", "cursor.page_down"), ("pgdn", "cursor.page_down"), ("C-u", "cursor.page_up"), ("pgup", "cursor.page_up"),
+	("enter", "cursor.select"), ("l", "cursor.select"), ("h", "browse.up"), ("backspace", "browse.up"),
+	("a", "queue.next_toggle"), ("A", "cursor.add"), ("x", "queue.remove"), ("delete", "queue.remove"),
+	("J", "queue.move_down"), ("K", "queue.move_up"), ("c", "queue.jump_current"),
+	("1", "view.queue"), ("2", "view.radio"), ("3", "view.browse"), ("tab", "view.next"), ("S-tab", "view.prev"),
+	("R", "ui.prompt radio.search Radio search"), ("T", "ui.prompt radio.tag Radio tag"), ("f", "radio.favorite"),
+	("F", "radio.favorites"), ("o", "ui.prompt queue.add Add path or URL"), ("w", "ui.prompt queue.save Save queue as"),
+	("i", "ui.info"), ("b", "ui.side_pane"),
+	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
+	("C-l", "ui.redraw"), ("q", "app.quit"), ("C-c", "app.quit")
+]
+
+/* the defaults with the config's keys.* applied */
+build :: C.Config -> own {str: str}
+build(cfg) {
+	var m: {str: str} = {};
+	for kv in defaults() {
+		match kv {
+			(k, v) => {
+				m[k] = v.dup();
+			}
+		}
+	}
+	let user = C.under(cfg, "keys.");
+	for k in user.keys() {
+		let v = user[k] ?? "";
+		if v == "none" || v.len() == 0 {
+			m.remove(k);
+		} else {
+			m[k] = v.dup();
+		}
+	}
+	return m;
+}
+
+/* the keys bound to a command line, shortest first ("n", ">") */
+keys_for :: {str: str} -> str -> own [str]
+keys_for(km, cmd) {
+	var ks: [str] = [];
+	for len in 1..12 {
+		for k in km.keys() {
+			if k.len() == len && (km[k] ?? "") == cmd {
+				ks.push(k.dup());
+			}
+		}
+	}
+	return ks;
+}

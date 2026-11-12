@@ -1,0 +1,140 @@
+#+title: Keybindings
+#+description: The default keys of szzl, the key-name syntax, and keys inside prompts and lists
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage keys
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap.tlw=) are vim-flavoured and close to cliamp's where they can be. Change them with =keys:= in the config ([[file:../configuration/keys.org][keys]]) or =szzl.bind()= in a plugin; =?= shows the live keymap and every command.
+
+* Default keys
+** Playback
+| Keys | Command line | Does |
+|------+--------------+------|
+| =space= | =player.toggle= | play or pause (starts the queue when stopped) |
+| =s= | =player.stop= | stop |
+| =n= =>= | =player.next= | next track (play-next queue first, then shuffle or order) |
+| =p= =<= | =player.prev= | previous track, or the start of this one after 3 s |
+| =right= | =player.seek_forward= | forward audio.seek_step seconds |
+| =left= | =player.seek_back= | back audio.seek_step seconds |
+| =S-right= | =player.seek_forward_large= | forward audio.seek_step_large seconds |
+| =S-left= | =player.seek_back_large= | back audio.seek_step_large seconds |
+
+** Volume and sound
+| Keys | Command line | Does |
+|------+--------------+------|
+| =+= === | =volume.up= | louder by audio.volume_step (or step) |
+| =-= | =volume.down= | quieter by audio.volume_step (or step) |
+| =m= | =volume.mute= | mute or unmute |
+| =z= | =playback.shuffle= | shuffle on, off or toggle |
+| =r= | =playback.repeat= | set or cycle the repeat mode |
+| =e= | =eq.next= | the next equalizer preset |
+
+** Moving and selecting
+| Keys | Command line | Does |
+|------+--------------+------|
+| =j= =down= | =cursor.down= | cursor down |
+| =k= =up= | =cursor.up= | cursor up |
+| =g= =home= | =cursor.top= | cursor to the first row |
+| =G= =end= | =cursor.bottom= | cursor to the last row |
+| =C-d= =pgdn= | =cursor.page_down= | cursor down a page |
+| =C-u= =pgup= | =cursor.page_up= | cursor up a page |
+| =enter= =l= | =cursor.select= | play / open the selected row |
+| =h= =backspace= | =browse.up= | the parent directory in the browser |
+| =A= | =cursor.add= | add the selected row to the queue without playing |
+
+** Queue
+| Keys | Command line | Does |
+|------+--------------+------|
+| =a= | =queue.next_toggle= | queue the selected track to play next (again: unqueue) |
+| =x= =delete= | =queue.remove= | remove the selected (or given) track |
+| =J= | =queue.move_down= | move the selected track down |
+| =K= | =queue.move_up= | move the selected track up |
+| =c= | =queue.jump_current= | put the cursor on the playing track |
+
+** Views
+| Keys | Command line | Does |
+|------+--------------+------|
+| =1= | =view.queue= | show the queue |
+| =2= | =view.radio= | show the radio results |
+| =3= | =view.browse= | browse files (library.dirs first) |
+| =tab= | =view.next= | the next view |
+| =S-tab= | =view.prev= | the previous view |
+
+** Radio
+| Keys | Command line | Does |
+|------+--------------+------|
+| =R= | =ui.prompt radio.search Radio search= | asks "Radio search", then runs radio.search with the answer |
+| =T= | =ui.prompt radio.tag Radio tag= | asks "Radio tag", then runs radio.tag with the answer |
+| =f= | =radio.favorite= | toggle the selected (or playing) station as a favourite |
+| =F= | =radio.favorites= | show favourite stations |
+
+** Look
+| Keys | Command line | Does |
+|------+--------------+------|
+| =E= | =ui.eq= | pick an equalizer preset |
+| =v= | =vis.next= | the next visualizer |
+| =V= | =ui.zen= | the full-screen visualizer |
+| =t= | =ui.themes= | pick a theme (previews as you move) |
+| =b= | =ui.side_pane= | show or hide the side pane |
+
+** Interface
+| Keys | Command line | Does |
+|------+--------------+------|
+| =o= | =ui.prompt queue.add Add path or URL= | asks "Add path or URL", then runs queue.add with the answer |
+| =w= | =ui.prompt queue.save Save queue as= | asks "Save queue as", then runs queue.save with the answer |
+| =i= | =ui.info= | details of the selected or playing track |
+| =/= | =ui.search= | filter the current list as you type |
+| =:= =C-k= | =ui.palette= | the command line (tab completes) |
+| =?= | =ui.help= | keys and commands |
+| =C-l= | =ui.redraw= | repaint the whole screen |
+
+** Other
+| Keys | Command line | Does |
+|------+--------------+------|
+| =q= =C-c= | =app.quit= | quit szzl |
+
+* Key names
+:PROPERTIES:
+:CUSTOM_ID: key-names
+:END:
+Key names are produced by the decoder in =src/szzl/ui/input.tlw=; use the same names in =keys:= and =szzl.bind()=.
+| Name | Key |
+|------+-----|
+| =a= =A= =1= =?= =/= =é= | a printable character, as itself (case matters) |
+| =space= =enter= =tab= =backspace= =esc= | named keys (=enter= also for C-j / C-m) |
+| =up= =down= =left= =right= =home= =end= =pgup= =pgdn= =insert= =delete= | navigation |
+| =f1= … =f12= | function keys |
+| =C-a= … =C-z= | Control + letter (except those that are tab, enter, backspace) |
+| =C-space= | Control + space |
+| =M-x= | Alt + key (ESC prefix), any key name after =M-= |
+| =S-left= =C-right= =M-up= =C-S-left= | modified arrows and navigation keys (CSI 1;N), prefixes in the order =C-=, =M-=, =S-= |
+| =S-tab= | back tab |
+| =paste:TEXT= | a bracketed paste, delivered whole |
+Pasting outside a prompt adds the pasted lines as locations (=queue.add=), so dragging files onto the terminal queues them.
+
+* Inside prompts
+While =:= (palette), =/= (search) or a prompt (=R=, =T=, =o=, =w=) is open, keys type text:
+| Key | Does |
+|-----+------|
+| =enter= | run / accept |
+| =esc=, =C-c=, =C-g= | cancel (in =/= this also clears the filter) |
+| =backspace= | delete a character |
+| =C-u= | clear the input |
+| =C-w= | delete the last word |
+| =tab= | (palette) complete the command name: the only match, else the longest common prefix |
+| =down= =up=, =C-n= =C-p= | (palette) move through the completions |
+In =/= the filter applies as you type; =enter= keeps it, and the status line shows it until cleared.
+
+* Inside lists
+The help, theme, equalizer and info boxes take:
+| Key | Does |
+|-----+------|
+| =j= =k=, =down= =up=, =C-n= =C-p= | move (themes preview as you move) |
+| =C-d= =C-u=, =pgdn= =pgup= | ten rows |
+| =g= =G=, =home= =end= | first / last |
+| =enter=, =l= | pick (theme stays, preset applies) |
+| =esc=, =q=, =C-c= | close (the theme picker restores the previous theme) |
+=esc= in the main view also leaves the zen visualizer.

@@ -1,0 +1,31 @@
+#+title: Bundled themes
+#+description: The nine themes shipped in data/themes with their key colours
+#+authors: Zach Podbielniak
+#+categories: szzl docs themes
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Each theme maps a well-known palette onto szzl's roles ([[file:format.org][format]]); the palettes belong to their authors, the mappings to szzl. All use a green → yellow → red spectrum from their own palette, except where noted.
+
+* Themes
+| Id | Name | Variant | base | text | accent | accent2 | spectrum |
+|----+------+---------+------+------+--------+---------+----------|
+| =catppuccin-mocha= (default) | Catppuccin Mocha | dark | =#1e1e2e= | =#cdd6f4= | =#cba6f7= mauve | =#89b4fa= blue | =#a6e3a1= =#f9e2af= =#f38ba8= |
+| =catppuccin-macchiato= | Catppuccin Macchiato | dark | =#24273a= | =#cad3f5= | =#c6a0f6= | =#8aadf4= | =#a6da95= =#eed49f= =#ed8796= |
+| =catppuccin-frappe= | Catppuccin Frappé | dark | =#303446= | =#c6d0f5= | =#ca9ee6= | =#8caaee= | =#a6d189= =#e5c890= =#e78284= |
+| =catppuccin-latte= | Catppuccin Latte | light | =#eff1f5= | =#4c4f69= | =#8839ef= | =#1e66f5= | =#40a02b= =#df8e1d= =#d20f39= |
+| =gruvbox-dark= | Gruvbox Dark | dark | =#282828= | =#ebdbb2= | =#fe8019= orange | =#83a598= | =#b8bb26= =#fabd2f= =#fb4934= |
+| =nord= | Nord | dark | =#2e3440= | =#eceff4= | =#88c0d0= frost | =#81a1c1= | =#8fbcbb= =#ebcb8b= =#bf616a= |
+| =dracula= | Dracula | dark | =#282a36= | =#f8f8f2= | =#bd93f9= purple | =#ff79c6= pink | =#50fa7b= =#f1fa8c= =#ff5555= |
+| =tokyo-night= | Tokyo Night | dark | =#1a1b26= | =#c0caf5= | =#bb9af7= | =#7aa2f7= | =#7dcfff= =#e0af68= =#f7768e= |
+| =rose-pine= | Rosé Pine | dark | =#191724= | =#e0def4= | =#c4a7e7= iris | =#ebbcba= rose | =#9ccfd8= =#f6c177= =#eb6f92= |
+Nord and Tokyo Night start their spectrum in cyan (frost / cyan) instead of green; Rosé Pine in foam.
+
+* Trying them
+#+begin_src sh
+szzl themes                 # names
+szzl -t nord ~/Music        # one run
+#+end_src
+In szzl, =t= opens the picker: moving previews each theme live, =enter= keeps it for the session, =esc= goes back. To keep a theme, set =ui.theme= in the config.

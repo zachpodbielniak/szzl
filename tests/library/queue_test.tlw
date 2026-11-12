@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.library: the queue's next/prev rules and tracks */
+import szzl.library.queue as Q;
+import szzl.library.track as TR;
+import szzl.library.scan as SCAN;
+
+fn three() -> own Q.Queue {
+	var q = Q.new();
+	Q.add(q, TR.from_location("/m/a.mp3"));
+	Q.add(q, TR.from_location("/m/b.flac"));
+	Q.add(q, TR.from_location("/m/c.ogg"));
+	return q;
+}
+
+test "next walks in order and stops without repeat" {
+	let q = three();
+	assert(Q.next(q, true) == 0);
+	assert(Q.next(q, true) == 1);
+	assert(Q.next(q, true) == 2);
+	assert(Q.next(q, true) == -1);
+}
+
+test "repeat all wraps, repeat one replays only when the track ended" {
+	let q = three();
+	q.repeat = Q.repeat_parse("all");
+	Q.jump(q, 2);
+	assert(Q.next(q, true) == 0);
+	q.repeat = Q.repeat_parse("one");
+	assert(Q.next(q, true) == 0);
+	assert(Q.next(q, false) == 1);
+}
+
+test "play-next comes first" {
+	let q = three();
+	Q.jump(q, 0);
+	assert(Q.toggle_next(q, 2));
+	assert(Q.next(q, true) == 2);
+	assert(!Q.toggle_next(q, 1) == false);
+	assert(!Q.toggle_next(q, 1));
+}
+
+test "shuffle visits every track once" {
+	let q = three();
+	Q.set_shuffle(q, true);
+	var seen: {i64: bool} = {};
+	for i in 0..3 {
+		let n = Q.next(q, true);
+		assert(n >= 0);
+		seen[n] = true;
+	}
+	assert(seen.len() == 3);
+	assert(Q.next(q, true) == -1);
+}
+
+test "remove keeps the cursor on its track" {
+	let q = three();
+	Q.jump(q, 2);
+	Q.remove(q, 0);
+	assert(q.pos == 1);
+	assert(Q.len(q) == 2);
+}
+
+test "prev goes back and wraps with repeat" {
+	let q = three();
+	Q.jump(q, 1);
+	assert(Q.prev(q) == 0);
+	q.repeat = Q.repeat_parse("all");
+	assert(Q.prev(q) == 2);
+}
+
+test "titles come from file names" {
+	assert(TR.title_from_uri("file:///m/My_Song%20Two.flac") == "My Song Two");
+	assert(TR.title_from_uri("http://radio.example/stream") == "stream");
+	assert(TR.from_location("/m/a.mp3").uri == "file:///m/a.mp3");
+	assert(TR.format_ms(65000) == "1:05");
+	assert(TR.format_ms(3725000) == "1:02:05");
+}
+
+test "library.sort orders by path, by file name, or not at all" {
+	let ps = ["/b/1.mp3".dup(), "/a/2.mp3".dup(), "/c/0.mp3".dup()];
+	assert(SCAN.sort_paths(ps, "path")[0] == "/a/2.mp3");
+	assert(SCAN.sort_paths(ps, "name")[0] == "/c/0.mp3");
+	assert(SCAN.sort_paths(ps, "none")[0] == "/b/1.mp3");
+}

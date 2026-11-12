@@ -7,8 +7,8 @@
 # ── Project ──────────────────────────────────────────────────────────
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
-VERSION_MINOR := 0
-VERSION_MICRO := 1
+VERSION_MINOR := 1
+VERSION_MICRO := 0
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the Lua plugin contract; bumped only by an incompatible plugin API change
 PLUGIN_API_VERSION := 1

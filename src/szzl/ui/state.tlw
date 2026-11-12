@@ -1,0 +1,136 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.state - what the interface shows, apart from the music.
+ *
+ * The left pane shows one view at a time:
+ *   queue    the play queue
+ *   radio    Radio Browser results and favourites
+ *   browse   the file browser, starting at the first library directory
+ *   source   results of a plugin source's search
+ *
+ * Over it an overlay may be open:
+ *   palette  `:` command line with completion
+ *   search   `/` filter of the current view
+ *   prompt   a question with a command waiting for the answer
+ *            (radio search, save playlist as, ...)
+ *   help     every key binding and command
+ *   themes   the theme picker (previews as the cursor moves)
+ *   eq       the equalizer preset picker with the curve
+ *   info     details of the selected or playing track
+ */
+module szzl.ui.state;
+
+struct ListPos {
+	cursor: i64,
+	scroll: i64,
+}
+
+struct UiState {
+	view: own str,
+	/* cursor and scroll per view */
+	pos: own {str: ListPos},
+	overlay: own str,
+	/* the text being typed in palette, search and prompt */
+	input: own str,
+	/* prompt: the label, and the command the answer is appended to */
+	prompt_label: own str,
+	prompt_cmd: own str,
+	/* the search filter of each view ("" none) */
+	filter: own {str: str},
+	/* overlay lists (help, themes, eq, palette matches) */
+	items: own [str],
+	item_cursor: i64,
+	item_scroll: i64,
+	/* the theme before the picker opened, restored on esc */
+	theme_before: own str,
+	/* file browser */
+	browse_dir: own str,
+	browse_entries: own [str],
+	/* plugin source results: lines "uri\ttitle\tartist" and its name */
+	source_name: own str,
+	source_items: own [str],
+	/* side pane on/off (ui.side_pane, toggled by ui.side_pane) */
+	side_pane: bool,
+	/* the full-screen visualizer */
+	zen: bool,
+	/* rows of the list the last frame drew (page up/down step) */
+	list_rows: i64,
+}
+
+new :: () -> own UiState
+new() = UiState { view = "queue".dup(), pos = {}, overlay = "none".dup(), input = "".dup(), prompt_label = "".dup(),
+	prompt_cmd = "".dup(), filter = {}, items = [], item_cursor = 0, item_scroll = 0, theme_before = "".dup(),
+	browse_dir = "".dup(), browse_entries = [], source_name = "".dup(), source_items = [], side_pane = true, zen = false,
+	list_rows = 10 }
+
+/* the cursor of a view (0 when new) */
+cursor :: UiState -> str -> i64
+cursor(u, view) = match u.pos[view] {
+	some p => p.cursor,
+	none => 0,
+}
+
+scroll :: UiState -> str -> i64
+scroll(u, view) = match u.pos[view] {
+	some p => p.scroll,
+	none => 0,
+}
+
+/* set a view's cursor, clamped to n items */
+set_cursor :: UiState -> str -> i64 -> i64 -> ()
+set_cursor(u, view, c, n) {
+	var x = c;
+	if x >= n {
+		x = n - 1;
+	}
+	if x < 0 {
+		x = 0;
+	}
+	match u.pos[view] {
+		some p => {
+			p.cursor = x;
+		}
+		none => {
+			u.pos[view] = ListPos { cursor = x, scroll = 0 };
+		}
+	}
+}
+
+/* keep the cursor visible in `rows` rows */
+fit_scroll :: UiState -> str -> i64 -> ()
+fit_scroll(u, view, rows) {
+	match u.pos[view] {
+		some p => {
+			if p.cursor < p.scroll {
+				p.scroll = p.cursor;
+			}
+			if rows > 0 && p.cursor >= p.scroll + rows {
+				p.scroll = p.cursor - rows + 1;
+			}
+			if p.scroll < 0 {
+				p.scroll = 0;
+			}
+		}
+		none => {}
+	}
+}
+
+/* open an overlay with a fresh input */
+open :: UiState -> str -> ()
+open(u, what) {
+	u.overlay = what.dup();
+	u.input = "".dup();
+	u.item_cursor = 0;
+	u.item_scroll = 0;
+}
+
+close :: UiState -> ()
+close(u) {
+	u.overlay = "none".dup();
+	u.input = "".dup();
+	u.items = [];
+}
+
+/* is a typing overlay open (keys go to the input, not the keymap) */
+typing :: UiState -> bool
+typing(u) = u.overlay == "palette" || u.overlay == "search" || u.overlay == "prompt"

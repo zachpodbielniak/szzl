@@ -1,0 +1,65 @@
+#+title: Quick tour
+#+description: The screen, the views, the essential keys, radio, the command line, plugins and scripting
+#+authors: Zach Podbielniak
+#+categories: szzl docs getting-started
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* The screen
+#+begin_example
+ ♫ szzl  Sound-Zone Zen Loader                     2 queued  ·  Catppuccin Mocha
+ ▶ Miles Davis - So What                                          2:02 / 9:22
+ ▁▃▅▇█▇▅▃▂▁  visualizer (ui.vis_rows rows)
+ ━━━━━━━━━━━━━━━━●──────────────────────────────── seek bar
+  queue  radio  browse                        12  │signal chain
+ Queue · queue                                    │SRC  local
+ ▶ Miles Davis - So What                    9:22  │VOL  ▮▮▮▮▮▮▮▯▯▯ 70
+ 1 John Coltrane - Naima                    4:21  │EQ   flat ▅▅▅▅▅▅▅▅▅▅
+   ...                                            │SHF RPT VIS THM PLG, now: ...
+ status line / command line
+ space play  > next  : cmd  / find  tab view  R radio  t theme  ? help  q quit
+#+end_example
+- Title bar :: name, queue size, shuffle/repeat/mute flags, theme.
+- Now playing :: state (▶ ⏸ ■), "Artist - Title" (or "Station | song" for radio), time played and length, or =live= for streams.
+- Visualizer :: the spectrum (=v= cycles bars, mirror, wave, dots, none and plugin visualizers; =V= fills the screen).
+- Seek bar :: progress; a calm line with "● live · codec · kb/s" for streams.
+- Left pane :: the current view with tabs; =▶= marks the playing row, a number the play-next order, =★= a favourite station.
+- Signal chain :: source, volume, EQ curve, shuffle, repeat, visualizer, theme, plugins, then details of the track.
+- Status line :: messages and errors, or the =:= / =/= input.
+- Hints :: the most useful keys, read from your actual keymap.
+
+Below 60x16 the title bar, visualizer and side pane go; below 20x6 only the now-playing line, seek bar and status remain.
+
+* Ten keys
+| Key | Does |
+|-----+------|
+| =space= | play / pause |
+| =n= / =p= | next / previous |
+| =←= =→= (=S-←= =S-→=) | seek 5 s (30 s) |
+| =+= =-= =m= | volume, mute |
+| =j= =k= =enter= | move, play the selected row |
+| =1= =2= =3= / =tab= | queue, radio, browse views |
+| =o= | add a path or URL |
+| =/= | filter the list as you type |
+| =:= | the command line (tab completes) |
+| =?= | every key and command |
+The whole table is in [[file:../usage/keybindings.org][keybindings]].
+
+* Radio
+=R= asks for a station name, =T= for a tag (jazz, lofi, news); results appear in the radio view, =enter= plays, =f= marks a favourite, =F= lists favourites. Stream titles update live in the now-playing line. See [[file:../usage/radio.org][radio]].
+
+* The command line
+=:= opens a prompt that runs any [[file:../usage/commands.org][command]] with arguments, for example =:radio.country JP=, =:theme.set nord=, =:queue.save evening.m3u=, =:config.set ui.fps 60=. Completions appear above the prompt.
+
+* Scripting and the desktop
+#+begin_src sh
+szzl ctl player.next
+szzl status | yq -p json '.status."track.title"'
+szzl subscribe track.change          # JSON lines as tracks change
+playerctl play-pause                 # MPRIS
+#+end_src
+See [[file:../ipc/00_index.org][IPC]], including [[file:../ipc/emacs.org][driving szzl from Emacs]].
+
+* Plugins
+Drop a =.lua= file in =~/.config/szzl/plugins/=, read it, then approve it with =szzl plugins trust NAME=. See [[file:../plugins/getting-started.org][plugins: getting started]].

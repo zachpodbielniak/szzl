@@ -1,0 +1,152 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.term - the terminal itself: raw mode, the alternate screen,
+ * its size, reading key bytes and writing frames.
+ *
+ * Tallow has no termios or ioctl, so these are `inline c` over the state
+ * in src/c/szzl-term.h (docs/development/tallow-gaps.org). The restore
+ * also runs from an atexit hook and the fatal-signal handlers, so a crash
+ * never leaves the shell in raw mode.
+ *
+ * Signals: SIGINT/SIGTERM/SIGHUP only set a flag the frame timer reads
+ * (take_signal); SIGWINCH sets the resize flag (take_resize). Raw mode
+ * turns Ctrl+C into a key (0x03), so SIGINT normally comes from `kill`.
+ */
+module szzl.ui.term;
+
+extern include "szzl-term.h";
+
+/* are stdin and stdout terminals (the TUI needs both) */
+is_tty :: () -> bool
+is_tty() = inline c () -> bool {
+	return isatty(STDIN_FILENO) && isatty(STDOUT_FILENO);
+}
+
+/*
+ * enter: raw mode, the alternate screen, hidden cursor and bracketed
+ * paste, with the restore installed. False when stdin is not a terminal.
+ */
+enter :: () -> bool
+enter() = inline c () -> bool {
+	struct termios raw;
+	static const char seq[] = "\033[?1049h\033[?25l\033[?2004h\033[2J\033[H";
+	ssize_t n;
+
+	if (!isatty(STDIN_FILENO))
+		return FALSE;
+	if (tcgetattr(STDIN_FILENO, &szzl_term_saved) != 0)
+		return FALSE;
+	raw = szzl_term_saved;
+	raw.c_iflag &= ~(tcflag_t)(BRKINT | ICRNL | INPCK | ISTRIP | IXON);
+	raw.c_oflag &= ~(tcflag_t)(OPOST);
+	raw.c_cflag |= CS8;
+	raw.c_lflag &= ~(tcflag_t)(ECHO | ICANON | IEXTEN | ISIG);
+	raw.c_cc[VMIN] = 0;
+	raw.c_cc[VTIME] = 0;
+	if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) != 0)
+		return FALSE;
+	szzl_term_raw = 1;
+	atexit(szzl_term_restore);
+	szzl_term_install_signals();
+	n = write(STDOUT_FILENO, seq, sizeof seq - 1);
+	(void)n;
+	return TRUE;
+}
+
+/* leave: the terminal as it was (safe to call twice) */
+leave :: () -> ()
+leave() = inline c () -> () {
+	szzl_term_restore();
+}
+
+/* the number of columns (80 when unknown) */
+cols :: () -> i64
+cols() = inline c () -> i64 {
+	struct winsize ws;
+
+	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0)
+		return (gint64)ws.ws_col;
+	return 80;
+}
+
+/* the number of rows (24 when unknown) */
+rows :: () -> i64
+rows() = inline c () -> i64 {
+	struct winsize ws;
+
+	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_row > 0)
+		return (gint64)ws.ws_row;
+	return 24;
+}
+
+/* what is waiting on stdin (never blocks; "" when nothing). NUL bytes
+ * (Ctrl+Space) would end the string, so they arrive as 0x80. */
+read_input :: () -> own str
+read_input() = inline c () -> own str {
+	GString *s = g_string_new(NULL);
+	char buf[4096];
+
+	for (;;) {
+		ssize_t n = read(STDIN_FILENO, buf, sizeof buf);
+
+		if (n > 0) {
+			ssize_t i;
+
+			for (i = 0; i < n; i++)
+				g_string_append_c(s, buf[i] == '\0' ? (char)0x80 : buf[i]);
+			if ((size_t)n < sizeof buf)
+				break;
+		} else if (n < 0 && errno == EINTR) {
+			continue;
+		} else {
+			break;
+		}
+	}
+	return g_string_free(s, FALSE);
+}
+
+/* write a frame to stdout, all of it */
+write_out :: str -> ()
+write_out(s) = inline c (s) -> () {
+	size_t len = strlen(s);
+	size_t done = 0;
+
+	while (done < len) {
+		ssize_t n = write(STDOUT_FILENO, s + done, len - done);
+
+		if (n < 0) {
+			if (errno == EINTR || errno == EAGAIN)
+				continue;
+			break;
+		}
+		done += (size_t)n;
+	}
+}
+
+/* the quit signal that arrived since the last call: 0, or its number */
+take_signal :: () -> i64
+take_signal() = inline c () -> i64 {
+	gint64 s = (gint64)szzl_term_signal;
+
+	szzl_term_signal = 0;
+	return s;
+}
+
+/* did the window change size since the last call */
+take_resize :: () -> bool
+take_resize() = inline c () -> bool {
+	gboolean r = szzl_term_winch != 0;
+
+	szzl_term_winch = 0;
+	return r;
+}
+
+/* the quit and resize flags without raw mode (daemon mode) */
+watch_signals :: () -> ()
+watch_signals() = inline c () -> () {
+	szzl_term_install_signals();
+}
+
+/* the bell, for errors when ui has no room for a message */
+bell :: () -> ()
+bell() = write_out("\x07")

@@ -1,0 +1,174 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.cli.client - the subcommands that do not start a player:
+ * talking to a running szzl (ctl, status, subscribe) and looking at
+ * the installation (commands, events, plugins, themes, config).
+ */
+module szzl.cli.client;
+
+import szzl.config.config as C;
+import szzl.config.schema as S;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.events as EV;
+import szzl.core.paths as P;
+import szzl.ipc.protocol as PR;
+import szzl.ipc.server as IPC;
+import szzl.plugin.host as PH;
+import szzl.plugin.trust as TRU;
+import szzl.theme.theme as TH;
+
+/* `szzl ctl CMD ARGS` */
+fn ctl(cfg: C.Config, args: [str]) -> i64 ! GError {
+	if args.len() == 0 {
+		fail("szzl ctl needs a command (szzl commands lists them)");
+	}
+	var rest: [str] = [];
+	for i, a in args {
+		if i > 0 {
+			rest.push(a.dup());
+		}
+	}
+	let req = "{\"cmd\": ${PR.str_json(args[0])}, \"args\": ${PR.list_json(rest)}}";
+	IPC.request(IPC.socket_path(cfg), req, 1)?;
+	return 0;
+}
+
+/* `szzl status [--json]`: the reply is JSON either way; --json is
+ * accepted so scripts can say what they expect */
+fn status(cfg: C.Config) -> i64 ! GError {
+	IPC.request(IPC.socket_path(cfg), "{\"status\": true}", 1)?;
+	return 0;
+}
+
+/* `szzl subscribe [EVENT...]` */
+fn subscribe(cfg: C.Config, args: [str]) -> i64 ! GError {
+	IPC.request(IPC.socket_path(cfg), "{\"subscribe\": ${PR.list_json(args)}}", -1)?;
+	return 0;
+}
+
+/* `szzl commands`: the built-in commands (plugins add theirs at run time) */
+fn commands(cfg: own C.Config) -> i64 {
+	let app = A.new(cfg);
+	BLT.register(app);
+	var names: [str] = [];
+	for n in app.reg.order {
+		names.push(n.dup());
+	}
+	names.sort();
+	for n in names {
+		match app.reg.cmds[n] {
+			some c => print("${"${c.name} ${c.args}":<36} ${c.help}"),
+			none => {}
+		}
+	}
+	return 0;
+}
+
+/* `szzl plugins ...` */
+fn plugins(cfg: C.Config, args: [str]) -> i64 ! GError {
+	let verb = match args.len() > 0 { true => args[0].dup(), false => "list".dup() };
+	if verb == "dir" {
+		print(P.config_dir().path_join("plugins"));
+		return 0;
+	}
+	let found = PH.survey(cfg);
+	if verb == "list" {
+		if found.len() == 0 {
+			print("no plugins in ${P.config_dir().path_join("plugins")}");
+		}
+		for f in found {
+			var perms = f.perms.join(",");
+			if perms.len() == 0 {
+				perms = "-".dup();
+			}
+			print("${f.name:<20} ${f.status:<10} ${perms:<14} ${f.path}");
+		}
+		return 0;
+	}
+	if verb == "trust" || verb == "untrust" {
+		if args.len() < 2 {
+			fail("szzl plugins ${verb} needs a plugin name");
+		}
+		var t = TRU.load();
+		for f in found {
+			if f.name == args[1] {
+				if verb == "trust" {
+					t[f.name] = f.hash.dup();
+					print("trusted ${f.name} (sha256 ${f.hash[0..12]}..., permissions: ${f.perms.join(",")})");
+				} else {
+					t.remove(f.name);
+					print("untrusted ${f.name}");
+				}
+				TRU.save(t)?;
+				return 0;
+			}
+		}
+		fail("no plugin named ${args[1]} (szzl plugins list)");
+	}
+	fail("szzl plugins: list, trust NAME, untrust NAME or dir");
+}
+
+/* `szzl config ...` */
+fn config(cfg: C.Config, args: [str]) -> i64 ! GError {
+	let verb = match args.len() > 0 { true => args[0].dup(), false => "path".dup() };
+	if verb == "path" {
+		print(cfg.path);
+		return 0;
+	}
+	if verb == "defaults" {
+		write(C.defaults_yaml());
+		return 0;
+	}
+	if verb == "keys" {
+		for k in S.keys() {
+			print("${k.name:<28} ${k.kind:<30} ${k.default_}");
+		}
+		return 0;
+	}
+	if verb == "check" {
+		if cfg.warnings.len() == 0 {
+			print("${cfg.path}: ok");
+			return 0;
+		}
+		for w in cfg.warnings {
+			print("${cfg.path}: ${w}");
+		}
+		return 1;
+	}
+	fail("szzl config: path, defaults, keys or check");
+}
+
+/* run a subcommand; the exit status */
+run :: own C.Config -> str -> [str] -> i64 ! GError
+run(cfg, sub, args) {
+	if sub == "ctl" {
+		return ctl(cfg, args)?;
+	}
+	if sub == "status" {
+		return status(cfg)?;
+	}
+	if sub == "subscribe" {
+		return subscribe(cfg, args)?;
+	}
+	if sub == "plugins" {
+		return plugins(cfg, args)?;
+	}
+	if sub == "config" {
+		return config(cfg, args)?;
+	}
+	if sub == "themes" {
+		for id in TH.available(P.theme_dirs()) {
+			print(id);
+		}
+		return 0;
+	}
+	if sub == "events" {
+		for e in EV.all_names() {
+			print(e);
+		}
+		print("plugin.NAME (szzl.emit from a plugin)");
+		return 0;
+	}
+	return commands(cfg);
+}

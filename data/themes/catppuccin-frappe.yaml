@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Catppuccin Frappé for szzl. See docs/themes/format.org for what each colour paints.
+name: "Catppuccin Frappé"
+variant: dark
+author: "Catppuccin (palette), szzl (mapping)"
+colors:
+  base: "#303446"
+  mantle: "#292c3c"
+  crust: "#232634"
+  surface0: "#414559"
+  surface1: "#51576d"
+  surface2: "#626880"
+  overlay0: "#737994"
+  overlay1: "#838ba7"
+  overlay2: "#949cbb"
+  text: "#c6d0f5"
+  subtext0: "#a5adce"
+  subtext1: "#b5bfe2"
+  accent: "#ca9ee6"
+  accent2: "#8caaee"
+  success: "#a6d189"
+  warning: "#e5c890"
+  error: "#e78284"
+spectrum: ["#a6d189", "#e5c890", "#e78284"]
+# true: leave the terminal's own background showing through
+transparent: false

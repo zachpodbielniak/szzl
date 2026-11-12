@@ -1,0 +1,183 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.vis.vis - the spectrum visualizers.
+ *
+ * GStreamer's spectrum element gives 64 linear bands (0..1) about 30
+ * times a second; the bass end carries most of the picture, so columns
+ * map onto the bands logarithmically. Built-in modes:
+ *
+ *   bars    eighth-block bars from the floor, coloured along the theme's spectrum gradient
+ *   mirror  bars growing up and down from the middle
+ *   wave    a line through the band levels
+ *   dots    a dot at each column's level
+ *   none    nothing (the space stays for the layout)
+ *
+ * Plugins add more with szzl.visualizer(name, fn(w, h, bands) -> rows).
+ */
+module szzl.ui.vis.vis;
+
+import szzl.theme.theme as TH;
+import szzl.ui.screen as SC;
+
+extern include "math.h";
+
+/* the built-in modes, in cycling order */
+builtin_names :: () -> own [str]
+builtin_names() = ["bars".dup(), "mirror".dup(), "wave".dup(), "dots".dup(), "none".dup()]
+
+/* the mode after `cur`, plugin visualizers after the built-in ones */
+next_name :: str -> [str] -> own str
+next_name(cur, plugin_names) {
+	var all = builtin_names();
+	for p in plugin_names {
+		all.push(p.dup());
+	}
+	for i, n in all {
+		if n == cur {
+			return all[(i + 1) % all.len()].dup();
+		}
+	}
+	return "bars".dup();
+}
+
+/* is the name a built-in mode */
+is_builtin :: str -> bool
+is_builtin(n) {
+	for b in builtin_names() {
+		if b == n {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the level of column x of w, from the bands on a log scale */
+level :: [f64] -> i64 -> i64 -> f64
+level(bands, x, w) {
+	let n = bands.len();
+	if n == 0 || w <= 0 {
+		return 0.0;
+	}
+	/* use the lower 3/4 of the bands: the top is mostly empty */
+	let usable = (n * 3 / 4) as f64;
+	let lo = inline c (x, w, usable) -> f64 {
+		return pow(usable, (gdouble)x / (gdouble)w) - 1.0;
+	};
+	let hi = inline c (x, w, usable) -> f64 {
+		return pow(usable, (gdouble)(x + 1) / (gdouble)w) - 1.0;
+	};
+	var a = lo as i64;
+	var b = hi as i64;
+	if b <= a {
+		b = a + 1;
+	}
+	if b > n {
+		b = n;
+	}
+	if a >= n {
+		a = n - 1;
+	}
+	var m = 0.0;
+	for i in a..b {
+		if bands[i] > m {
+			m = bands[i];
+		}
+	}
+	return m;
+}
+
+/* the eighth block for a fraction 0..1 of one cell */
+fn block(frac: f64, unicode: bool) -> own str {
+	if !unicode {
+		return match frac >= 0.5 { true => "#".dup(), false => " ".dup() };
+	}
+	let steps = ["", "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
+	var k = (frac * 8.0 + 0.5) as i64;
+	if k < 0 {
+		k = 0;
+	}
+	if k > 8 {
+		k = 8;
+	}
+	if k == 0 {
+		return " ".dup();
+	}
+	return steps[k].dup();
+}
+
+/* draw mode `vis` for `bands` into the rectangle (x, y, w, h) */
+draw :: SC.Screen -> TH.Theme -> str -> [f64] -> i64 -> i64 -> i64 -> i64 -> i64 -> ()
+draw(s, th, vis, bands, x, y, w, h, bg) {
+	if h <= 0 || w <= 0 || vis == "none" {
+		return;
+	}
+	let uni = s.unicode;
+	for cx in 0..w {
+		let v = level(bands, cx, w);
+		if vis == "bars" {
+			let total = v * h as f64;
+			for r in 0..h {
+				/* r counts up from the floor */
+				let fill = total - r as f64;
+				if fill <= 0.0 {
+					break;
+				}
+				let ch = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
+				SC.put(s, x + cx, y + h - 1 - r, ch, TH.gradient(th, (r as f64 + 0.5) / h as f64), bg, 0);
+			}
+		} else if vis == "mirror" {
+			let half = h / 2;
+			let total = v * half as f64;
+			for r in 0..half {
+				let fill = total - r as f64;
+				if fill <= 0.0 {
+					break;
+				}
+				let col = TH.gradient(th, (r as f64 + 0.5) / half as f64);
+				let up = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
+				SC.put(s, x + cx, y + half - 1 - r, up, col, bg, 0);
+				SC.put(s, x + cx, y + half + r, match uni { true => "▀".dup(), false => "#".dup() }, col, bg, 0);
+			}
+		} else if vis == "wave" || vis == "dots" {
+			var row = ((1.0 - v) * (h - 1) as f64 + 0.5) as i64;
+			if row < 0 {
+				row = 0;
+			}
+			if row >= h {
+				row = h - 1;
+			}
+			var ch = match uni { true => "•".dup(), false => "*".dup() };
+			if vis == "wave" {
+				ch = match uni { true => "━".dup(), false => "-".dup() };
+				/* join to the previous column with a vertical stroke */
+				let pv = level(bands, cx - 1, w);
+				var prow = ((1.0 - pv) * (h - 1) as f64 + 0.5) as i64;
+				if cx == 0 {
+					prow = row;
+				}
+				var a = prow;
+				var b = row;
+				if a > b {
+					let t = a;
+					a = b;
+					b = t;
+				}
+				for r in a..b {
+					SC.put(s, x + cx, y + r, match uni { true => "┃".dup(), false => "|".dup() }, TH.gradient(th, 1.0 - r as f64 / h as f64), bg, 0);
+				}
+			}
+			SC.put(s, x + cx, y + row, ch, TH.gradient(th, v), bg, 0);
+		}
+	}
+}
+
+/* draw rows a plugin visualizer returned, centred, in the accent colour */
+draw_rows :: SC.Screen -> TH.Theme -> [str] -> i64 -> i64 -> i64 -> i64 -> i64 -> ()
+draw_rows(s, th, rows, x, y, w, h, bg) {
+	for i, r in rows {
+		if i >= h {
+			break;
+		}
+		SC.text(s, x, y + i, w, r, TH.gradient(th, 1.0 - i as f64 / h as f64), bg, 0);
+	}
+}

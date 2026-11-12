@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Nord for szzl. See docs/themes/format.org for what each colour paints.
+name: "Nord"
+variant: dark
+author: "Arctic Ice Studio (palette), szzl (mapping)"
+colors:
+  base: "#2e3440"
+  mantle: "#292e39"
+  crust: "#242933"
+  surface0: "#3b4252"
+  surface1: "#434c5e"
+  surface2: "#4c566a"
+  overlay0: "#616e88"
+  overlay1: "#7b88a1"
+  overlay2: "#a3aec0"
+  text: "#eceff4"
+  subtext0: "#d8dee9"
+  subtext1: "#e5e9f0"
+  accent: "#88c0d0"
+  accent2: "#81a1c1"
+  success: "#a3be8c"
+  warning: "#ebcb8b"
+  error: "#bf616a"
+spectrum: ["#8fbcbb", "#ebcb8b", "#bf616a"]
+# true: leave the terminal's own background showing through
+transparent: false

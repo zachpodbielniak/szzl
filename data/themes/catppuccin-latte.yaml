@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Catppuccin Latte for szzl. See docs/themes/format.org for what each colour paints.
+name: "Catppuccin Latte"
+variant: light
+author: "Catppuccin (palette), szzl (mapping)"
+colors:
+  base: "#eff1f5"
+  mantle: "#e6e9ef"
+  crust: "#dce0e8"
+  surface0: "#ccd0da"
+  surface1: "#bcc0cc"
+  surface2: "#acb0be"
+  overlay0: "#9ca0b0"
+  overlay1: "#8c8fa1"
+  overlay2: "#7c7f93"
+  text: "#4c4f69"
+  subtext0: "#6c6f85"
+  subtext1: "#5c5f77"
+  accent: "#8839ef"
+  accent2: "#1e66f5"
+  success: "#40a02b"
+  warning: "#df8e1d"
+  error: "#d20f39"
+spectrum: ["#40a02b", "#df8e1d", "#d20f39"]
+# true: leave the terminal's own background showing through
+transparent: false

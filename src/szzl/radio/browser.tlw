@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.radio.browser - the Radio Browser directory
+ * (https://www.radio-browser.info, ~50k community-maintained stations).
+ *
+ * Requests run on libsoup asynchronously, so the interface keeps moving
+ * while a search is out; results land in app.radio.results and the
+ * radio view. A station played from the results gets a "click" counted,
+ * as the API asks of clients.
+ *
+ * API used: /json/stations/search, /json/stations/topvote/N,
+ * /json/url/UUID (the click). The server is radio.api.
+ */
+module szzl.radio.browser;
+
+import GLib from gir;
+import Json from gir "Json-1.0";
+import Soup from gir "Soup-3.0";
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.radio.station as RS;
+
+extern include "szzl-http.h";
+
+/*
+ * get: an asynchronous GET; `done` is called once with the HTTP status
+ * and body, or -1 and the error (src/c/szzl-http.h)
+ */
+get :: Soup.Session -> str -> own (fn(i64, str) -> ()) -> ()
+get(session, url, done) = inline c (session, url, done) -> () {
+	szzl_http_get(session, url, done);
+}
+
+/* percent-encode a query value */
+escape :: str -> own str
+escape(s) = GLib.Uri.escape_string(s, none, false)
+
+/* the stations of a JSON array response */
+parse :: str -> own [RS.Station] ! GError
+parse(text) {
+	let p = Json.Parser.new();
+	p.load_from_data(text, -1)?;
+	var out: [RS.Station] = [];
+	let root = p.get_root() ?? fail("empty response");
+	if root.get_node_type() != .array {
+		fail("the response is not a list of stations");
+	}
+	let arr = root.get_array() ?? fail("the response is not a list of stations");
+	var i: u32 = 0;
+	while i < arr.get_length() {
+		let o = arr.get_object_element(i);
+		var url = o.get_string_member_with_default("url_resolved", "").dup();
+		if url.len() == 0 {
+			url = o.get_string_member_with_default("url", "").dup();
+		}
+		if url.len() > 0 {
+			let name = o.get_string_member_with_default("name", url).trim();
+			out.push(RS.Station { name = name, url = url,
+				country = o.get_string_member_with_default("countrycode", "").dup(),
+				tags = o.get_string_member_with_default("tags", "").dup(),
+				codec = o.get_string_member_with_default("codec", "").dup(),
+				bitrate = o.get_int_member_with_default("bitrate", 0),
+				votes = o.get_int_member_with_default("votes", 0),
+				uuid = o.get_string_member_with_default("stationuuid", "").dup() });
+		}
+		i += 1;
+	}
+	return out;
+}
+
+/* the search URL for a query kind: name, tag, country, top */
+url_for :: C.Config -> str -> str -> own str
+url_for(cfg, kind, q) {
+	let api = C.get(cfg, "radio.api").strip_suffix("/");
+	let limit = C.get_int(cfg, "radio.limit");
+	if kind == "top" {
+		return "${api}/json/stations/topvote/${limit}";
+	}
+	let order = C.get(cfg, "radio.order");
+	var params = "limit=${limit}&order=${order}&reverse=true";
+	if order == "name" {
+		params = "limit=${limit}&order=name";
+	}
+	if C.get_bool(cfg, "radio.hide_broken") {
+		params = "${params}&hidebroken=true";
+	}
+	let country = C.get(cfg, "radio.country");
+	if country.len() > 0 && kind != "country" {
+		params = "${params}&countrycode=${escape(country)}";
+	}
+	if kind == "tag" {
+		return "${api}/json/stations/search?tag=${escape(q)}&${params}";
+	}
+	if kind == "country" {
+		return "${api}/json/stations/search?countrycode=${escape(q.upper())}&${params}";
+	}
+	return "${api}/json/stations/search?name=${escape(q)}&${params}";
+}
+
+/* a search finished: show the stations or the problem */
+fn finish(app: A.App, kind: str, q: str, status: i64, body: str) {
+	app.radio.busy = false;
+	app.dirty = true;
+	if status < 200 || status >= 300 {
+		if status < 0 {
+			A.warn(app, "radio: ${body}");
+		} else {
+			A.warn(app, "radio: HTTP ${status} from ${C.get(app.cfg, "radio.api")}");
+		}
+		return;
+	}
+	match parse(body) {
+		ok stations => {
+			app.radio.results = stations;
+			app.radio.query = match kind {
+				"top" => "top voted".dup(),
+				"name" => q.dup(),
+				_ => "${kind}: ${q}",
+			};
+			app.ui.view = "radio".dup();
+			A.notify(app, "${app.radio.results.len()} stations for ${app.radio.query}");
+		}
+		err e => A.warn(app, "radio: ${e.message}"),
+	}
+}
+
+/*
+ * search: start a search (kind name, tag, country or top) and return at
+ * once; the results or the error arrive later.
+ */
+search :: A.App -> str -> str -> ()
+search(app, kind, q) {
+	if app.radio.busy {
+		A.notify(app, "a radio search is already running");
+		return;
+	}
+	app.radio.busy = true;
+	A.notify(app, "searching radio: ${q} ...");
+	let url = url_for(app.cfg, kind, q);
+	get(app.session, url, \[a = app.ref(), k = kind.dup(), qq = q.dup()](status, body) {
+		finish(a, k, qq, status, body);
+	});
+}
+
+/* count a click for a played station (the result does not matter) */
+click :: A.App -> str -> ()
+click(app, uuid) {
+	if uuid.len() == 0 {
+		return;
+	}
+	let api = C.get(app.cfg, "radio.api").strip_suffix("/");
+	get(app.session, "${api}/json/url/${uuid}", \(status, body) {});
+}

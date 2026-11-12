@@ -1,0 +1,300 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.library.queue - what plays next.
+ *
+ * The queue is the playlist (`tracks`, in order) plus a play-next list
+ * (`upnext`, indices into tracks, consumed first), a cursor (`pos`, -1
+ * before anything played), shuffle (a permutation walked instead of the
+ * order) and repeat (off, all, one). Nothing here touches GStreamer: the
+ * app asks next()/prev() for an index and plays it, which keeps the rules
+ * testable.
+ */
+module szzl.library.queue;
+
+import GLib from gir;
+import szzl.library.track as TR;
+
+type Repeat = Off | All | One;
+
+struct Queue {
+	tracks: own [TR.Track],
+	pos: i64,
+	upnext: own [i64],
+	shuffle: bool,
+	/* the shuffled order of indices and where we are in it */
+	order: own [i64],
+	order_pos: i64,
+	repeat: Repeat,
+	/* the list's name ("queue", a playlist file name, "radio: jazz") */
+	name: own str,
+}
+
+new :: () -> own Queue
+new() = Queue { tracks = [], pos = -1, upnext = [], shuffle = false, order = [], order_pos = -1, repeat = Off, name = "queue".dup() }
+
+repeat_name :: Repeat -> own str
+repeat_name(r) = match r {
+	Off => "off".dup(),
+	All => "all".dup(),
+	One => "one".dup(),
+}
+
+repeat_parse :: str -> Repeat
+repeat_parse(s) = match s {
+	"all" => All,
+	"one" => One,
+	_ => Off,
+}
+
+/* off -> all -> one -> off */
+repeat_cycle :: Repeat -> Repeat
+repeat_cycle(r) = match r {
+	Off => All,
+	All => One,
+	One => Off,
+}
+
+len :: Queue -> i64
+len(q) = q.tracks.len()
+
+/* the current track, if any */
+current :: Queue -> ?TR.Track
+current(q) {
+	if q.pos < 0 || q.pos >= q.tracks.len() {
+		return none;
+	}
+	return some q.tracks[q.pos];
+}
+
+/* a fresh shuffled order, the current track first */
+fn reshuffle(q: Queue) {
+	var idx: [i64] = [];
+	for i in 0..q.tracks.len() {
+		if i != q.pos {
+			idx.push(i);
+		}
+	}
+	/* Fisher-Yates */
+	var i = idx.len() - 1;
+	while i > 0 {
+		let j = GLib.random_int_range(0, (i + 1) as i32) as i64;
+		let tmp = idx[i];
+		idx[i] = idx[j];
+		idx[j] = tmp;
+		i -= 1;
+	}
+	var order: [i64] = [];
+	if q.pos >= 0 {
+		order.push(q.pos);
+	}
+	for x in idx {
+		order.push(x);
+	}
+	q.order = order;
+	q.order_pos = 0;
+	if q.pos < 0 {
+		q.order_pos = -1;
+	}
+}
+
+set_shuffle :: Queue -> bool -> ()
+set_shuffle(q, on) {
+	q.shuffle = on;
+	if on {
+		reshuffle(q);
+	}
+}
+
+/* append a track; returns its index */
+add :: Queue -> own TR.Track -> i64
+add(q, t) {
+	q.tracks.push(t);
+	let i = q.tracks.len() - 1;
+	if q.shuffle {
+		/* new tracks land somewhere ahead in the shuffled order */
+		let ahead = q.order.len() - (q.order_pos + 1);
+		var at = q.order.len();
+		if ahead > 0 {
+			at = q.order_pos + 1 + GLib.random_int_range(0, (ahead + 1) as i32) as i64;
+		}
+		var order: [i64] = [];
+		for k, x in q.order {
+			if k == at {
+				order.push(i);
+			}
+			order.push(x);
+		}
+		if at >= q.order.len() {
+			order.push(i);
+		}
+		q.order = order;
+	}
+	return i;
+}
+
+/* play track i after the current one */
+play_next :: Queue -> i64 -> ()
+play_next(q, i) {
+	if i >= 0 && i < q.tracks.len() {
+		q.upnext.push(i);
+	}
+}
+
+/* toggle track i in the play-next list; true when it is now queued */
+toggle_next :: Queue -> i64 -> bool
+toggle_next(q, i) {
+	var kept: [i64] = [];
+	var found = false;
+	for x in q.upnext {
+		if x == i {
+			found = true;
+		} else {
+			kept.push(x);
+		}
+	}
+	if found {
+		q.upnext = kept;
+		return false;
+	}
+	play_next(q, i);
+	return true;
+}
+
+/* remove track i, keeping the cursor on the same track */
+remove :: Queue -> i64 -> ()
+remove(q, i) {
+	if i < 0 || i >= q.tracks.len() {
+		return;
+	}
+	q.tracks.remove(i);
+	var up: [i64] = [];
+	for x in q.upnext {
+		if x != i {
+			up.push(match x > i { true => x - 1, false => x });
+		}
+	}
+	q.upnext = up;
+	if q.pos == i {
+		q.pos = -1;
+	} else if q.pos > i {
+		q.pos -= 1;
+	}
+	if q.shuffle {
+		reshuffle(q);
+	}
+}
+
+/* empty the queue */
+clear :: Queue -> ()
+clear(q) {
+	q.tracks = [];
+	q.upnext = [];
+	q.order = [];
+	q.order_pos = -1;
+	q.pos = -1;
+}
+
+/* move to track i (a direct pick) */
+jump :: Queue -> i64 -> ()
+jump(q, i) {
+	if i < 0 || i >= q.tracks.len() {
+		return;
+	}
+	q.pos = i;
+	if q.shuffle {
+		for k, x in q.order {
+			if x == i {
+				q.order_pos = k;
+			}
+		}
+	}
+}
+
+/*
+ * next: the index to play after the current track, or -1 at the end.
+ * `auto` is true when the track ended by itself, so repeat-one replays
+ * it; a key press (auto false) always moves on.
+ */
+next :: Queue -> bool -> i64
+next(q, auto) {
+	let n = q.tracks.len();
+	if n == 0 {
+		return -1;
+	}
+	if auto && q.repeat == One && q.pos >= 0 {
+		return q.pos;
+	}
+	if q.upnext.len() > 0 {
+		let i = q.upnext[0];
+		q.upnext.remove(0);
+		jump(q, i);
+		return i;
+	}
+	if q.shuffle {
+		if q.order.len() != n {
+			reshuffle(q);
+		}
+		if q.order_pos + 1 < q.order.len() {
+			q.order_pos += 1;
+			q.pos = q.order[q.order_pos];
+			return q.pos;
+		}
+		if q.repeat == Off {
+			return -1;
+		}
+		reshuffle(q);
+		q.order_pos = 0;
+		q.pos = q.order[0];
+		return q.pos;
+	}
+	if q.pos + 1 < n {
+		q.pos += 1;
+		return q.pos;
+	}
+	if q.repeat == Off {
+		return -1;
+	}
+	q.pos = 0;
+	return 0;
+}
+
+/* the index before the current one (wrapping when repeat is on), or -1 */
+prev :: Queue -> i64
+prev(q) {
+	let n = q.tracks.len();
+	if n == 0 {
+		return -1;
+	}
+	if q.shuffle && q.order_pos > 0 {
+		q.order_pos -= 1;
+		q.pos = q.order[q.order_pos];
+		return q.pos;
+	}
+	if q.pos > 0 {
+		q.pos -= 1;
+		return q.pos;
+	}
+	if q.repeat != Off {
+		q.pos = n - 1;
+		return q.pos;
+	}
+	return match q.pos >= 0 { true => q.pos, false => -1 };
+}
+
+/* move track i up (delta -1) or down (+1); returns its new index */
+move_by :: Queue -> i64 -> i64 -> i64
+move_by(q, i, delta) {
+	let j = i + delta;
+	if i < 0 || i >= q.tracks.len() || j < 0 || j >= q.tracks.len() {
+		return i;
+	}
+	let t = TR.copy(q.tracks[i]);
+	q.tracks[i] = TR.copy(q.tracks[j]);
+	q.tracks[j] = t;
+	if q.pos == i {
+		q.pos = j;
+	} else if q.pos == j {
+		q.pos = i;
+	}
+	return j;
+}

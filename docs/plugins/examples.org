@@ -1,0 +1,40 @@
+#+title: Example plugins
+#+description: The plugins in plugins/examples, what each shows, and how to use them
+#+authors: Zach Podbielniak
+#+categories: szzl docs plugins examples
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+=plugins/examples/= (installed to =$(PREFIX)/share/szzl/plugins/=) holds working plugins to copy, read and adapt. None is loaded until copied to =~/.config/szzl/plugins/= and trusted:
+#+begin_src sh
+cp /usr/local/share/szzl/plugins/now-playing.lua ~/.config/szzl/plugins/
+szzl plugins trust now-playing
+#+end_src
+
+* now-playing.lua
+Permissions: =io=. Keeps a text file holding what plays, for status bars (gowlbar, waybar, tmux) that read files. Listens to =track.change=, =track.title=, =playback.state= (clears on stop) and =app.quit=. Settings:
+#+begin_src yaml
+plugins:
+  settings:
+    now-playing:
+      file: "~/.cache/szzl/now-playing.txt"   # default
+      format: "{artist} - {title}"            # default "{display}"; any track field in braces
+#+end_src
+Shows: events, settings, file output, string templating.
+
+* notify-send.lua
+Permissions: =exec=. A desktop notification for each new track (title and artist) or station, and for each new stream title, through =notify-send=. Arguments are shell-quoted. Shows: =exec=, quoting for the shell.
+
+* auto-eq.lua
+No permissions. On each =track.change= picks an equalizer preset from the genre tag or a station's tags (rock/metal/punk → rock, jazz/blues → jazz, electronic/techno/house/trance → electronic, dnb/hip/rap → bass, podcast/talk/news → podcast …), else =plugins.settings.auto-eq.default= (=flat=), and applies it with =szzl.run("eq.set …")=. Adds the command =auto-eq.show=. Shows: =szzl.run=, =szzl.command=.
+
+* scrobble-log.lua
+Permissions: =io=. Appends a CSV line (time, artist, title, album, kind) for every track that played at least half its length (at least 30 s, at most 4 min), and for every stream title, to =~/.local/share/szzl/listened.csv= (=plugins.settings.scrobble-log.file=). Shows: timing across events, CSV quoting.
+
+* sparkle.lua
+No permissions. A visualizer drawing star characters (· * ✦ ✧ ★) whose density follows the spectrum. Select it with =v= or =:vis.set sparkle=. Shows: =szzl.visualizer=.
+
+* somafm.lua
+No permissions. A source listing a dozen SomaFM channels with keywords: =:source.search somafm drone= shows matching channels, =enter= plays. Shows: =szzl.source=.

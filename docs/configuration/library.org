@@ -1,0 +1,27 @@
+#+title: Library configuration
+#+description: Music directories, audio extensions and directory scanning
+#+authors: Zach Podbielniak
+#+categories: szzl docs configuration library
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl has no database: directories are scanned when you add them (command line, =queue.add=, the browser). The =library.*= keys say where your music is and what counts as audio. Reference: [[file:reference.org::#library][library]].
+
+#+begin_src yaml
+library:
+  dirs: ["~/Music", "/srv/music"]      # the browser starts at the first
+  extensions: [mp3, flac, ogg, oga, opus, m4a, aac, wav, wv, ape, mka, webm, mp4, aiff, alac]
+  recursive: true                       # adding a directory descends into subdirectories
+  sort: path                            # path, name, none
+#+end_src
+
+* Scanning
+Scans use GIO, so file names with any bytes work. Hidden files and directories (=.name=) are skipped. Tracks are sorted by full path, so albums named "01 ...", "02 ..." play in order. Titles start as the file name without extension, with =%XX= unescaped and =_= turned into spaces, and are replaced by tags (title, artist, album) when GStreamer reads them.
+
+* The browser
+=3= (=view.browse=) opens the first =library.dirs= entry (or =~=). It lists subdirectories first (with =/=), then audio and playlist files. =enter= opens a directory, plays a file, or loads a playlist; =A= adds a whole directory without playing; =h= or =backspace= goes up and lands on the directory you came from. =view.browse DIR= opens any directory.
+
+* Note
+=library.sort= orders tracks added from a directory: =path= (default), =name= or =none=.
