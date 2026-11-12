@@ -1,0 +1,300 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.views - the lists the left pane shows (queue, radio, browse,
+ * source) as rows, and what selecting or adding a row does.
+ *
+ * Rendering and the cursor commands both read rows(), so what you see
+ * is exactly what `enter` acts on, filter included.
+ */
+module szzl.ui.views;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.events as EV;
+import szzl.core.events;
+import szzl.core.paths as P;
+import szzl.library.queue as Q;
+import szzl.library.scan as SCAN;
+import szzl.library.track as TR;
+import szzl.library.track;
+import szzl.playlist.yaml_playlist as YP;
+import szzl.radio.browser as RB;
+import szzl.radio.station as RS;
+import szzl.ui.state as US;
+import szzl.ui.text as TX;
+
+struct Row {
+	text: own str,
+	/* right-aligned detail: a duration, "dir", a codec */
+	detail: own str,
+	/* the index in the view's underlying list */
+	index: i64,
+	/* playing now, queued to play next (its position, 0 = no), favourite, directory */
+	playing: bool,
+	next_pos: i64,
+	fav: bool,
+	dir: bool,
+}
+
+/* every view, in tab order */
+names :: () -> own [str]
+names() = ["queue".dup(), "radio".dup(), "browse".dup(), "source".dup()]
+
+/* the view's title for the list header */
+title :: A.App -> str -> own str
+title(app, view) {
+	if view == "queue" {
+		return "Queue · ${app.queue.name}";
+	}
+	if view == "radio" {
+		if app.radio.busy {
+			return "Radio · searching …";
+		}
+		if app.radio.query.len() == 0 {
+			return "Radio · R search, T tag, F favourites".dup();
+		}
+		return "Radio · ${app.radio.query}";
+	}
+	if view == "browse" {
+		return "Browse · ${app.ui.browse_dir}";
+	}
+	return "Source · ${app.ui.source_name}";
+}
+
+fn row(text: str, detail: str, index: i64) -> own Row = Row { text = text.dup(), detail = detail.dup(), index = index,
+	playing = false, next_pos = 0, fav = false, dir = false }
+
+/* the rows of a view before filtering */
+fn all_rows(app: A.App, view: str) -> own [Row] {
+	var out: [Row] = [];
+	if view == "queue" {
+		for i, t in app.queue.tracks {
+			var d = "".dup();
+			if t.kind == Radio {
+				d = "radio".dup();
+			} else if t.duration_ms > 0 {
+				d = TR.format_ms(t.duration_ms);
+			}
+			var r = row(TR.display(t), d, i);
+			r.playing = i == app.queue.pos;
+			for k, n in app.queue.upnext {
+				if n == i && r.next_pos == 0 {
+					r.next_pos = k + 1;
+				}
+			}
+			out.push(r);
+		}
+	} else if view == "radio" {
+		for i, s in app.radio.results {
+			var r = row(RS.line(s), match s.votes > 0 { true => "▲${s.votes}", false => "".dup() }, i);
+			r.fav = RS.is_favorite(app.radio, s.url);
+			match Q.current(app.queue) {
+				some t => {
+					r.playing = t.uri == s.url;
+				}
+				none => {}
+			}
+			out.push(r);
+		}
+	} else if view == "browse" {
+		for i, e in app.ui.browse_entries {
+			var r = row(e, "", i);
+			r.dir = e.ends_with("/");
+			if r.dir {
+				r.detail = "dir".dup();
+			} else if YP.is_playlist(e) {
+				r.detail = "list".dup();
+			}
+			out.push(r);
+		}
+	} else {
+		for i, line in app.ui.source_items {
+			let parts = line.split("\t");
+			var text = parts[0].dup();
+			if parts.len() > 1 {
+				text = parts[1].dup();
+			}
+			if parts.len() > 2 && parts[2].len() > 0 {
+				text = "${parts[2]} - ${text}";
+			}
+			out.push(row(text, "", i));
+		}
+	}
+	return out;
+}
+
+/* the rows of a view with its search filter applied */
+rows :: A.App -> str -> own [Row]
+rows(app, view) {
+	let f = app.ui.filter[view] ?? "";
+	let all = all_rows(app, view);
+	if f.len() == 0 {
+		return all;
+	}
+	var out: [Row] = [];
+	for r in all {
+		if TX.matches(r.text, f) {
+			out.push(Row { text = r.text.dup(), detail = r.detail.dup(), index = r.index, playing = r.playing,
+				next_pos = r.next_pos, fav = r.fav, dir = r.dir });
+		}
+	}
+	return out;
+}
+
+/* the row under the cursor */
+selected :: A.App -> ?i64
+selected(app) {
+	let rs = rows(app, app.ui.view);
+	let c = US.cursor(app.ui, app.ui.view);
+	if c < 0 || c >= rs.len() {
+		return none;
+	}
+	return some rs[c].index;
+}
+
+/* open a directory in the browser */
+browse_to :: A.App -> str -> ()
+browse_to(app, dir) {
+	app.ui.browse_dir = dir.dup();
+	app.ui.browse_entries = SCAN.list_dir(dir, C.get_list(app.cfg, "library.extensions"));
+	app.ui.view = "browse".dup();
+	app.ui.filter.remove("browse");
+	US.set_cursor(app.ui, "browse", 0, 1);
+	app.dirty = true;
+}
+
+/* the parent directory in the browser */
+browse_up :: A.App -> ()
+browse_up(app) {
+	let d = app.ui.browse_dir;
+	if d == "/" || d.len() == 0 {
+		return;
+	}
+	let parent = d.dirname();
+	let came_from = "${d.basename()}/";
+	browse_to(app, parent);
+	for i, e in app.ui.browse_entries {
+		if e == came_from {
+			US.set_cursor(app.ui, "browse", i, app.ui.browse_entries.len());
+		}
+	}
+}
+
+/*
+ * add_location: a path or URL to the queue: a directory adds its tracks
+ * (library.recursive), a playlist its entries, anything else one track.
+ * Returns how many were added; `play` starts the first of them.
+ */
+add_location :: A.App -> str -> bool -> i64
+add_location(app, loc, play) {
+	let exts = C.get_list(app.cfg, "library.extensions");
+	var tracks: [TR.Track] = [];
+	let path = P.expand_home(loc);
+	if dir_exists(path) {
+		tracks = SCAN.scan_sorted(path, exts, C.get_bool(app.cfg, "library.recursive"), C.get(app.cfg, "library.sort"));
+	} else if YP.is_playlist(path) && !path.contains("://") {
+		match YP.load(path, exts) {
+			ok r => {
+				match r {
+					(name, ts) => {
+						for t in ts {
+							tracks.push(TR.copy(t));
+						}
+						if Q.len(app.queue) == 0 {
+							app.queue.name = name.dup();
+						}
+					}
+				}
+			}
+			err e => {
+				A.warn(app, "${path}: ${e.message}");
+				return 0;
+			}
+		}
+	} else if path.contains("://") || file_exists(path) {
+		tracks.push(TR.from_location(path));
+	} else {
+		A.warn(app, "no such file: ${path}");
+		return 0;
+	}
+	let n = tracks.len();
+	var first = -1;
+	for t in tracks {
+		let i = Q.add(app.queue, TR.copy(t));
+		if first < 0 {
+			first = i;
+		}
+	}
+	if n > 0 {
+		A.emit(app, QueueChange);
+		if play && first >= 0 {
+			A.play_index(app, first);
+		}
+	}
+	return n;
+}
+
+/* enter on the selected row: play it, open it, or descend into it */
+select :: A.App -> ()
+select(app) {
+	let view = app.ui.view;
+	match selected(app) {
+		some i => {
+			if view == "queue" {
+				A.play_index(app, i);
+			} else if view == "radio" {
+				let s = app.radio.results[i];
+				let idx = A.enqueue(app, RS.to_track(s), false);
+				A.play_index(app, idx);
+				RB.click(app, s.uuid);
+			} else if view == "browse" {
+				let e = app.ui.browse_entries[i];
+				let path = app.ui.browse_dir.path_join(e.strip_suffix("/"));
+				if e.ends_with("/") {
+					browse_to(app, path);
+				} else {
+					add_location(app, path, true);
+				}
+			} else {
+				let parts = app.ui.source_items[i].split("\t");
+				var t = TR.from_location(parts[0]);
+				if parts.len() > 1 {
+					t.title = parts[1].dup();
+				}
+				if parts.len() > 2 {
+					t.artist = parts[2].dup();
+				}
+				t.extra["source"] = app.ui.source_name.dup();
+				let idx = A.enqueue(app, t, false);
+				A.play_index(app, idx);
+			}
+		}
+		none => {}
+	}
+}
+
+/* add the selected row to the queue without playing it */
+add_selected :: A.App -> ()
+add_selected(app) {
+	let view = app.ui.view;
+	match selected(app) {
+		some i => {
+			if view == "radio" {
+				A.enqueue(app, RS.to_track(app.radio.results[i]), false);
+				A.notify(app, "added ${app.radio.results[i].name}");
+			} else if view == "browse" {
+				let e = app.ui.browse_entries[i];
+				let n = add_location(app, app.ui.browse_dir.path_join(e.strip_suffix("/")), false);
+				A.notify(app, "added ${n} tracks");
+			} else if view == "source" {
+				let parts = app.ui.source_items[i].split("\t");
+				var t = TR.from_location(parts[0]);
+				if parts.len() > 1 {
+					t.title = parts[1].dup();
+				}
+				A.enqueue(app, t, false);
+			}
+		}
+		none => {}
+	}
+}

@@ -1,0 +1,592 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.app - the running player: one App object that owns the
+ * configuration, theme, queue, GStreamer player, UI state, plugins and
+ * the main loop, and the operations every front end shares (play an
+ * index, next, previous, volume, emit an event).
+ *
+ * Flow: input (keys, IPC, MPRIS, plugins) -> commands -> these
+ * operations -> GStreamer and state -> emit(Event) -> UI redraw,
+ * plugin callbacks, IPC subscribers, MPRIS signals.
+ *
+ * Lua's @lua functions are plain functions with no App argument, so the
+ * one App is also reachable through instance() (an `inline c` static;
+ * docs/development/tallow-gaps.org).
+ */
+module szzl.core.app;
+
+import GLib from gir;
+import Gst from gir "Gst-1.0";
+import Soup from gir "Soup-3.0";
+import szzl.config.config as C;
+import szzl.core.commands as CM;
+import szzl.core.events as EV;
+import szzl.core.events;
+import szzl.core.log as LOG;
+import szzl.core.paths as P;
+import szzl.library.queue as Q;
+import szzl.library.queue;
+import szzl.library.track as TR;
+import szzl.library.track;
+import szzl.player.engine as PE;
+import szzl.player.eq as EQ;
+import szzl.player.tags as TG;
+import szzl.theme.theme as TH;
+import szzl.ui.state as US;
+import szzl.ui.screen as SC;
+import szzl.radio.station as RS;
+import szzl.plugin.host as PH;
+import szzl.ipc.server as IPC;
+import szzl.mpris.mpris as MP;
+
+@gtype(final)
+struct App {
+	cfg: own C.Config,
+	theme: own TH.Theme,
+	queue: own Q.Queue,
+	player: own ?PE.Player,
+	reg: own CM.Registry,
+	/* key name -> command line */
+	keymap: own {str: str},
+	ui: own US.UiState,
+	screen: own SC.Screen,
+	radio: own RS.RadioState,
+	plugins: own [PH.Plugin],
+	ipc: own IPC.Server,
+	mpris: own MP.Mpris,
+	session: own Soup.Session,
+	loop_: own GLib.MainLoop,
+	/* the TUI is up (false: daemon, tests, one-shot commands) */
+	tui: bool,
+	quitting: bool,
+	/* something changed: draw at the next frame */
+	dirty: bool,
+	/* the status line: text, error or not, when it expires (monotonic us) */
+	status: own str,
+	status_error: bool,
+	status_until: i64,
+	/* equalizer preset and visualizer in use */
+	eq_preset: own str,
+	vis: own str,
+	/* position cache, refreshed each frame */
+	position_ms: i64,
+	duration_ms: i64,
+}
+
+/* the App @lua functions and signal handlers reach (set once by start) */
+fn slot(a: ?App, set: bool) -> own ?App = inline c (a, set) -> own ?App {
+	static gpointer the = NULL;
+
+	/* the slot holds its own reference, so it never dangles */
+	if (set) {
+		if (a != NULL)
+			g_object_ref(a);
+		if (the != NULL)
+			g_object_unref(the);
+		the = a;
+	}
+	return the != NULL ? g_object_ref(the) : NULL;
+}
+
+/* the running App, if any */
+instance :: () -> own ?App
+instance() = slot(none, false)
+
+/* make `a` the running App */
+set_instance :: App -> ()
+set_instance(a) {
+	slot(some a, true);
+}
+
+/* a monotonic clock in microseconds */
+now_us :: () -> i64
+now_us() = GLib.get_monotonic_time()
+
+/*
+ * new: an App from a loaded configuration; nothing runs yet. The player
+ * is created by start(), so tests and one-shot commands can make an App
+ * without GStreamer or a terminal.
+ */
+new :: own C.Config -> own App
+new(cfg) {
+	var problems: [str] = [];
+	let theme = TH.load(C.get(cfg, "ui.theme"), P.theme_dirs(), problems);
+	var q = Q.new();
+	q.repeat = Q.repeat_parse(C.get(cfg, "playback.repeat"));
+	Q.set_shuffle(q, C.get_bool(cfg, "playback.shuffle"));
+	let session = Soup.Session.new();
+	session.user_agent = C.get(cfg, "radio.user_agent");
+	let eqp = C.get(cfg, "audio.eq_preset");
+	let vis = C.get(cfg, "ui.visualizer");
+	var scr = SC.new(80, 24);
+	scr.unicode = C.get_bool(cfg, "ui.unicode");
+	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
+		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], ipc = IPC.new(), mpris = MP.new(),
+		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
+		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis,
+		position_ms = -1, duration_ms = 0 };
+	for p in problems {
+		warn(app, p);
+	}
+	for w in app.cfg.warnings {
+		LOG.warning(w);
+	}
+	return app;
+}
+
+/* ---- status line and logging ---- */
+
+/* show a message for a few seconds (and log it) */
+notify :: App -> str -> ()
+notify(app, msg) {
+	app.status = msg.dup();
+	app.status_error = false;
+	app.status_until = now_us() + 4000000;
+	app.dirty = true;
+	LOG.info(msg);
+	if !app.tui {
+		printerr("szzl: ${msg}");
+	}
+}
+
+/* show an error for longer (and log it) */
+warn :: App -> str -> ()
+warn(app, msg) {
+	app.status = msg.dup();
+	app.status_error = true;
+	app.status_until = now_us() + 8000000;
+	app.dirty = true;
+	LOG.warning(msg);
+	if !app.tui {
+		printerr("szzl: ${msg}");
+	}
+}
+
+/* ---- events ---- */
+
+/* the fields of an event as plugins and IPC see them: its own fields,
+ * the current track (track.*) and the playback state */
+event_fields :: App -> EV.Event -> own {str: str}
+event_fields(app, e) {
+	var m = EV.own_fields(e);
+	match Q.current(app.queue) {
+		some t => {
+			let tf = TR.fields(t);
+			for k in tf.keys() {
+				m["track.${k}"] = (tf[k] ?? "").dup();
+			}
+		}
+		none => {}
+	}
+	if !m.has("state") {
+		m["state"] = state(app);
+	}
+	m["volume"] = "${volume(app)}";
+	return m;
+}
+
+/* tell everyone: redraw, plugins, IPC subscribers, MPRIS */
+emit :: App -> own EV.Event -> ()
+emit(app, e) {
+	app.dirty = true;
+	let name = EV.name(e);
+	let fields = event_fields(app, e);
+	LOG.debug("event ${name}");
+	PH.dispatch(app, name, fields);
+	IPC.broadcast(app, name, fields);
+	MP.changed(app, name);
+}
+
+/* ---- playback ---- */
+
+/* stopped, playing or paused */
+state :: App -> own str
+state(app) = match app.player {
+	some p => p.state.dup(),
+	none => "stopped".dup(),
+}
+
+volume :: App -> i64
+volume(app) = match app.player {
+	some p => p.volume,
+	none => C.get_int(app.cfg, "audio.volume"),
+}
+
+/* play queue index i */
+play_index :: App -> i64 -> ()
+play_index(app, i) {
+	if i < 0 || i >= Q.len(app.queue) {
+		return;
+	}
+	Q.jump(app.queue, i);
+	let t = app.queue.tracks[i];
+	t.now = "".dup();
+	match app.player {
+		some p => {
+			PE.play_uri(p, t.uri);
+		}
+		none => {}
+	}
+	app.position_ms = 0;
+	app.duration_ms = t.duration_ms;
+	if t.kind == Radio {
+		RS.remember_last(app.radio, t.uri, t.station);
+	}
+	emit(app, TrackChange { index = i });
+	emit(app, StateChange { state = state(app) });
+}
+
+/* the next track; `auto` when the last one ended by itself */
+next :: App -> bool -> ()
+next(app, auto) {
+	let i = Q.next(app.queue, auto);
+	if i < 0 {
+		stop(app);
+		emit(app, QueueEnd);
+		return;
+	}
+	play_index(app, i);
+}
+
+/* the previous track, or the start of this one after 3 seconds */
+prev :: App -> ()
+prev(app) {
+	if app.position_ms > 3000 {
+		seek_to(app, 0);
+		return;
+	}
+	let i = Q.prev(app.queue);
+	if i >= 0 {
+		play_index(app, i);
+	}
+}
+
+stop :: App -> ()
+stop(app) {
+	match app.player {
+		some p => PE.stop(p),
+		none => {}
+	}
+	app.position_ms = -1;
+	emit(app, StateChange { state = "stopped".dup() });
+}
+
+/* play/pause; starts the queue when nothing is loaded */
+toggle :: App -> ()
+toggle(app) {
+	match app.player {
+		some p => {
+			if !PE.toggle(p) {
+				if app.queue.pos >= 0 {
+					play_index(app, app.queue.pos);
+				} else {
+					next(app, false);
+				}
+				return;
+			}
+		}
+		none => {}
+	}
+	emit(app, StateChange { state = state(app) });
+}
+
+/* seek to ms when the track allows it */
+seek_to :: App -> i64 -> ()
+seek_to(app, ms) {
+	match Q.current(app.queue) {
+		some t => {
+			if !TR.seekable(t) && app.duration_ms <= 0 {
+				notify(app, "this stream cannot seek");
+				return;
+			}
+		}
+		none => return,
+	}
+	var target = ms;
+	if app.duration_ms > 0 && target > app.duration_ms {
+		target = app.duration_ms - 500;
+	}
+	match app.player {
+		some p => {
+			if PE.seek_ms(p, target) {
+				app.position_ms = target;
+				emit(app, Seek { ms = target });
+			}
+		}
+		none => {}
+	}
+}
+
+/* move by delta seconds */
+seek_by :: App -> i64 -> ()
+seek_by(app, secs) {
+	var from = app.position_ms;
+	if from < 0 {
+		from = 0;
+	}
+	seek_to(app, from + secs * 1000);
+}
+
+set_volume :: App -> i64 -> ()
+set_volume(app, v) {
+	match app.player {
+		some p => PE.set_volume(p, v),
+		none => {}
+	}
+	emit(app, VolumeChange);
+}
+
+set_muted :: App -> bool -> ()
+set_muted(app, m) {
+	match app.player {
+		some p => PE.set_muted(p, m),
+		none => {}
+	}
+	emit(app, VolumeChange);
+}
+
+muted :: App -> bool
+muted(app) = match app.player {
+	some p => p.muted,
+	none => false,
+}
+
+/* apply an EQ preset by name */
+set_eq :: App -> str -> ()
+set_eq(app, name) {
+	var custom: [f64] = [];
+	for s in C.get_list(app.cfg, "audio.eq_custom") {
+		custom.push(s.parse_f64() ?? 0.0);
+	}
+	/* name may be app.eq_preset itself: copy it before replacing that */
+	let chosen = name.dup();
+	match app.player {
+		some p => PE.set_eq(p, EQ.gains(chosen, custom)),
+		none => {}
+	}
+	app.eq_preset = chosen;
+	match app.player {
+		some _ => {}
+		none => {}
+	}
+	app.dirty = true;
+}
+
+/* switch theme; false when it fell back to the default */
+set_theme :: App -> str -> bool
+set_theme(app, id) {
+	var problems: [str] = [];
+	app.theme = TH.load(id, P.theme_dirs(), problems);
+	app.screen.full = true;
+	for p in problems {
+		warn(app, p);
+	}
+	emit(app, ThemeChange { id = app.theme.id.dup() });
+	return problems.len() == 0;
+}
+
+/* add a track to the queue; starts playback if idle and asked to */
+enqueue :: App -> own TR.Track -> bool -> i64
+enqueue(app, t, start) {
+	let i = Q.add(app.queue, t);
+	emit(app, QueueChange);
+	if start && state(app) == "stopped" {
+		play_index(app, i);
+	}
+	return i;
+}
+
+/* ---- the GStreamer bus ---- */
+
+/* fill in the playing track from tags (ICY titles arrive here) */
+fn apply_tags(app: App, f: {str: str}) {
+	match Q.current(app.queue) {
+		some t => {
+			var changed_title = false;
+			if t.kind == Local {
+				match f["title"] {
+					some v => {
+						t.title = v.dup();
+					}
+					none => {}
+				}
+				match f["artist"] {
+					some v => {
+						t.artist = v.dup();
+					}
+					none => {}
+				}
+				match f["album"] {
+					some v => {
+						t.album = v.dup();
+					}
+					none => {}
+				}
+			} else {
+				/* a stream: the title tag is the song now playing */
+				match f["title"] {
+					some v => {
+						if v != t.now && v != t.station {
+							t.now = v.dup();
+							changed_title = true;
+						}
+					}
+					none => {}
+				}
+				match f["organization"] {
+					some v => {
+						if t.station.len() == 0 {
+							t.station = v.dup();
+						}
+					}
+					none => {}
+				}
+			}
+			for k in ["codec", "bitrate", "genre", "homepage"] {
+				match f[k] {
+					some v => {
+						t.extra[k] = v.dup();
+					}
+					none => {}
+				}
+			}
+			match f["duration_ms"] {
+				some v => {
+					let d = v.parse_i64() ?? 0;
+					if d > 0 && t.duration_ms <= 0 {
+						t.duration_ms = d;
+					}
+				}
+				none => {}
+			}
+			app.dirty = true;
+			if changed_title {
+				emit(app, StreamTitle { title = t.now.dup() });
+			}
+		}
+		none => {}
+	}
+}
+
+/* one bus message */
+on_bus :: App -> Gst.Message -> bool
+on_bus(app, m) {
+	let k = TG.kind(m);
+	if k == "element" {
+		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64);
+		if sp.len() > 0 {
+			match app.player {
+				some p => {
+					p.spectrum = sp;
+				}
+				none => {}
+			}
+		}
+	} else if k == "eos" {
+		next(app, true);
+	} else if k == "error" {
+		let msg = TG.error_text(m);
+		warn(app, "playback: ${msg}");
+		emit(app, Failure { message = msg });
+		/* a dead stream or a bad file: move on unless it is the only one */
+		if Q.len(app.queue) > 1 && app.queue.repeat != One {
+			next(app, false);
+		} else {
+			stop(app);
+		}
+	} else if k == "tag" {
+		apply_tags(app, TG.fields(m));
+	} else if k == "duration-changed" || k == "async-done" {
+		match app.player {
+			some p => {
+				app.duration_ms = PE.duration_ms(p);
+			}
+			none => {}
+		}
+	} else if k == "buffering" {
+		let pct = TG.buffering(m);
+		if pct < 100 {
+			app.status = "buffering ${pct}%";
+			app.status_error = false;
+			app.status_until = now_us() + 1000000;
+			app.dirty = true;
+		}
+	}
+	return true;
+}
+
+/* ---- running ---- */
+
+/*
+ * start_player: GStreamer, the bus watch, volume, mute and the EQ from
+ * the configuration. A failure is shown and szzl runs without sound.
+ */
+start_player :: App -> ()
+start_player(app) {
+	PE.init();
+	match PE.new(C.get(app.cfg, "audio.sink")) {
+		ok p => {
+			match PE.bus(p) {
+				some b => {
+					b.add_watch(0, \[a = app.ref()](bus, m) {
+						return on_bus(a, m);
+					});
+				}
+				none => {}
+			}
+			PE.set_volume(p, C.get_int(app.cfg, "audio.volume"));
+			PE.set_muted(p, C.get_bool(app.cfg, "audio.muted"));
+			if !PE.has_eq(p) {
+				warn(app, "no equalizer or spectrum: install gstreamer1-plugins-good");
+			}
+			app.player = some p;
+			set_eq(app, app.eq_preset);
+		}
+		err e => warn(app, "audio: ${e.message}"),
+	}
+}
+
+/* run a command line ("player.next", "radio.search \"deep house\"") */
+run_line :: App -> str -> own str
+run_line(app, line) {
+	let words = CM.split_line(line);
+	if words.len() == 0 {
+		return "".dup();
+	}
+	var args: [str] = [];
+	for i, w in words {
+		if i > 0 {
+			args.push(w.dup());
+		}
+	}
+	return run(app, words[0], args);
+}
+
+/* run a command by name; failures go to the status line */
+run :: App -> str -> [str] -> own str
+run(app, name, args) {
+	LOG.debug("command ${name} ${args.join(" ")}");
+	let res = CM.run(app.reg, app, name, args);
+	if CM.failed(res) {
+		warn(app, res[7..]);
+	}
+	app.dirty = true;
+	return res;
+}
+
+/* stop everything and leave the main loop */
+quit :: App -> ()
+quit(app) {
+	if app.quitting {
+		return;
+	}
+	app.quitting = true;
+	emit(app, AppQuit);
+	RS.save(app.radio);
+	match app.player {
+		some p => PE.stop(p),
+		none => {}
+	}
+	IPC.stop(app);
+	app.loop_.quit();
+}

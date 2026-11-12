@@ -1,66 +1,63 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
- * szzl - Sound-Zone Zen Loader: a terminal music player written in Tallow.
+ * szzl - Sound-Zone Zen Loader: a terminal music player for local files,
+ * internet radio and streams, with themes, a visualizer, Lua plugins and
+ * a control socket. Written in Tallow (https://.../tallow).
  *
- * The scaffold: the build, the version and the command line's
- * --help/--version/--license. The player arrives with the MVP (0.1.0).
+ * main: parse the command line, load the config, apply the command
+ * line's overrides, then run the interface, the daemon or a subcommand.
  */
+import szzl.cli.client as CLI;
+import szzl.cli.options as O;
+import szzl.config.config as C;
+import szzl.core.app as A;
 import szzl.core.build_info as BI;
+import szzl.core.paths as P;
+import szzl.core.run as RUN;
 
-fn help() -> own str = """
-	szzl ${BI.VERSION} - Sound-Zone Zen Loader, a terminal music player
-
-	Usage:
-	  szzl [OPTIONS]
-
-	Options:
-	  -h, --help       this help
-	  -V, --version    the version
-	      --license    the license (AGPL-3.0-or-later)
-
-	Examples:
-	  szzl --version
-	  szzl --license | head -3
-	"""
-
-fn license() -> own str = """
-	szzl - Sound-Zone Zen Loader
-	Copyright (C) 2026 Zach Podbielniak
-
-	This program is free software: you can redistribute it and/or modify
-	it under the terms of the GNU Affero General Public License as published
-	by the Free Software Foundation, either version 3 of the License, or
-	(at your option) any later version.
-
-	This program is distributed in the hope that it will be useful,
-	but WITHOUT ANY WARRANTY; without even the implied warranty of
-	MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-	GNU Affero General Public License for more details.
-
-	You should have received a copy of the GNU Affero General Public License
-	along with this program.  If not, see <https://www.gnu.org/licenses/>.
-	"""
-
-fn main(args: [str]) -> int {
+fn main(args: [str]) -> int ! GError {
+	var argv: [str] = [];
 	for i, a in args {
-		if i == 0 {
-			continue;
+		if i > 0 {
+			argv.push(a.dup());
 		}
-		if a == "-h" || a == "--help" {
-			write(help());
-			return 0;
-		}
-		if a == "-V" || a == "--version" {
-			print("szzl ${BI.VERSION_FULL} (plugin API ${BI.PLUGIN_API_VERSION})");
-			return 0;
-		}
-		if a == "--license" {
-			write(license());
-			return 0;
-		}
-		printerr("szzl: unknown option ${a} (szzl --help)");
+	}
+	let o = O.parse(argv);
+	if o.action == "error" {
+		printerr("szzl: ${o.error}");
 		return 2;
 	}
-	write(help());
-	return 0;
+	if o.action == "help" {
+		write(O.help());
+		return 0;
+	}
+	if o.action == "version" {
+		print("szzl ${BI.VERSION_FULL} (plugin API ${BI.PLUGIN_API_VERSION})");
+		return 0;
+	}
+	if o.action == "license" {
+		write(O.license());
+		return 0;
+	}
+	/* the config, then the command line's overrides */
+	var path = P.config_file();
+	if o.config.len() > 0 {
+		path = P.expand_home(o.config);
+	}
+	var cfg = C.load(path)?;
+	for k in o.sets.keys() {
+		let problem = C.set(cfg, k, o.sets[k] ?? "");
+		if problem.len() > 0 {
+			printerr("szzl: ${problem}");
+			return 2;
+		}
+	}
+	if o.sub.len() > 0 {
+		return CLI.run(cfg, o.sub, o.sub_args)? as int;
+	}
+	let app = A.new(cfg);
+	if o.action == "daemon" {
+		return RUN.daemon(app, o.locations) as int;
+	}
+	return RUN.tui(app, o.locations) as int;
 }

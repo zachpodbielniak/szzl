@@ -1,0 +1,114 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.widgets.list - the left pane: the current view's title and
+ * its rows, with the cursor, the playing track, play-next numbers,
+ * favourites and directories marked.
+ */
+module szzl.ui.widgets.list;
+
+import szzl.core.app as A;
+import szzl.ui.screen as SC;
+import szzl.ui.state as US;
+import szzl.ui.text as TX;
+import szzl.ui.views as VW;
+import szzl.ui.widgets.bars as B;
+
+/* draw the current view into (x, y, w, h) */
+draw :: A.App -> i64 -> i64 -> i64 -> i64 -> ()
+draw(app, x, y, w, h) {
+	let s = app.screen;
+	let bg = B.base_bg(app);
+	let view = app.ui.view;
+	SC.fill(s, x, y, w, h, " ", B.col(app, "text"), bg);
+	if h < 2 || w < 8 {
+		return;
+	}
+	let uni = s.unicode;
+	/* the title row: the view, its tabs, the row count */
+	let rs = VW.rows(app, view);
+	var tx = x + 1;
+	for v in VW.names() {
+		if v == "source" && app.ui.source_items.len() == 0 {
+			continue;
+		}
+		let active = v == view;
+		let label = " ${v} ";
+		if active {
+			tx += SC.text(s, tx, y, x + w - tx, label, B.col(app, "base"), B.col(app, "accent"), SC.BOLD);
+		} else {
+			tx += SC.text(s, tx, y, x + w - tx, label, B.col(app, "overlay1"), bg, 0);
+		}
+	}
+	let count = " ${rs.len()} ";
+	SC.text(s, x + w - TX.width(count) - 1, y, TX.width(count), count, B.col(app, "overlay0"), bg, 0);
+	SC.text(s, x + 1, y + 1, w - 2, VW.title(app, view), B.col(app, "accent2"), bg, SC.BOLD);
+	let top = y + 2;
+	let rows = h - 2;
+	app.ui.list_rows = rows;
+	/* keep the cursor in range and on screen */
+	US.set_cursor(app.ui, view, US.cursor(app.ui, view), rs.len());
+	US.fit_scroll(app.ui, view, rows);
+	let cur = US.cursor(app.ui, view);
+	let scroll = US.scroll(app.ui, view);
+	if rs.len() == 0 {
+		var empty = "empty".dup();
+		if view == "queue" {
+			empty = "o add files or URLs · 3 browse · R radio · : commands".dup();
+		} else if view == "radio" {
+			empty = "R search by name · T by tag · :radio.top · F favourites".dup();
+		}
+		SC.text(s, x + 2, top + 1, w - 4, empty, B.col(app, "overlay0"), bg, SC.ITALIC);
+		return;
+	}
+	for i in 0..rows {
+		let k = scroll + i;
+		if k >= rs.len() {
+			break;
+		}
+		let r = rs[k];
+		let ry = top + i;
+		var rbg = bg;
+		let selected = k == cur && app.ui.overlay == "none" || k == cur && app.ui.overlay == "search";
+		if selected {
+			rbg = B.col(app, "surface0");
+			SC.fill(s, x, ry, w, 1, " ", B.col(app, "text"), rbg);
+		}
+		/* marker column */
+		var mark = " ".dup();
+		var mcol = B.col(app, "success");
+		if r.playing {
+			mark = match uni { true => "▶".dup(), false => ">".dup() };
+		} else if r.next_pos > 0 {
+			mark = "${r.next_pos}";
+			mcol = B.col(app, "warning");
+		} else if r.fav {
+			mark = match uni { true => "★".dup(), false => "*".dup() };
+			mcol = B.col(app, "warning");
+		}
+		SC.text(s, x + 1, ry, 2, mark, mcol, rbg, SC.BOLD);
+		var tcol = B.col(app, "text");
+		var attr = 0;
+		if r.playing {
+			tcol = B.col(app, "success");
+			attr = SC.BOLD;
+		} else if r.dir {
+			tcol = B.col(app, "accent2");
+		}
+		if selected {
+			attr = attr | SC.BOLD;
+		}
+		let dw = TX.width(r.detail);
+		var avail = w - 5;
+		if dw > 0 {
+			avail = w - 6 - dw;
+		}
+		SC.text(s, x + 3, ry, avail, r.text, tcol, rbg, attr);
+		if dw > 0 {
+			SC.text(s, x + w - dw - 1, ry, dw, r.detail, B.col(app, "overlay1"), rbg, 0);
+		}
+	}
+	/* a scroll hint when there is more below */
+	if scroll + rows < rs.len() {
+		SC.text(s, x + w - 3, top + rows - 1, 2, match uni { true => "↓", false => "v" }, B.col(app, "overlay0"), bg, 0);
+	}
+}

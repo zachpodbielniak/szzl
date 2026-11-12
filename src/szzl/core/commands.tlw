@@ -1,0 +1,163 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.commands - the command registry.
+ *
+ * Everything szzl does is a named command ("player.next",
+ * "radio.search", "theme.set"). Keys, the `:` palette, the IPC socket,
+ * MPRIS and Lua plugins all run commands by name, so anything one of
+ * them can do the others can too, and a plugin's command is as good as
+ * a built-in one. A handler takes the app and its arguments and returns
+ * a result text; a result starting with "error: " is a failure.
+ */
+module szzl.core.commands;
+
+import szzl.core.app as A;
+
+struct Command {
+	name: own str,
+	/* "<query>", "[n]", "" - shown in help and the palette */
+	args: own str,
+	help: own str,
+	/* "builtin" or the plugin that registered it */
+	owner: own str,
+	run: own fn(A.App, [str]) -> own str,
+}
+
+struct Registry {
+	cmds: own {str: Command},
+	order: own [str],
+}
+
+new :: () -> own Registry
+new() = Registry { cmds = {}, order = [] }
+
+/* add or replace a command */
+add :: Registry -> str -> str -> str -> str -> own (fn(A.App, [str]) -> own str) -> ()
+add(r, name, args, help, owner, run) {
+	if !r.cmds.has(name) {
+		r.order.push(name.dup());
+	}
+	r.cmds[name] = Command { name = name.dup(), args = args.dup(), help = help.dup(), owner = owner.dup(), run = run };
+}
+
+/* drop every command a plugin registered (plugin reload) */
+remove_owner :: Registry -> str -> ()
+remove_owner(r, owner) {
+	var keep: [str] = [];
+	for n in r.order {
+		var mine = false;
+		match r.cmds[n] {
+			some c => {
+				mine = c.owner == owner;
+			}
+			none => {}
+		}
+		if mine {
+			r.cmds.remove(n);
+		} else {
+			keep.push(n.dup());
+		}
+	}
+	r.order = keep;
+}
+
+has :: Registry -> str -> bool
+has(r, name) = r.cmds.has(name)
+
+/* run a command; unknown names are an error result */
+run :: Registry -> A.App -> str -> [str] -> own str
+run(r, app, name, args) {
+	match r.cmds[name] {
+		some c => {
+			let f = c.run;
+			return f(app, args);
+		}
+		none => return "error: unknown command ${name} (see :help)",
+	}
+}
+
+/* does a result mean failure */
+failed :: str -> bool
+failed(res) = res.starts_with("error: ")
+
+/*
+ * split_line: a command line into words, with "double" and 'single'
+ * quotes grouping and backslash escaping inside double quotes:
+ *   radio.search "deep house"  ->  ["radio.search", "deep house"]
+ */
+split_line :: str -> own [str]
+split_line(line) {
+	var out: [str] = [];
+	var cur = buf_new();
+	var in_word = false;
+	var quote: u8 = 0;
+	var i = 0;
+	while i < line.len() {
+		let ch = line[i];
+		if quote != 0 {
+			if ch == quote {
+				quote = 0;
+			} else if ch == '\\' && quote == '"' && i + 1 < line.len() {
+				i += 1;
+				cur.push_byte(line[i]);
+			} else {
+				cur.push_byte(ch);
+			}
+		} else if ch == '"' || ch == '\'' {
+			quote = ch;
+			in_word = true;
+		} else if ch == ' ' || ch == '\t' {
+			if in_word {
+				out.push(cur.take());
+				in_word = false;
+			}
+		} else {
+			cur.push_byte(ch);
+			in_word = true;
+		}
+		i += 1;
+	}
+	if in_word {
+		out.push(cur.take());
+	}
+	return out;
+}
+
+/* the commands whose name starts with prefix (palette completion) */
+complete :: Registry -> str -> own [str]
+complete(r, prefix) {
+	var out: [str] = [];
+	for n in r.order {
+		if n.starts_with(prefix) {
+			out.push(n.dup());
+		}
+	}
+	out.sort();
+	return out;
+}
+
+/* the commands whose name or help contains every word of q */
+search :: Registry -> str -> own [str]
+search(r, q) {
+	var out: [str] = [];
+	let words = q.lower().split(" ");
+	for n in r.order {
+		match r.cmds[n] {
+			some c => {
+				let hay = "${c.name} ${c.help}".lower();
+				var all = true;
+				for w in words {
+					if w.len() > 0 && !hay.contains(w) {
+						all = false;
+					}
+				}
+				if all {
+					out.push(n.dup());
+				}
+			}
+			none => {}
+		}
+	}
+	out.sort();
+	return out;
+}

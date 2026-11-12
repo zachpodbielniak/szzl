@@ -1,0 +1,256 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.widgets.bars - the one-row pieces of the screen: the title
+ * bar, the now-playing line, the seek bar, the status line and the key
+ * hints.
+ */
+module szzl.ui.widgets.bars;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.library.queue as Q;
+import szzl.library.queue;
+import szzl.library.track as TR;
+import szzl.library.track;
+import szzl.theme.theme as TH;
+import szzl.ui.keymap as KM;
+import szzl.ui.screen as SC;
+import szzl.ui.text as TX;
+
+/* a theme colour */
+col :: A.App -> str -> i64
+col(app, role) = TH.color(app.theme, role)
+
+/* the background of the main area (-1 when the theme is transparent) */
+base_bg :: A.App -> i64
+base_bg(app) = match app.theme.transparent {
+	true => -1,
+	false => col(app, "base"),
+}
+
+/* the title bar: name on the left, flags on the right */
+header :: A.App -> i64 -> i64 -> ()
+header(app, y, w) {
+	let s = app.screen;
+	let bg = col(app, "mantle");
+	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	let uni = s.unicode;
+	let mark = match uni { true => " ♫ ", false => " # " };
+	var x = SC.text(s, 0, y, w, mark, col(app, "accent"), bg, SC.BOLD);
+	x += SC.text(s, x, y, w - x, C.get(app.cfg, "ui.title"), col(app, "accent"), bg, SC.BOLD);
+	x += SC.text(s, x, y, w - x, "  Sound-Zone Zen Loader", col(app, "overlay1"), bg, SC.ITALIC);
+	/* right side: flags */
+	var flags: [str] = [];
+	flags.push("${Q.len(app.queue)} queued");
+	if app.queue.shuffle {
+		flags.push(match uni { true => "⤮ shuffle".dup(), false => "shuffle".dup() });
+	}
+	if app.queue.repeat != Off {
+		flags.push("repeat ${Q.repeat_name(app.queue.repeat)}");
+	}
+	if A.muted(app) {
+		flags.push("muted".dup());
+	}
+	flags.push(app.theme.name.dup());
+	let right = "${flags.join("  ·  ")} ";
+	let rw = TX.width(right);
+	if x + rw + 2 < w {
+		SC.text(s, w - rw, y, rw, right, col(app, "subtext0"), bg, 0);
+	}
+}
+
+/* the state glyph */
+fn glyph(app: A.App) -> own str {
+	let st = A.state(app);
+	if app.screen.unicode {
+		return match st {
+			"playing" => "▶".dup(),
+			"paused" => "⏸".dup(),
+			_ => "■".dup(),
+		};
+	}
+	return match st {
+		"playing" => ">".dup(),
+		"paused" => "=".dup(),
+		_ => "#".dup(),
+	};
+}
+
+/* the time text: "1:23 / 4:56", "-3:33 / 4:56", or "live" */
+time_text :: A.App -> own str
+time_text(app) {
+	if app.position_ms < 0 {
+		return "".dup();
+	}
+	var dur = app.duration_ms;
+	match Q.current(app.queue) {
+		some t => {
+			if dur <= 0 {
+				dur = t.duration_ms;
+			}
+			if dur <= 0 {
+				return "live ${TR.format_ms(app.position_ms)}";
+			}
+		}
+		none => return "".dup(),
+	}
+	if C.get_bool(app.cfg, "ui.time_remaining") {
+		return "-${TR.format_ms(dur - app.position_ms)} / ${TR.format_ms(dur)}";
+	}
+	return "${TR.format_ms(app.position_ms)} / ${TR.format_ms(dur)}";
+}
+
+/* the now-playing line */
+now_playing :: A.App -> i64 -> i64 -> ()
+now_playing(app, y, w) {
+	let s = app.screen;
+	let bg = base_bg(app);
+	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	let st = A.state(app);
+	var gcol = col(app, "success");
+	if st == "paused" {
+		gcol = col(app, "warning");
+	} else if st == "stopped" {
+		gcol = col(app, "overlay1");
+	}
+	var x = 1 + SC.text(s, 1, y, 2, glyph(app), gcol, bg, SC.BOLD);
+	x += 1;
+	let tt = time_text(app);
+	let tw = TX.width(tt);
+	var title = "nothing playing · o to add music, R for radio, ? for help".dup();
+	var tcol = col(app, "overlay1");
+	match Q.current(app.queue) {
+		some t => {
+			title = TR.display(t);
+			tcol = col(app, "text");
+		}
+		none => {}
+	}
+	SC.text(s, x, y, w - x - tw - 2, title, tcol, bg, SC.BOLD);
+	if tw > 0 {
+		SC.text(s, w - tw - 1, y, tw, tt, col(app, "subtext1"), bg, 0);
+	}
+}
+
+/* the seek bar: played part in the accent, a knob, the rest muted */
+seek_bar :: A.App -> i64 -> i64 -> ()
+seek_bar(app, y, w) {
+	let s = app.screen;
+	let bg = base_bg(app);
+	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	let inner = w - 2;
+	if inner <= 2 {
+		return;
+	}
+	var dur = app.duration_ms;
+	match Q.current(app.queue) {
+		some t => {
+			if dur <= 0 {
+				dur = t.duration_ms;
+			}
+		}
+		none => {}
+	}
+	let uni = s.unicode;
+	if dur <= 0 || app.position_ms < 0 {
+		/* live stream or idle: a calm line, with the stream info */
+		let line = match uni { true => "─", false => "-" };
+		for i in 0..inner {
+			SC.put(s, 1 + i, y, line, col(app, "surface1"), bg, 0);
+		}
+		match Q.current(app.queue) {
+			some t => {
+				if t.kind != Local && app.position_ms >= 0 {
+					var info = " ● live ".dup();
+					let codec = t.extra["codec"] ?? "";
+					let br = (t.extra["bitrate"] ?? "0").parse_i64() ?? 0;
+					if codec.len() > 0 {
+						info = "${info}· ${codec} ";
+					}
+					if br > 0 {
+						info = "${info}· ${br / 1000} kb/s ";
+					}
+					SC.text(s, 3, y, inner - 2, info, col(app, "error"), bg, 0);
+				}
+			}
+			none => {}
+		}
+		return;
+	}
+	var pos = app.position_ms;
+	if pos > dur {
+		pos = dur;
+	}
+	let filled = (pos * inner / dur) as i64;
+	for i in 0..inner {
+		if i < filled {
+			SC.put(s, 1 + i, y, match uni { true => "━", false => "=" }, col(app, "accent"), bg, 0);
+		} else if i == filled {
+			SC.put(s, 1 + i, y, match uni { true => "●", false => "o" }, col(app, "accent2"), bg, SC.BOLD);
+		} else {
+			SC.put(s, 1 + i, y, match uni { true => "─", false => "-" }, col(app, "surface1"), bg, 0);
+		}
+	}
+}
+
+/* the status line: a message, or the input of palette/search/prompt */
+status_line :: A.App -> i64 -> i64 -> ()
+status_line(app, y, w) {
+	let s = app.screen;
+	let bg = col(app, "mantle");
+	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	let ov = app.ui.overlay;
+	if ov == "palette" || ov == "search" || ov == "prompt" {
+		var label = ":".dup();
+		if ov == "search" {
+			label = "/".dup();
+		} else if ov == "prompt" {
+			label = "${app.ui.prompt_label}: ";
+		}
+		var x = 1 + SC.text(s, 1, y, w - 2, label, col(app, "accent"), bg, SC.BOLD);
+		x += SC.text(s, x, y, w - x - 1, app.ui.input, col(app, "text"), bg, 0);
+		SC.put(s, x, y, match s.unicode { true => "▏", false => "_" }, col(app, "accent"), bg, 0);
+		return;
+	}
+	if app.status.len() > 0 && A.now_us() < app.status_until {
+		var c = col(app, "subtext1");
+		if app.status_error {
+			c = col(app, "error");
+		}
+		SC.text(s, 1, y, w - 2, app.status, c, bg, 0);
+		return;
+	}
+	let f = app.ui.filter[app.ui.view] ?? "";
+	if f.len() > 0 {
+		SC.text(s, 1, y, w - 2, "filter: ${f}  (/ to change, esc in / to clear)", col(app, "overlay2"), bg, 0);
+	}
+}
+
+/* the hint line: the keys that matter most, from the live keymap */
+hints :: A.App -> i64 -> i64 -> ()
+hints(app, y, w) {
+	let s = app.screen;
+	let bg = col(app, "crust");
+	SC.fill(s, 0, y, w, 1, " ", col(app, "text"), bg);
+	let pairs = [("player.toggle", "play"), ("player.next", "next"), ("ui.palette", "cmd"), ("ui.search", "find"),
+		("view.next", "view"), ("ui.prompt radio.search Radio search", "radio"), ("ui.themes", "theme"), ("ui.help", "help"),
+		("app.quit", "quit")];
+	var x = 1;
+	for pr in pairs {
+		match pr {
+			(cmd, label) => {
+				let ks = KM.keys_for(app.keymap, cmd);
+				if ks.len() == 0 {
+					continue;
+				}
+				let first = ks[0];
+				let need = TX.width(first) + TX.width(label) + 3;
+				if x + need >= w {
+					break;
+				}
+				x += SC.text(s, x, y, w - x, first, col(app, "accent"), bg, SC.BOLD);
+				x += SC.text(s, x, y, w - x, " ${label}  ", col(app, "overlay1"), bg, 0);
+			}
+		}
+	}
+}

@@ -1,0 +1,630 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.builtin - the commands szzl ships with.
+ *
+ * Each is registered by name with its argument hint and one line of
+ * help; docs/usage/commands.org lists them all (and `szzl ctl commands`
+ * or `:help` show the live set, plugin commands included). A command
+ * returns a short result, or "error: ..." when it cannot do what was
+ * asked.
+ */
+module szzl.core.builtin;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.commands as CM;
+import szzl.core.events as EV;
+import szzl.core.events;
+import szzl.core.paths as P;
+import szzl.library.queue as Q;
+import szzl.library.track as TR;
+import szzl.library.track;
+import szzl.player.eq as EQ;
+import szzl.playlist.yaml_playlist as YP;
+import szzl.plugin.host as PH;
+import szzl.radio.browser as RB;
+import szzl.radio.station as RS;
+import szzl.theme.theme as TH;
+import szzl.ui.keymap as KM;
+import szzl.ui.state as US;
+import szzl.ui.views as VW;
+import szzl.ui.vis.vis as VIS;
+import szzl.ipc.server as IPC;
+
+fn add(app: A.App, name: str, args: str, help: str, run: own fn(A.App, [str]) -> own str) {
+	CM.add(app.reg, name, args, help, "builtin", run);
+}
+
+/* the first argument, or d */
+fn arg0(args: [str], d: str) -> own str {
+	if args.len() > 0 {
+		return args[0].dup();
+	}
+	return d.dup();
+}
+
+/* the arguments joined back into one string */
+fn rest(args: [str]) -> own str = args.join(" ")
+
+/* on/off/toggle arguments against the current value */
+fn switch_arg(args: [str], cur: bool) -> bool {
+	let a = arg0(args, "toggle");
+	if a == "on" || a == "true" || a == "1" {
+		return true;
+	}
+	if a == "off" || a == "false" || a == "0" {
+		return false;
+	}
+	return !cur;
+}
+
+/* move the cursor of the current view (or of the open list overlay) */
+fn move_cursor(app: A.App, delta: i64, absolute: bool) -> own str {
+	if app.ui.overlay == "themes" || app.ui.overlay == "eq" || app.ui.overlay == "help" || app.ui.overlay == "palette" {
+		var c = app.ui.item_cursor + delta;
+		if absolute {
+			c = delta;
+		}
+		let n = app.ui.items.len();
+		if c >= n {
+			c = n - 1;
+		}
+		if c < 0 {
+			c = 0;
+		}
+		app.ui.item_cursor = c;
+		if app.ui.overlay == "themes" && n > 0 {
+			A.set_theme(app, app.ui.items[c]);
+		}
+		return "".dup();
+	}
+	let n = VW.rows(app, app.ui.view).len();
+	var c = US.cursor(app.ui, app.ui.view) + delta;
+	if absolute {
+		c = delta;
+	}
+	US.set_cursor(app.ui, app.ui.view, c, n);
+	return "".dup();
+}
+
+/* register every built-in command */
+register :: A.App -> ()
+register(app) {
+	/* ---- playback ---- */
+	add(app, "player.toggle", "", "play or pause (starts the queue when stopped)", \(a, args) {
+		A.toggle(a);
+		return A.state(a);
+	});
+	add(app, "player.play", "", "play (resume, or start the queue)", \(a, args) {
+		if A.state(a) != "playing" {
+			A.toggle(a);
+		}
+		return A.state(a);
+	});
+	add(app, "player.pause", "", "pause", \(a, args) {
+		if A.state(a) == "playing" {
+			A.toggle(a);
+		}
+		return A.state(a);
+	});
+	add(app, "player.stop", "", "stop", \(a, args) {
+		A.stop(a);
+		return "stopped".dup();
+	});
+	add(app, "player.next", "", "next track (play-next queue first, then shuffle or order)", \(a, args) {
+		A.next(a, false);
+		return "${a.queue.pos}";
+	});
+	add(app, "player.prev", "", "previous track, or the start of this one after 3 s", \(a, args) {
+		A.prev(a);
+		return "${a.queue.pos}";
+	});
+	add(app, "player.restart", "", "the start of the track", \(a, args) {
+		A.seek_to(a, 0);
+		return "".dup();
+	});
+	add(app, "player.seek", "<seconds>", "move by seconds (negative goes back)", \(a, args) {
+		A.seek_by(a, arg0(args, "0").parse_i64() ?? 0);
+		return "${a.position_ms}";
+	});
+	add(app, "player.seek_to", "<seconds|percent%>", "jump to a time, or a percentage of the track", \(a, args) {
+		let x = arg0(args, "0");
+		if x.ends_with("%") {
+			let pct = x.strip_suffix("%").parse_i64() ?? 0;
+			A.seek_to(a, a.duration_ms * pct / 100);
+		} else {
+			A.seek_to(a, (x.parse_i64() ?? 0) * 1000);
+		}
+		return "${a.position_ms}";
+	});
+	add(app, "player.seek_forward", "", "forward audio.seek_step seconds", \(a, args) {
+		A.seek_by(a, C.get_int(a.cfg, "audio.seek_step"));
+		return "".dup();
+	});
+	add(app, "player.seek_back", "", "back audio.seek_step seconds", \(a, args) {
+		A.seek_by(a, -C.get_int(a.cfg, "audio.seek_step"));
+		return "".dup();
+	});
+	add(app, "player.seek_forward_large", "", "forward audio.seek_step_large seconds", \(a, args) {
+		A.seek_by(a, C.get_int(a.cfg, "audio.seek_step_large"));
+		return "".dup();
+	});
+	add(app, "player.seek_back_large", "", "back audio.seek_step_large seconds", \(a, args) {
+		A.seek_by(a, -C.get_int(a.cfg, "audio.seek_step_large"));
+		return "".dup();
+	});
+
+	/* ---- volume, shuffle, repeat, eq ---- */
+	add(app, "volume.up", "[step]", "louder by audio.volume_step (or step)", \(a, args) {
+		A.set_volume(a, A.volume(a) + (arg0(args, "").parse_i64() ?? C.get_int(a.cfg, "audio.volume_step")));
+		return "${A.volume(a)}";
+	});
+	add(app, "volume.down", "[step]", "quieter by audio.volume_step (or step)", \(a, args) {
+		A.set_volume(a, A.volume(a) - (arg0(args, "").parse_i64() ?? C.get_int(a.cfg, "audio.volume_step")));
+		return "${A.volume(a)}";
+	});
+	add(app, "volume.set", "<0-100>", "set the volume", \(a, args) {
+		match arg0(args, "").parse_i64() {
+			some v => A.set_volume(a, v),
+			none => return "error: volume.set needs a number from 0 to 100",
+		}
+		return "${A.volume(a)}";
+	});
+	add(app, "volume.mute", "[on|off]", "mute or unmute", \(a, args) {
+		A.set_muted(a, switch_arg(args, A.muted(a)));
+		return "${A.muted(a)}";
+	});
+	add(app, "playback.shuffle", "[on|off]", "shuffle on, off or toggle", \(a, args) {
+		Q.set_shuffle(a.queue, switch_arg(args, a.queue.shuffle));
+		A.emit(a, ConfigChange { key = "playback.shuffle".dup() });
+		A.notify(a, "shuffle ${match a.queue.shuffle { true => "on", false => "off" }}");
+		return "${a.queue.shuffle}";
+	});
+	add(app, "playback.repeat", "[off|all|one]", "set or cycle the repeat mode", \(a, args) {
+		if args.len() > 0 {
+			a.queue.repeat = Q.repeat_parse(args[0]);
+		} else {
+			a.queue.repeat = Q.repeat_cycle(a.queue.repeat);
+		}
+		A.emit(a, ConfigChange { key = "playback.repeat".dup() });
+		A.notify(a, "repeat ${Q.repeat_name(a.queue.repeat)}");
+		return Q.repeat_name(a.queue.repeat);
+	});
+	add(app, "eq.next", "", "the next equalizer preset", \(a, args) {
+		A.set_eq(a, EQ.next_name(a.eq_preset));
+		A.notify(a, "eq ${a.eq_preset}");
+		return a.eq_preset.dup();
+	});
+	add(app, "eq.set", "<preset>", "an equalizer preset by name", \(a, args) {
+		let n = arg0(args, "flat");
+		for x in EQ.names() {
+			if x == n {
+				A.set_eq(a, n);
+				return n.dup();
+			}
+		}
+		return "error: no eq preset ${n} (${EQ.names().join(", ")})";
+	});
+
+	/* ---- queue ---- */
+	add(app, "queue.add", "<path|url>...", "add files, directories, playlists or URLs", \(a, args) {
+		var n = 0;
+		for x in args {
+			n += VW.add_location(a, x, false);
+		}
+		A.notify(a, "added ${n} tracks");
+		return "${n}";
+	});
+	add(app, "queue.play_uri", "<path|url>", "add a location and play it now", \(a, args) {
+		let n = VW.add_location(a, rest(args), true);
+		return "${n}";
+	});
+	add(app, "queue.clear", "", "empty the queue (and stop)", \(a, args) {
+		A.stop(a);
+		Q.clear(a.queue);
+		A.emit(a, QueueChange);
+		return "".dup();
+	});
+	add(app, "queue.remove", "[index]", "remove the selected (or given) track", \(a, args) {
+		var i = arg0(args, "").parse_i64() ?? -1;
+		if i < 0 && a.ui.view == "queue" {
+			i = VW.selected(a) ?? -1;
+		}
+		if i < 0 {
+			return "error: nothing selected".dup();
+		}
+		let playing = i == a.queue.pos;
+		Q.remove(a.queue, i);
+		if playing {
+			A.stop(a);
+		}
+		A.emit(a, QueueChange);
+		return "${Q.len(a.queue)}";
+	});
+	add(app, "queue.play", "<index>", "play queue entry index", \(a, args) {
+		A.play_index(a, arg0(args, "0").parse_i64() ?? 0);
+		return "${a.queue.pos}";
+	});
+	add(app, "queue.next_toggle", "[index]", "queue the selected track to play next (again: unqueue)", \(a, args) {
+		var i = arg0(args, "").parse_i64() ?? -1;
+		if i < 0 && a.ui.view == "queue" {
+			i = VW.selected(a) ?? -1;
+		}
+		if i < 0 {
+			VW.add_selected(a);
+			return "".dup();
+		}
+		let on = Q.toggle_next(a.queue, i);
+		A.emit(a, QueueChange);
+		return "${on}";
+	});
+	add(app, "queue.move_up", "", "move the selected track up", \(a, args) {
+		match VW.selected(a) {
+			some i => {
+				let j = Q.move_by(a.queue, i, -1);
+				US.set_cursor(a.ui, "queue", j, Q.len(a.queue));
+				A.emit(a, QueueChange);
+			}
+			none => {}
+		}
+		return "".dup();
+	});
+	add(app, "queue.move_down", "", "move the selected track down", \(a, args) {
+		match VW.selected(a) {
+			some i => {
+				let j = Q.move_by(a.queue, i, 1);
+				US.set_cursor(a.ui, "queue", j, Q.len(a.queue));
+				A.emit(a, QueueChange);
+			}
+			none => {}
+		}
+		return "".dup();
+	});
+	add(app, "queue.jump_current", "", "put the cursor on the playing track", \(a, args) {
+		a.ui.view = "queue".dup();
+		US.set_cursor(a.ui, "queue", a.queue.pos, Q.len(a.queue));
+		return "".dup();
+	});
+	add(app, "queue.save", "<file>", "save the queue (.m3u, .pls or .yaml; a bare name goes to the data dir)", \(a, args) {
+		var path = P.expand_home(rest(args));
+		if path.len() == 0 {
+			return "error: queue.save needs a file name".dup();
+		}
+		if !path.contains("/") {
+			path = P.data_dir().path_join("playlists").path_join(path);
+			if !YP.is_playlist(path) {
+				path = "${path}.yaml";
+			}
+		}
+		match YP.save(path, a.queue.name, a.queue.tracks) {
+			ok _ => {
+				A.notify(a, "saved ${Q.len(a.queue)} tracks to ${path}");
+				return path.dup();
+			}
+			err e => return "error: ${e.message}",
+		}
+	});
+	add(app, "queue.load", "<file>", "replace the queue with a playlist file", \(a, args) {
+		A.stop(a);
+		Q.clear(a.queue);
+		let n = VW.add_location(a, rest(args), true);
+		return "${n}";
+	});
+
+	/* ---- radio ---- */
+	add(app, "radio.search", "<name>", "search Radio Browser by station name", \(a, args) {
+		RB.search(a, "name", rest(args));
+		return "".dup();
+	});
+	add(app, "radio.tag", "<tag>", "search Radio Browser by tag (jazz, lofi, news)", \(a, args) {
+		RB.search(a, "tag", rest(args));
+		return "".dup();
+	});
+	add(app, "radio.country", "<code>", "stations of a country (ISO code: DE, US, JP)", \(a, args) {
+		RB.search(a, "country", rest(args));
+		return "".dup();
+	});
+	add(app, "radio.top", "", "the most voted stations", \(a, args) {
+		RB.search(a, "top", "");
+		return "".dup();
+	});
+	add(app, "radio.favorites", "", "show favourite stations", \(a, args) {
+		var copies: [RS.Station] = [];
+		for f in a.radio.favorites {
+			copies.push(RS.copy(f));
+		}
+		a.radio.results = copies;
+		a.radio.query = "favourites".dup();
+		a.ui.view = "radio".dup();
+		return "${a.radio.results.len()}";
+	});
+	add(app, "radio.favorite", "", "toggle the selected (or playing) station as a favourite", \(a, args) {
+		var station: ?RS.Station = none;
+		if a.ui.view == "radio" {
+			match VW.selected(a) {
+				some i => {
+					station = some RS.copy(a.radio.results[i]);
+				}
+				none => {}
+			}
+		}
+		if station == none {
+			match Q.current(a.queue) {
+				some t => {
+					if t.kind == Radio {
+						station = some RS.Station { name = t.station.dup(), url = t.uri.dup(), country = (t.extra["country"] ?? "").dup(),
+							tags = (t.extra["tags"] ?? "").dup(), codec = (t.extra["codec"] ?? "").dup(), bitrate = 0, votes = 0, uuid = "".dup() };
+					}
+				}
+				none => {}
+			}
+		}
+		match station {
+			some s => {
+				let on = RS.toggle_favorite(a.radio, s);
+				A.notify(a, match on { true => "★ ${s.name}", false => "removed ${s.name}" });
+				return "${on}";
+			}
+			none => return "error: select or play a station first",
+		}
+	});
+
+	/* ---- views and the cursor ---- */
+	add(app, "view.queue", "", "show the queue", \(a, args) {
+		a.ui.view = "queue".dup();
+		return "".dup();
+	});
+	add(app, "view.radio", "", "show the radio results", \(a, args) {
+		a.ui.view = "radio".dup();
+		if a.radio.results.len() == 0 && a.radio.favorites.len() > 0 && !a.radio.busy {
+			return A.run(a, "radio.favorites", []);
+		}
+		return "".dup();
+	});
+	add(app, "view.browse", "[dir]", "browse files (library.dirs first)", \(a, args) {
+		if args.len() > 0 {
+			VW.browse_to(a, P.expand_home(rest(args)));
+		} else if a.ui.browse_dir.len() == 0 {
+			let dirs = C.get_list(a.cfg, "library.dirs");
+			VW.browse_to(a, P.expand_home(match dirs.len() > 0 { true => dirs[0], false => "~" }));
+		} else {
+			a.ui.view = "browse".dup();
+		}
+		return "".dup();
+	});
+	add(app, "view.next", "", "the next view", \(a, args) {
+		let ns = VW.names();
+		for i, n in ns {
+			if n == a.ui.view {
+				let nxt = ns[(i + 1) % ns.len()];
+				if nxt == "browse" {
+					return A.run(a, "view.browse", []);
+				}
+				a.ui.view = nxt.dup();
+				if nxt == "source" && a.ui.source_items.len() == 0 {
+					a.ui.view = "queue".dup();
+				}
+				return "".dup();
+			}
+		}
+		a.ui.view = "queue".dup();
+		return "".dup();
+	});
+	add(app, "view.prev", "", "the previous view", \(a, args) {
+		let ns = VW.names();
+		for i, n in ns {
+			if n == a.ui.view {
+				var j = (i + ns.len() - 1) % ns.len();
+				if ns[j] == "source" && a.ui.source_items.len() == 0 {
+					j = (j + ns.len() - 1) % ns.len();
+				}
+				if ns[j] == "browse" {
+					return A.run(a, "view.browse", []);
+				}
+				a.ui.view = ns[j].dup();
+				return "".dup();
+			}
+		}
+		return "".dup();
+	});
+	add(app, "cursor.up", "", "cursor up", \(a, args) -> move_cursor(a, -1, false));
+	add(app, "cursor.down", "", "cursor down", \(a, args) -> move_cursor(a, 1, false));
+	add(app, "cursor.page_up", "", "cursor up a page", \(a, args) -> move_cursor(a, -a.ui.list_rows, false));
+	add(app, "cursor.page_down", "", "cursor down a page", \(a, args) -> move_cursor(a, a.ui.list_rows, false));
+	add(app, "cursor.top", "", "cursor to the first row", \(a, args) -> move_cursor(a, 0, true));
+	add(app, "cursor.bottom", "", "cursor to the last row", \(a, args) -> move_cursor(a, 1000000000, true));
+	add(app, "cursor.select", "", "play / open the selected row", \(a, args) {
+		VW.select(a);
+		return "".dup();
+	});
+	add(app, "cursor.add", "", "add the selected row to the queue without playing", \(a, args) {
+		VW.add_selected(a);
+		return "".dup();
+	});
+	add(app, "browse.up", "", "the parent directory in the browser", \(a, args) {
+		if a.ui.view == "browse" {
+			VW.browse_up(a);
+		}
+		return "".dup();
+	});
+
+	/* ---- sources from plugins ---- */
+	add(app, "source.search", "<source> <query>", "search a plugin source and show the results", \(a, args) {
+		if args.len() < 2 {
+			return "error: source.search needs a source and a query (sources: ${PH.source_names(a).join(", ")})";
+		}
+		var q: [str] = [];
+		for i, x in args {
+			if i > 0 {
+				q.push(x.dup());
+			}
+		}
+		match PH.search_source(a, args[0], q.join(" ")) {
+			ok items => {
+				a.ui.source_items = items;
+				a.ui.source_name = args[0].dup();
+				a.ui.view = "source".dup();
+				return "${a.ui.source_items.len()}";
+			}
+			err e => return "error: ${e.message}",
+		}
+	});
+
+	/* ---- look ---- */
+	add(app, "theme.set", "<name>", "switch theme", \(a, args) {
+		if !A.set_theme(a, arg0(args, "catppuccin-mocha")) {
+			return "error: no theme ${arg0(args, "")}";
+		}
+		return a.theme.id.dup();
+	});
+	add(app, "theme.next", "", "the next theme", \(a, args) {
+		let ids = TH.available(P.theme_dirs());
+		for i, id in ids {
+			if id == a.theme.id {
+				A.set_theme(a, ids[(i + 1) % ids.len()]);
+				A.notify(a, "theme ${a.theme.name}");
+				return a.theme.id.dup();
+			}
+		}
+		return "".dup();
+	});
+	add(app, "vis.next", "", "the next visualizer", \(a, args) {
+		a.vis = VIS.next_name(a.vis, PH.visualizer_names(a));
+		A.notify(a, "visualizer ${a.vis}");
+		return a.vis.dup();
+	});
+	add(app, "vis.set", "<name>", "a visualizer by name", \(a, args) {
+		a.vis = arg0(args, "bars");
+		return a.vis.dup();
+	});
+
+	/* ---- the interface ---- */
+	add(app, "ui.palette", "", "the command line (tab completes)", \(a, args) {
+		US.open(a.ui, "palette");
+		a.ui.input = rest(args);
+		return "".dup();
+	});
+	add(app, "ui.search", "", "filter the current list as you type", \(a, args) {
+		US.open(a.ui, "search");
+		a.ui.input = (a.ui.filter[a.ui.view] ?? "").dup();
+		return "".dup();
+	});
+	add(app, "ui.prompt", "<command> <label...>", "ask for text, then run command with it", \(a, args) {
+		if args.len() == 0 {
+			return "error: ui.prompt needs a command".dup();
+		}
+		US.open(a.ui, "prompt");
+		a.ui.prompt_cmd = args[0].dup();
+		var label: [str] = [];
+		for i, x in args {
+			if i > 0 {
+				label.push(x.dup());
+			}
+		}
+		a.ui.prompt_label = match label.len() > 0 { true => label.join(" "), false => args[0].dup() };
+		return "".dup();
+	});
+	add(app, "ui.help", "", "keys and commands", \(a, args) {
+		US.open(a.ui, "help");
+		return "".dup();
+	});
+	add(app, "ui.themes", "", "pick a theme (previews as you move)", \(a, args) {
+		US.open(a.ui, "themes");
+		a.ui.items = TH.available(P.theme_dirs());
+		a.ui.theme_before = a.theme.id.dup();
+		for i, id in a.ui.items {
+			if id == a.theme.id {
+				a.ui.item_cursor = i;
+			}
+		}
+		return "".dup();
+	});
+	add(app, "ui.eq", "", "pick an equalizer preset", \(a, args) {
+		US.open(a.ui, "eq");
+		a.ui.items = EQ.names();
+		for i, n in a.ui.items {
+			if n == a.eq_preset {
+				a.ui.item_cursor = i;
+			}
+		}
+		return "".dup();
+	});
+	add(app, "ui.info", "", "details of the selected or playing track", \(a, args) {
+		US.open(a.ui, "info");
+		return "".dup();
+	});
+	add(app, "ui.zen", "", "the full-screen visualizer", \(a, args) {
+		a.ui.zen = !a.ui.zen;
+		a.screen.full = true;
+		return "${a.ui.zen}";
+	});
+	add(app, "ui.side_pane", "[on|off]", "show or hide the side pane", \(a, args) {
+		a.ui.side_pane = switch_arg(args, a.ui.side_pane);
+		return "${a.ui.side_pane}";
+	});
+	add(app, "ui.redraw", "", "repaint the whole screen", \(a, args) {
+		a.screen.full = true;
+		return "".dup();
+	});
+	add(app, "ui.close", "", "close the open overlay", \(a, args) {
+		US.close(a.ui);
+		return "".dup();
+	});
+
+	/* ---- config, plugins, the rest ---- */
+	add(app, "config.get", "<key>", "a configuration value", \(a, args) -> C.get(a.cfg, arg0(args, "")));
+	add(app, "config.set", "<key> <value>", "change a configuration value until szzl exits", \(a, args) {
+		if args.len() < 2 {
+			return "error: config.set needs a key and a value".dup();
+		}
+		var v: [str] = [];
+		for i, x in args {
+			if i > 0 {
+				v.push(x.dup());
+			}
+		}
+		let problem = C.set(a.cfg, args[0], v.join(" "));
+		if problem.len() > 0 {
+			return "error: ${problem}";
+		}
+		a.keymap = KM.build(a.cfg);
+		A.emit(a, ConfigChange { key = args[0].dup() });
+		return C.get(a.cfg, args[0]);
+	});
+	add(app, "config.reload", "", "read config.yaml again (theme, keys, settings)", \(a, args) {
+		match C.load(a.cfg.path) {
+			ok cfg => {
+				let w = cfg.warnings.len();
+				a.cfg = cfg;
+				a.keymap = KM.build(a.cfg);
+				A.set_theme(a, C.get(a.cfg, "ui.theme"));
+				A.emit(a, ConfigChange { key = "*".dup() });
+				A.notify(a, "config reloaded (${w} warnings)");
+				return "".dup();
+			}
+			err e => return "error: ${e.message}",
+		}
+	});
+	add(app, "plugins.list", "", "loaded plugins", \(a, args) {
+		var names: [str] = [];
+		for p in a.plugins {
+			names.push(p.name.dup());
+		}
+		A.notify(a, "plugins: ${match names.len() > 0 { true => names.join(", "), false => "none".dup() }}");
+		return names.join(",");
+	});
+	add(app, "plugins.reload", "", "unload and load every plugin again", \(a, args) {
+		PH.reload(a);
+		A.notify(a, "${a.plugins.len()} plugins loaded");
+		return "${a.plugins.len()}";
+	});
+	add(app, "notify", "<text>", "show text on the status line", \(a, args) {
+		A.notify(a, rest(args));
+		return "".dup();
+	});
+	add(app, "status", "", "the player state as JSON", \(a, args) -> IPC.status_json(a));
+	add(app, "app.quit", "", "quit szzl", \(a, args) {
+		A.quit(a);
+		return "".dup();
+	});
+}

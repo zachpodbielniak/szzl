@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of the command registry, built-in commands and the keymap */
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.commands as CM;
+import szzl.library.queue as Q;
+import szzl.ui.keymap as KM;
+
+fn app() -> own A.App {
+	let a = A.new(C.defaults());
+	BLT.register(a);
+	a.keymap = KM.build(a.cfg);
+	return a;
+}
+
+test "command lines split with quotes" {
+	let w = CM.split_line("radio.search \"deep house\" 'it''s' \"a\\\"b\"");
+	assert(w.len() == 4);
+	assert(w[1] == "deep house");
+	assert(w[2] == "its");
+	assert(w[3] == "a\"b");
+	let e = CM.split_line("   ");
+	assert(e.len() == 0);
+}
+
+test "every default key runs a registered command" {
+	let a = app();
+	for k in a.keymap.keys() {
+		let words = CM.split_line(a.keymap[k] ?? "");
+		assert(words.len() > 0);
+		assert(CM.has(a.reg, words[0]));
+	}
+}
+
+test "unknown commands fail, known ones run" {
+	let a = app();
+	assert(CM.failed(A.run_line(a, "no.such.command")));
+	assert(A.run_line(a, "playback.repeat all") == "all");
+	assert(a.queue.repeat == Q.repeat_parse("all"));
+	assert(A.run_line(a, "playback.shuffle on") == "true");
+	assert(A.run_line(a, "config.set ui.fps 12") == "12");
+	assert(CM.failed(A.run_line(a, "config.set ui.fps fast")));
+	assert(CM.failed(A.run_line(a, "eq.set nope")));
+	assert(A.run_line(a, "eq.set rock") == "rock");
+}
+
+test "queue commands add, reorder and remove" {
+	let a = app();
+	assert(A.run_line(a, "queue.add http://a.example/1 http://a.example/2") == "2");
+	assert(Q.len(a.queue) == 2);
+	A.run_line(a, "queue.remove 0");
+	assert(Q.len(a.queue) == 1);
+	assert(a.queue.tracks[0].uri == "http://a.example/2");
+}
+
+test "config keys rebind" {
+	let cfg = C.defaults();
+	C.set(cfg, "keys.x", "player.next");
+	C.set(cfg, "keys.q", "none");
+	let km = KM.build(cfg);
+	assert((km["x"] ?? "") == "player.next");
+	assert(!km.has("q"));
+	assert(KM.keys_for(km, "player.toggle")[0] == "space");
+}
+
+test "completion and search" {
+	let a = app();
+	let c = CM.complete(a.reg, "radio.f");
+	assert(c.len() == 2);
+	assert(CM.search(a.reg, "favourite station").len() >= 1);
+}
