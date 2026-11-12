@@ -1,0 +1,65 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.playlist: M3U, PLS and YAML playlists, round trips */
+import szzl.playlist.m3u as M3U;
+import szzl.playlist.pls as PLS;
+import szzl.playlist.yaml_playlist as YP;
+import szzl.library.track as TR;
+
+test "extended m3u gives titles, artists, durations and resolves paths" {
+	let ts = M3U.parse("#EXTM3U\n#EXTINF:245,Miles Davis - So What\nkob/01.flac\n\n# comment\nhttp://s.example/live\n", "/music");
+	assert(ts.len() == 2);
+	assert(ts[0].artist == "Miles Davis");
+	assert(ts[0].title == "So What");
+	assert(ts[0].duration_ms == 245000);
+	assert(ts[0].uri == "file:///music/kob/01.flac");
+	assert(ts[1].uri == "http://s.example/live");
+}
+
+test "m3u round trips" {
+	let ts = M3U.parse("#EXTINF:10,A - B\n/x/1.mp3\n", "/");
+	let back = M3U.parse(M3U.write(ts), "/");
+	assert(back.len() == 1);
+	assert(back[0].title == "B");
+	assert(back[0].uri == "file:///x/1.mp3");
+}
+
+test "pls reads numbered entries in order" {
+	let ts = PLS.parse("[playlist]\nFile2=http://b\nTitle2=B FM\nFile1=http://a\nTitle1=A FM\nLength1=-1\nNumberOfEntries=2\n", "/");
+	assert(ts.len() == 2);
+	assert(ts[0].uri == "http://a");
+	assert(ts[1].title == "B FM");
+	let back = PLS.parse(PLS.write(ts), "/");
+	assert(back.len() == 2);
+}
+
+test "yaml playlists take strings and mappings" {
+	let r = YP.parse("name: Night\ntracks:\n  - uri: \"http://jazz\"\n    title: Jazz FM\n    kind: radio\n  - path: /m/a.mp3\n    artist: X\n", "/", ["mp3"])?;
+	match r {
+		(name, ts) => {
+			assert(name == "Night");
+			assert(ts.len() == 2);
+			assert(TR.kind_name(ts[0]) == "radio");
+			assert(ts[1].artist == "X");
+		}
+	}
+}
+
+test "yaml playlists round trip" {
+	var ts: [TR.Track] = [];
+	ts.push(TR.radio("http://r", "R FM"));
+	ts.push(TR.from_location("/m/b.flac"));
+	let r = YP.parse(YP.write("mine", ts), "/", ["flac"])?;
+	match r {
+		(name, back) => {
+			assert(name == "mine");
+			assert(back.len() == 2);
+			assert(back[0].title == "R FM");
+		}
+	}
+}
+
+test "playlist detection by extension" {
+	assert(YP.is_playlist("a.M3U"));
+	assert(YP.is_playlist("b.pls"));
+	assert(!YP.is_playlist("c.flac"));
+}

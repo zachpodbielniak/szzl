@@ -1,0 +1,153 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.playlist.yaml_playlist - szzl's own playlist format, and the
+ * loader that picks a format by file extension.
+ *
+ *   name: "Late night"
+ *   tracks:
+ *     - ~/Music/Miles Davis/Kind of Blue/        # a directory: every track in it
+ *     - uri: "https://stream.example/jazz"
+ *       title: "Jazz FM"
+ *       kind: radio
+ *     - path: "~/Music/one.flac"
+ *
+ * Plain string entries are paths or URLs; mappings may give uri or path,
+ * title, artist, album and kind (local, stream, radio).
+ */
+module szzl.playlist.yaml_playlist;
+
+import szzl.config.yaml as Y;
+import szzl.core.paths as P;
+import szzl.library.track as TR;
+import szzl.library.scan as SC;
+import szzl.playlist.m3u as M3U;
+import szzl.playlist.pls as PLS;
+
+/* is the location a playlist file szzl can read */
+is_playlist :: str -> bool
+is_playlist(loc) {
+	let l = loc.lower();
+	return l.ends_with(".m3u") || l.ends_with(".m3u8") || l.ends_with(".pls") || l.ends_with(".yaml") || l.ends_with(".yml");
+}
+
+/* the name and tracks of a szzl YAML playlist; `exts` filters directory entries */
+parse :: str -> str -> [str] -> own (str, [TR.Track]) ! GError
+parse(text, base, exts) {
+	let m = Y.flatten_text(text)?;
+	var out: [TR.Track] = [];
+	let name = (m["name"] ?? "playlist").dup();
+	/* a list of plain strings flattens to one value; mappings by index */
+	match m["tracks"] {
+		some v => {
+			for item in Y.list_of(v) {
+				add_location(out, P.expand_home(item), base, exts);
+			}
+		}
+		none => {}
+	}
+	for i in 0..Y.count_of(m, "tracks") {
+		let pre = "tracks.${i}";
+		match m[pre] {
+			some plain => {
+				add_location(out, P.expand_home(plain), base, exts);
+				continue;
+			}
+			none => {}
+		}
+		var loc = (m["${pre}.uri"] ?? "").dup();
+		if loc.len() == 0 {
+			loc = P.expand_home(m["${pre}.path"] ?? "");
+		}
+		if loc.len() == 0 {
+			continue;
+		}
+		let kind = m["${pre}.kind"] ?? "";
+		var t = TR.from_location(resolve(loc, base));
+		if kind == "radio" {
+			var rname = (m["${pre}.title"] ?? "").dup();
+			if rname.len() == 0 {
+				rname = loc.dup();
+			}
+			t = TR.radio(loc, rname);
+		}
+		match m["${pre}.title"] {
+			some ti => {
+				t.title = ti.dup();
+			}
+			none => {}
+		}
+		t.artist = (m["${pre}.artist"] ?? "").dup();
+		t.album = (m["${pre}.album"] ?? "").dup();
+		out.push(t);
+	}
+	return (name, out);
+}
+
+fn resolve(loc: str, base: str) -> own str {
+	if loc.contains("://") || loc.starts_with("/") {
+		return loc.dup();
+	}
+	return base.path_join(loc);
+}
+
+/* a path or URL entry: directories expand to their tracks */
+fn add_location(out: [TR.Track], loc: str, base: str, exts: [str]) {
+	let path = resolve(loc, base);
+	if dir_exists(path) {
+		for t in SC.scan(path, exts, true) {
+			out.push(TR.copy(t));
+		}
+	} else {
+		out.push(TR.from_location(path));
+	}
+}
+
+/* a szzl YAML playlist for tracks */
+write :: str -> [TR.Track] -> own str
+write(name, tracks) {
+	var b = buf_new();
+	b.push("name: ${Y.quote(name)}\ntracks:\n");
+	for t in tracks {
+		b.push("  - uri: ${Y.quote(t.uri)}\n    title: ${Y.quote(t.title)}\n");
+		if t.artist.len() > 0 {
+			b.push("    artist: ${Y.quote(t.artist)}\n");
+		}
+		if t.album.len() > 0 {
+			b.push("    album: ${Y.quote(t.album)}\n");
+		}
+		b.push("    kind: ${TR.kind_name(t)}\n");
+	}
+	return b.take();
+}
+
+/* the name and tracks of a playlist file in any supported format */
+load :: str -> [str] -> own (str, [TR.Track]) ! GError
+load(path, exts) {
+	let text = read_file(path)?;
+	let base = path.dirname();
+	let l = path.lower();
+	let name = path.basename();
+	if l.ends_with(".pls") {
+		return (name, PLS.parse(text, base));
+	}
+	if l.ends_with(".yaml") || l.ends_with(".yml") {
+		return parse(text, base, exts)?;
+	}
+	return (name, M3U.parse(text, base));
+}
+
+/* write tracks to path; the format follows the extension (YAML otherwise) */
+save :: str -> str -> [TR.Track] -> () ! GError
+save(path, name, tracks) {
+	let l = path.lower();
+	var text = "".dup();
+	if l.ends_with(".m3u") || l.ends_with(".m3u8") {
+		text = M3U.write(tracks);
+	} else if l.ends_with(".pls") {
+		text = PLS.write(tracks);
+	} else {
+		text = write(name, tracks);
+	}
+	P.ensure_dir(path.dirname());
+	write_file(path, text)?;
+}
