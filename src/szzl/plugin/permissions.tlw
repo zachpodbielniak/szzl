@@ -1,0 +1,81 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.permissions - what a plugin may touch, in any plugin
+ * language.
+ *
+ * A plugin asks for more than the default sandbox in a header comment
+ * near the top of its file, written in its language's line comment:
+ *
+ *   -- szzl: permissions = net, exec        (Lua)
+ *
+ *   (none)  the language's pure parts and the szzl API
+ *   io      files and loading other code
+ *   exec    running programs (needs io for pipes)
+ *   net     szzl.http_get
+ *
+ * What each permission unlocks in a given language is that language's
+ * sandbox (szzl.plugin.lua.sandbox for Lua); this module only reads and
+ * answers questions about the list. `szzl plugins list` shows it and
+ * trusting a plugin approves it along with its code.
+ */
+module szzl.plugin.permissions;
+
+/* every permission there is */
+pure all :: () -> own [str]
+all() = ["io".dup(), "exec".dup(), "net".dup()]
+
+/* is p a permission */
+pure fn known(p: str) -> bool = p == "io" || p == "exec" || p == "net"
+
+/*
+ * the permissions a header asks for: the first 20 lines of `text`,
+ * comment lines starting with `prefix` ("--" for Lua) and then
+ * "szzl: permissions = a, b"; unknown names are dropped
+ */
+pure parse :: str -> str -> own [str]
+parse(text, prefix) {
+	var out: [str] = [];
+	for i, line in text.lines() {
+		if i >= 20 {
+			break;
+		}
+		let l = line.trim();
+		if !l.starts_with(prefix) {
+			continue;
+		}
+		let body = l[prefix.len()..].trim();
+		if !body.starts_with("szzl:") {
+			continue;
+		}
+		let kv = body[5..].trim();
+		if !kv.starts_with("permissions") {
+			continue;
+		}
+		let eq = kv.find("=") ?? -1;
+		if eq < 0 {
+			continue;
+		}
+		for p in kv[eq + 1..].split(",") {
+			let t = p.trim();
+			if known(t) && !has(out, t) {
+				out.push(t.dup());
+			}
+		}
+	}
+	return out;
+}
+
+/* does the list grant p */
+pure has :: [str] -> str -> bool
+has(ps, p) {
+	for x in ps {
+		if x == p {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* may the plugin use the network */
+pure may_net :: [str] -> bool
+may_net(perms) = has(perms, "net")

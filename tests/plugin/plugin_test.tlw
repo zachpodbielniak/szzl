@@ -7,10 +7,17 @@ import szzl.core.app as A;
 import szzl.core.builtin as BLT;
 import szzl.core.build_info as BI;
 import szzl.core.commands as CM;
-import szzl.plugin.host as PH;
-import szzl.plugin.sandbox as SB;
-import szzl.plugin.trust as TRU;
+import szzl.core.events;
 import szzl.plugin.api as API;
+import szzl.plugin.host as PH;
+import szzl.plugin.lua.bindings as LUA_API;
+import szzl.plugin.lua.host as LH;
+import szzl.plugin.lua.sandbox as LSB;
+import szzl.plugin.permissions as PM;
+import szzl.plugin.registry as RG;
+import szzl.plugin.runtime as RT;
+import szzl.plugin.runtime;
+import szzl.plugin.trust as TRU;
 
 fn fixtures() -> own str {
 	let data = BI.SRCDATADIR;
@@ -28,12 +35,30 @@ fn app() -> own A.App {
 	return a;
 }
 
-test "permission headers" {
-	let p = SB.permissions("-- x\n-- szzl: permissions = net, exec, bogus\nprint(1)\n");
+test "permission headers, in the language's comment" {
+	let p = PM.parse("-- x\n-- szzl: permissions = net, exec, bogus, net\nprint(1)\n", "--");
 	assert(p.len() == 2);
 	assert(p[0] == "net");
-	assert(SB.removed([]).len() > 5);
-	assert(SB.removed(["io".dup(), "exec".dup()]).len() == 2);
+	assert(PM.parse("// szzl: permissions = io\n", "--").len() == 0);
+	assert(PM.parse("// szzl: permissions = io\n", "//").len() == 1);
+	assert(LSB.removed([]).len() > 5);
+	/* io and exec granted: debug, os.exit and (no net) szzl._http_get still go */
+	assert(LSB.removed(["io".dup(), "exec".dup()]).len() == 3);
+	assert(LSB.removed(["io".dup(), "exec".dup(), "net".dup()]).len() == 2);
+}
+
+test "the registry answers without a runtime's help" {
+	assert(RG.status_of("a", ["a".dup()], true, true) == "disabled");
+	assert(RG.status_of("a", [], true, false) == "untrusted");
+	assert(RG.status_of("a", [], false, false) == "ok");
+	assert(RT.language_of("/p/x.lua") == "lua");
+	assert(RT.language_of("/p/x.py") == "");
+	assert(RT.comment_of("lua") == "--");
+	assert((API.event_data("p", {})["from"] ?? "") == "p");
+	match RT.start("cobol", "x", [], {}, 1, "0") {
+		ok _ => assert(false),
+		err e => assert(e.message.contains("no runtime")),
+	}
 }
 
 test "the sandbox removes what was not granted" {
@@ -41,7 +66,10 @@ test "the sandbox removes what was not granted" {
 	PH.load_all(a);
 	match PH.find(a, "plugin_escape") {
 		some p => {
-			let st = p.st;
+			assert(p.lang == "lua");
+			let st = match p.rt {
+				LuaRuntime { st } => st,
+			};
 			let open = inline lua in st () -> {str: i64} {
 				local out = {}
 				for k, v in pairs(probes) do out[k] = v and 1 or 0 end
@@ -67,7 +95,10 @@ test "plugin commands, sources and events work" {
 	A.play_index(a, 0);
 	match PH.find(a, "plugin_ok") {
 		some p => {
-			let st = p.st;
+			assert(RG.listens(p, "track.change") || p.events.len() > 0);
+			let st = match p.rt {
+				LuaRuntime { st } => st,
+			};
 			assert(inline lua in st () -> i64 { return seen }? == 1);
 			/* net was granted, so http_get exists here */
 			assert(inline lua in st () -> bool { return szzl.http_get ~= nil }?);
@@ -88,10 +119,24 @@ test "trust follows the exact text" {
 
 test "lua quoting survives control characters" {
 	let st = Lua.new("q");
-	let src = "x = ${PH.lua_quote("a\"b\\c\nd\x01")}";
+	let src = "x = ${LH.lua_quote("a\"b\\c\nd\x01")}";
 	st.dostring(src, "q")?;
 	assert(inline lua in st () -> str { return x }? == "a\"b\\c\nd\x01");
-	if API.status().len() > 1000 {
+	if LUA_API.status().len() > 1000 {
 		assert(false);
 	}
+}
+
+test "a plugin reloading the plugins from inside its own command or handler" {
+	let a = app();
+	PH.load_all(a);
+	let before = a.plugins.len();
+	assert(before >= 3);
+	/* the reload runs once the plugin's call has returned, never under it */
+	let r = A.run_line(a, "test.reload");
+	assert(r.starts_with("reloaded"));
+	A.emit(a, Custom { name = "plugin.reload-me".dup(), data = {} });
+	assert(a.plugins.len() == before);
+	assert(CM.has(a.reg, "test.echo"));
+	assert(A.run_line(a, "test.echo x") == "echo:x");
 }

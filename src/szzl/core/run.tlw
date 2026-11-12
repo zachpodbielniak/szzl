@@ -34,8 +34,8 @@ import szzl.ui.render as R;
 import szzl.ui.screen as SC;
 import szzl.ui.term as TERM;
 import szzl.ui.views as VW;
-/* the @lua functions plugins call live here; importing it links them */
-import szzl.plugin.api as API;
+/* the @lua functions Lua plugins call live here; importing it links them */
+import szzl.plugin.lua.bindings as LUA_API;
 
 /* everything except the terminal: the parts daemon mode also needs */
 setup :: A.App -> [str] -> ()

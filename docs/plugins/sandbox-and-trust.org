@@ -10,7 +10,7 @@
 Two layers protect you from plugins: isolation (each plugin has its own Lua state with the dangerous parts removed unless it asked for them) and approval (a plugin runs only after you approved its exact text). They are deliberately simple; read a plugin before trusting it, especially one asking for =io= or =exec=.
 
 * Isolation
-Each plugin gets its own LuaJIT state (=Lua.new(name)= from tallow.lua): no plugin sees another's globals, and a crash of one handler cannot corrupt another plugin. The standard libraries are opened, then =src/szzl/plugin/sandbox.tlw= removes globals according to the permissions.
+Each plugin gets its own LuaJIT state (=Lua.new(name)= from tallow.lua): no plugin sees another's globals, and a crash of one handler cannot corrupt another plugin. The standard libraries are opened, then =src/szzl/plugin/lua/sandbox.tlw= removes globals according to the permissions (read from the header by the language-neutral =src/szzl/plugin/permissions.tlw=).
 
 * Permissions
 Declared in a comment within the first 20 lines:

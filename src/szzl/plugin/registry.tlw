@@ -1,0 +1,133 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.plugin.registry - the loaded plugins and what each registered, in
+ * any language, and pure questions about them.
+ *
+ * A Plugin record is language-neutral: its name and file, its language
+ * and granted permissions, the visualizers and sources it registered and
+ * the events it listens to. Only `rt` (szzl.plugin.runtime) holds the
+ * language's live state. Commands a plugin adds live in the command
+ * registry (szzl.core.commands) with the plugin as owner; key bindings
+ * in the keymap; both are dropped with the plugin.
+ */
+module szzl.plugin.registry;
+
+import szzl.plugin.runtime as RT;
+
+struct Plugin {
+	name: own str,
+	path: own str,
+	lang: own str,
+	perms: own [str],
+	rt: own RT.Runtime,
+	/* what it registered */
+	visualizers: own [str],
+	sources: own [str],
+	/* events it listens to ("*" for all), so dispatch skips the others */
+	events: own [str],
+}
+
+/* a plugin file found on disk, loaded or not */
+struct Found {
+	name: own str,
+	path: own str,
+	lang: own str,
+	/* ok, untrusted, disabled, error: ... */
+	status: own str,
+	perms: own [str],
+	hash: own str,
+}
+
+/* the index of the plugin named name, -1 */
+pure index_of :: [Plugin] -> str -> i64
+index_of(ps, name) {
+	for i, p in ps {
+		if p.name == name {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* does plugin p listen to event */
+pure listens :: Plugin -> str -> bool
+listens(p, event) {
+	for e in p.events {
+		if e == event || e == "*" {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* the index of the plugin that registered visualizer `vis`, -1 */
+pure visualizer_owner :: [Plugin] -> str -> i64
+visualizer_owner(ps, vis) {
+	for i, p in ps {
+		for v in p.visualizers {
+			if v == vis {
+				return i;
+			}
+		}
+	}
+	return -1;
+}
+
+/* the index of the plugin that registered source `src`, -1 */
+pure source_owner :: [Plugin] -> str -> i64
+source_owner(ps, src) {
+	for i, p in ps {
+		for s in p.sources {
+			if s == src {
+				return i;
+			}
+		}
+	}
+	return -1;
+}
+
+/* every visualizer plugins registered */
+pure visualizer_names :: [Plugin] -> own [str]
+visualizer_names(ps) {
+	var out: [str] = [];
+	for p in ps {
+		for v in p.visualizers {
+			out.push(v.dup());
+		}
+	}
+	return out;
+}
+
+/* every source plugins registered */
+pure source_names :: [Plugin] -> own [str]
+source_names(ps) {
+	var out: [str] = [];
+	for p in ps {
+		for s in p.sources {
+			out.push(s.dup());
+		}
+	}
+	return out;
+}
+
+/* is name in xs */
+pure fn among(xs: [str], name: str) -> bool {
+	for x in xs {
+		if x == name {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* what happens to a found plugin: disabled, untrusted (trust required and its text not approved) or ok */
+pure status_of :: str -> [str] -> bool -> bool -> own str
+status_of(name, disabled, require_trust, trusted) {
+	if among(disabled, name) {
+		return "disabled".dup();
+	}
+	if require_trust && !trusted {
+		return "untrusted".dup();
+	}
+	return "ok".dup();
+}

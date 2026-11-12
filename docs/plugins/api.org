@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-The =szzl= table has three parts: fields set before the plugin runs, functions implemented in szzl (Tallow =@lua= functions, =src/szzl/plugin/api.tlw=), and helpers written in Lua (the prelude in =src/szzl/plugin/host.tlw=) that keep your Lua functions inside your own state. Values cross between Lua and szzl by copy: strings, numbers, booleans, lists of strings, and tables of strings. A wrong argument type raises a Lua error such as =szzl.enqueue: argument 3 must be bool, not string=. Plugin API version 1 (=szzl.api_version=); it changes only with an incompatible change to this page.
+The =szzl= table has three parts: fields set before the plugin runs, functions implemented in szzl (Tallow =@lua= functions in =src/szzl/plugin/lua/bindings.tlw= over the language-neutral =src/szzl/plugin/api.tlw=), and helpers written in Lua (the prelude in =src/szzl/plugin/lua/host.tlw=) that keep your Lua functions inside your own state. Values cross between Lua and szzl by copy: strings, numbers, booleans, lists of strings, and tables of strings. A wrong argument type raises a Lua error such as =szzl.enqueue: argument 3 must be bool, not string=. Plugin API version 1 (=szzl.api_version=); it changes only with an incompatible change to this page.
 
 * Fields
 | Field | Type | Value |

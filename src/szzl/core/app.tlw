@@ -36,6 +36,7 @@ import szzl.ui.state as US;
 import szzl.ui.screen as SC;
 import szzl.radio.station as RS;
 import szzl.plugin.host as PH;
+import szzl.plugin.registry as RG;
 import szzl.ipc.server as IPC;
 import szzl.mpris.mpris as MP;
 
@@ -51,7 +52,10 @@ struct App {
 	ui: own US.UiState,
 	screen: own SC.Screen,
 	radio: own RS.RadioState,
-	plugins: own [PH.Plugin],
+	plugins: own [RG.Plugin],
+	/* plugin calls in progress, and unloads asked for meanwhile ("*" = reload); see szzl.plugin.host */
+	plugin_depth: i64,
+	plugin_pending: own [str],
 	ipc: own IPC.Server,
 	mpris: own MP.Mpris,
 	session: own Soup.Session,
@@ -123,7 +127,7 @@ new(cfg) {
 	var scr = SC.new(80, 24);
 	scr.unicode = C.get_bool(cfg, "ui.unicode");
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
-		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], ipc = IPC.new(), mpris = MP.new(),
+		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
 		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis,
 		position_ms = -1, duration_ms = 0 };

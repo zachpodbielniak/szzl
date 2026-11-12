@@ -10,7 +10,7 @@
 - [[file:overview.org][Overview]] :: the module tree, the command/event core, the one main loop, start-up.
 - [[file:player-pipeline.org][Player pipeline]] :: GStreamer: playbin3, the filter bin, the bus.
 - [[file:tui-rendering.org][TUI rendering]] :: the terminal, the cell screen and its diff, layout tiers, input decoding.
-- [[file:plugin-host.org][Plugin host]] :: Lua states, the prelude, dispatch, the @lua API.
+- [[file:plugin-host.org][Plugin host]] :: the language-neutral host (trust, permissions, registries, dispatch), the runtime switch, and the Lua runtime: states, the prelude, the @lua bindings.
 - [[file:decisions.org][Decisions]] :: why things are the way they are.
 
 Back to [[file:../00_index.org][the documentation index]].

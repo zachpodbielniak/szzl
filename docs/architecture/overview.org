@@ -61,9 +61,11 @@ src/szzl/
              widgets/          bars.tlw (title, now playing, seek, status, hints), list.tlw, sidepane.tlw
              overlays/         overlays.tlw (help, themes, eq, info, palette completions)
              vis/              vis.tlw (built-in visualizers)
-  plugin/    host.tlw          discovery, loading, the Lua prelude, dispatch
-             api.tlw           the @lua functions (szzl.*)
-             sandbox.tlw trust.tlw
+  plugin/    host.tlw          language-neutral: discovery, loading, dispatch, registration
+             registry.tlw      the plugin records and pure lookups
+             permissions.tlw trust.tlw api.tlw   neutral permissions, trust, the API
+             runtime.tlw       the switch over plugin languages (Lua today)
+             lua/              host.tlw (prelude, state, entry points), sandbox.tlw, bindings.tlw (@lua)
   ipc/       protocol.tlw server.tlw
   mpris/     mpris.tlw
 src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h szzl-text.h

@@ -36,7 +36,7 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state th
 - `src/szzl/library/`, `src/szzl/playlist/` — tracks, queue rules, directory scan; M3U, PLS, YAML playlists
 - `src/szzl/radio/` — Radio Browser client and stations/favourites
 - `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/`
-- `src/szzl/plugin/` — `host` (loading, prelude, dispatch), `api` (`@lua` functions), `sandbox`, `trust`
+- `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
 - `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use
 - `data/themes/*.yaml`, `data/config.example.yaml`, `plugins/examples/*.lua`
 - `tests/**/*.tlw` (Tallow `test` blocks), `tests/fixtures/`, `tests/live/`, `tests/support/check-docs.sh`
