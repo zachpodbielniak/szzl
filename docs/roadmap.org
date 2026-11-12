@@ -4,7 +4,7 @@
 #+categories: szzl docs roadmap
 #+created: 2026-11-12T00:00:00-0500
 #+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+version: 0.2.0
 
 * Milestones
 Milestones set the minor version ([[file:development/releasing.org][releasing]]).
@@ -12,9 +12,10 @@ Milestones set the minor version ([[file:development/releasing.org][releasing]])
 |---------+-----------+----------+--------|
 | 0.0.1 | Scaffold | build system (three-file make, tallow toolchain, generated YamlGlib GIR), AGENTS.md, docs skeleton, =--help=, =--version=, =--license= | done |
 | 0.1.0 | MVP | core player and TUI (playbin3, queue, playlists, browser, command registry, palette, search, keymap, YAML config); internet radio (Radio Browser, ICY titles, favourites); themes (9 bundled, live switching) and visualizer (4 modes + plugins) and equalizer (12 presets + custom); Lua plugins (per-plugin LuaJIT states, sandbox, trust, events, commands, sources, visualizers, http); IPC socket and =szzl ctl=/=status=/=subscribe=; MPRIS; daemon mode | done |
-| 0.2.0 | Gapless and loudness | gapless through playbin's =about-to-finish= with the queue's next track; ReplayGain (=rgvolume=); optional crossfade | planned |
-| 0.3.0 | Lyrics and podcasts | lyrics from tags and LRCLIB (synced lines highlighted); podcast search and subscriptions with resume | planned |
-| 0.4.0 | Remote libraries | Subsonic/Navidrome, Jellyfin as plugin sources (with async source searches), YouTube through yt-dlp as an =exec= plugin | planned |
+| 0.2.0 | Tallow plugins | plugins written in Tallow, run sandboxed on suet through libtallow-suet (tallow 0.23) next to Lua ones: the =szzl= host module, plugins as a manifest, an =init= state and pure reducers (events, commands, visualizers, sources, HTTP replies), permissions mapped to suet capabilities and limits, the same trust/reload/unload, failing plugins unloaded after =plugins.max_failures=, four example plugins in Tallow ([[file:plugins/tallow.org][Tallow plugins]]) | in progress |
+| 0.3.0 | Gapless and loudness | gapless through playbin's =about-to-finish= with the queue's next track; ReplayGain (=rgvolume=); optional crossfade | planned |
+| 0.4.0 | Lyrics and podcasts | lyrics from tags and LRCLIB (synced lines highlighted); podcast search and subscriptions with resume | planned |
+| 0.5.0 | Remote libraries | Subsonic/Navidrome, Jellyfin as plugin sources (with async source searches), YouTube through yt-dlp as an =exec= plugin | planned |
 
 * Next, unscheduled
 - Asynchronous plugin sources (a callback form of =szzl.source=) so sources can query servers.
@@ -38,20 +39,20 @@ cliamp (Go) inspired szzl; this table tracks where szzl stands.
 | Shuffle, repeat off/all/one | yes | yes |
 | Seeking, jump to % | yes | yes (=player.seek_to 50%=) |
 | Speed control | yes | no |
-| Gapless | yes | planned (0.2.0) |
+| Gapless | yes | planned (0.3.0) |
 | 10-band EQ with presets | yes (16 presets) | yes (12 + custom) |
-| Visualizers | 35 modes | 4 + Lua plugins |
+| Visualizers | 35 modes | 4 + Lua and Tallow plugins |
 | Themes | 22, TOML | 9, YAML, live preview |
 | Internet radio (Radio Browser) | yes | yes |
 | ICY stream titles | yes | yes |
 | Radio favourites | yes | yes |
 | Streaming services (Spotify, YouTube, Navidrome, Jellyfin, Plex, …) | many | via plugin sources (planned plugins) |
-| Podcasts | yes | planned (0.3.0) |
-| Lyrics | yes | planned (0.3.0) |
+| Podcasts | yes | planned (0.4.0) |
+| Lyrics | yes | planned (0.4.0) |
 | MPRIS | yes | yes |
 | IPC / remote control | JSON socket | JSON lines socket, =szzl ctl=, subscribe |
 | Daemon mode | yes | yes |
-| Lua plugins | Lua 5.1, hooks and visualizers, SHA-256 trust | LuaJIT, events, commands, keys, sources, visualizers, http, SHA-256 trust, permissions |
+| Lua plugins | Lua 5.1, hooks and visualizers, SHA-256 trust | LuaJIT, events, commands, keys, sources, visualizers, http, SHA-256 trust, permissions; also Tallow plugins on a sandboxed VM (0.2.0) |
 | Command palette | keymap search | full command line with completion |
 | Configuration | TOML | YAML with schema validation |
 | SSH file playback | yes | via =sshfs= or GStreamer URIs |
