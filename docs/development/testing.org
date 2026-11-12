@@ -33,7 +33,7 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | =tests/core/json_test.tlw= | the pure JSON parser: scalars, nesting, escapes and surrogate pairs, malformed input with offsets, the depth limit, writing and round trips |
 | =tests/core/uri_test.tlw= | percent-encoding and decoding, =file://= URIs like GLib's, tracks located against a directory, titles from escaped names |
 | =tests/core/commands_test.tlw= | command-line splitting, every default key names a command, built-in commands, queue commands, rebinding, completion |
-| =tests/ipc/protocol_test.tlw= | request parsing, bad requests, JSON escaping |
+| =tests/ipc/protocol_test.tlw= | request parsing, bad requests, JSON escaping, socket paths too long for =sun_path= |
 | =tests/cli/options_test.tlw= | locations, overrides, subcommands, help/version/license, =--=, errors |
 | =tests/radio/radio_test.tlw= | Radio Browser JSON (fixture), URLs from the config, favourites round trip, station tracks |
 | =tests/plugin/plugin_test.tlw= | permission headers in a language's comment, the Lua sandbox (=plugin_escape.lua= probes), the registry and runtime switch, plugin commands, sources, events, unloading, a plugin reloading the plugins from its own call (=plugin_reload.lua=), trust, Lua quoting |

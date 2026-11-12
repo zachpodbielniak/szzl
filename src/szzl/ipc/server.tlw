@@ -121,12 +121,26 @@ fn send_c(id: i64, line: str) -> bool = inline c (id, line) -> bool {
 }
 
 /* start listening (ipc.enabled); problems go to the status line */
+/* why a unix socket cannot live at path ("" when it can): sun_path holds 107 bytes and a NUL */
+pure path_problem :: str -> own str
+path_problem(path) {
+	if path.len() > 107 {
+		return "the socket path ${path} is ${path.len()} bytes; a unix socket path may have at most 107 (set ipc.socket or SZZL_SOCKET)";
+	}
+	return "".dup();
+}
+
 start :: A.App -> ()
 start(app) {
 	if !C.get_bool(app.cfg, "ipc.enabled") {
 		return;
 	}
 	let path = socket_path(app.cfg);
+	let problem = path_problem(path);
+	if problem.len() > 0 {
+		A.warn(app, "ipc: ${problem}");
+		return;
+	}
 	P.ensure_dir(path.dirname());
 	let err = listen_c(path, \[a = app.ref()](id, line) {
 		return handle(a, id, line);
@@ -183,6 +197,10 @@ stop(app) {
  */
 request :: str -> str -> i64 -> () ! GError
 request(path, line, lines) {
+	let problem = path_problem(path);
+	if problem.len() > 0 {
+		fail(problem);
+	}
 	let err = inline c (path, line, lines) -> own str {
 		gchar *e = szzl_ipc_request(path, line, lines);
 

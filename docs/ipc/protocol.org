@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-The socket is a stream Unix socket at =$XDG_RUNTIME_DIR/szzl.sock= (or =ipc.socket=, =--socket=, =SZZL_SOCKET=), mode 0600. Each request is one line of UTF-8 text ending in =\n=; each request gets exactly one reply line. A connection may send any number of requests and stays open until either side closes it. Implementation: =src/szzl/ipc/protocol.tlw= (parsing, JSON), =server.tlw= (handling), =src/c/szzl-ipc.h= (socket and line I/O).
+The socket is a stream Unix socket at =$XDG_RUNTIME_DIR/szzl.sock= (or =ipc.socket=, =--socket=, =SZZL_SOCKET=), mode 0600. Its path may be at most 107 bytes (the size of =sun_path=); a longer one is refused with a warning (the player) or an error (the client) instead of being silently cut short. Each request is one line of UTF-8 text ending in =\n=; each request gets exactly one reply line. A connection may send any number of requests and stays open until either side closes it. Implementation: =src/szzl/ipc/protocol.tlw= (parsing and encoding, pure, on =src/szzl/core/json.tlw=), =server.tlw= (handling), =src/c/szzl-ipc.h= (socket and line I/O).
 
 * Requests
 | Request | Meaning |
