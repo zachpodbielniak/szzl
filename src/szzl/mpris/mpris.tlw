@@ -35,12 +35,12 @@ status(app) {
 		"paused" => "Paused".dup(),
 		_ => "Stopped".dup(),
 	};
-	m["LoopStatus"] = match app.queue.repeat {
+	m["LoopStatus"] = match app.queue.nav.repeat {
 		Off => "None".dup(),
 		All => "Playlist".dup(),
 		One => "Track".dup(),
 	};
-	m["Shuffle"] = "${app.queue.shuffle}";
+	m["Shuffle"] = "${app.queue.nav.shuffle}";
 	let v = A.volume(app) as f64 / 100.0;
 	m["Volume"] = "${v:.3f}";
 	m["Position"] = "${app.position_ms * 1000}";
@@ -52,7 +52,7 @@ status(app) {
 	match Q.current(app.queue) {
 		some t => {
 			m["CanSeek"] = "${TR.seekable(t)}";
-			m["trackid"] = "/org/szzl/track/${app.queue.pos}";
+			m["trackid"] = "/org/szzl/track/${app.queue.nav.pos}";
 			m["title"] = match t.kind {
 				Radio => TR.display(t),
 				_ => match t.now.len() > 0 { true => t.now.dup(), false => t.title.dup() },

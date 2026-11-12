@@ -2,22 +2,30 @@
 /*
  * szzl.library.queue - what plays next.
  *
- * The queue is the playlist (`tracks`, in order) plus a play-next list
- * (`upnext`, indices into tracks, consumed first), a cursor (`pos`, -1
- * before anything played), shuffle (a permutation walked instead of the
- * order) and repeat (off, all, one). Nothing here touches GStreamer: the
- * app asks next()/prev() for an index and plays it, which keeps the rules
- * testable.
+ * The queue is the playlist (`tracks`, in order) plus a navigation
+ * value, `nav`: a play-next list (`upnext`, indices into tracks,
+ * consumed first), a cursor (`pos`, -1 before anything played), shuffle
+ * (a permutation walked instead of the order), repeat (off, all, one)
+ * and the shuffle's random state.
+ *
+ * Functional core, imperative shell: every rule about what plays next is
+ * a pure function from a Nav (and the track count) to the next Nav
+ * (step_next, step_prev, with_shuffle, after_add, after_remove, ...).
+ * Shuffling draws from a small LCG kept in the Nav (`seed`), so the
+ * rules are deterministic and testable; the App seeds it once at start.
+ * The functions taking a Queue (next, prev, add, remove, jump, ...) are
+ * the thin shell: they change `tracks` and replace `nav` with the pure
+ * result. Nothing here touches GStreamer: the app asks next()/prev() for
+ * an index and plays it.
  */
 module szzl.library.queue;
 
-import GLib from gir;
 import szzl.library.track as TR;
 
 type Repeat = Off | All | One;
 
-struct Queue {
-	tracks: own [TR.Track],
+/* where the queue is and what comes next; a value the pure rules replace */
+struct Nav {
 	pos: i64,
 	upnext: own [i64],
 	shuffle: bool,
@@ -25,12 +33,46 @@ struct Queue {
 	order: own [i64],
 	order_pos: i64,
 	repeat: Repeat,
+	/* the shuffle's random state (an LCG, 0 < seed < 2^31) */
+	seed: i64,
+	/* what the last step_next / step_prev chose: an index, or -1 (the end) */
+	chosen: i64,
+}
+
+struct Queue {
+	tracks: own [TR.Track],
+	nav: own Nav,
 	/* the list's name ("queue", a playlist file name, "radio: jazz") */
 	name: own str,
 }
 
+/* a fresh navigation state; seed 0 means "the default seed" */
+pure nav_new :: i64 -> own Nav
+nav_new(seed) {
+	var sd = seed % 2147483648;
+	if sd <= 0 {
+		sd = 20240611;
+	}
+	return Nav { pos = -1, upnext = [], shuffle = false, order = [], order_pos = -1, repeat = Off, seed = sd, chosen = -1 };
+}
+
 pure new :: () -> own Queue
-new() = Queue { tracks = [], pos = -1, upnext = [], shuffle = false, order = [], order_pos = -1, repeat = Off, name = "queue".dup() }
+new() = Queue { tracks = [], nav = nav_new(0), name = "queue".dup() }
+
+/* a copy of a Nav, to change as an own value */
+pure copy_nav :: Nav -> own Nav
+copy_nav(n) {
+	var up: [i64] = [];
+	for x in n.upnext {
+		up.push(x);
+	}
+	var order: [i64] = [];
+	for x in n.order {
+		order.push(x);
+	}
+	return Nav { pos = n.pos, upnext = up, shuffle = n.shuffle, order = order, order_pos = n.order_pos, repeat = n.repeat,
+		seed = n.seed, chosen = n.chosen };
+}
 
 pure repeat_name :: Repeat -> own str
 repeat_name(r) = match r {
@@ -60,49 +102,263 @@ len(q) = q.tracks.len()
 /* the current track, if any */
 pure current :: Queue -> ?TR.Track
 current(q) {
-	if q.pos < 0 || q.pos >= q.tracks.len() {
+	if q.nav.pos < 0 || q.nav.pos >= q.tracks.len() {
 		return none;
 	}
-	return some q.tracks[q.pos];
+	return some q.tracks[q.nav.pos];
 }
 
-/* a fresh shuffled order, the current track first */
-fn reshuffle(q: Queue) {
+/* the next LCG state (glibc's constants, 31 bits: no i64 overflow) */
+pure fn lcg(seed: i64) -> i64 = (seed * 1103515245 + 12345) % 2147483648
+
+/* a fresh shuffled order of n tracks, the current track first */
+pure reshuffled :: own Nav -> i64 -> own Nav
+reshuffled(nav, n) {
 	var idx: [i64] = [];
-	for i in 0..q.tracks.len() {
-		if i != q.pos {
+	for i in 0..n {
+		if i != nav.pos {
 			idx.push(i);
 		}
 	}
-	/* Fisher-Yates */
+	/* Fisher-Yates, drawing from the Nav's LCG */
 	var i = idx.len() - 1;
 	while i > 0 {
-		let j = GLib.random_int_range(0, (i + 1) as i32) as i64;
+		nav.seed = lcg(nav.seed);
+		let j = (nav.seed >> 8) % (i + 1);
 		let tmp = idx[i];
 		idx[i] = idx[j];
 		idx[j] = tmp;
 		i -= 1;
 	}
 	var order: [i64] = [];
-	if q.pos >= 0 {
-		order.push(q.pos);
+	if nav.pos >= 0 {
+		order.push(nav.pos);
 	}
 	for x in idx {
 		order.push(x);
 	}
-	q.order = order;
-	q.order_pos = 0;
-	if q.pos < 0 {
-		q.order_pos = -1;
+	nav.order = order;
+	nav.order_pos = 0;
+	if nav.pos < 0 {
+		nav.order_pos = -1;
 	}
+	return nav;
 }
+
+/* shuffle on (a fresh order) or off, for n tracks */
+pure with_shuffle :: Nav -> i64 -> bool -> own Nav
+with_shuffle(nav, n, on) {
+	var x = copy_nav(nav);
+	x.shuffle = on;
+	if on {
+		return reshuffled(x, n);
+	}
+	return x;
+}
+
+/* track i was appended (n tracks now): it lands somewhere ahead in a shuffled order */
+pure after_add :: Nav -> i64 -> i64 -> own Nav
+after_add(nav, i, n) {
+	var x = copy_nav(nav);
+	if !x.shuffle {
+		return x;
+	}
+	let ahead = x.order.len() - (x.order_pos + 1);
+	var at = x.order.len();
+	if ahead > 0 {
+		x.seed = lcg(x.seed);
+		at = x.order_pos + 1 + (x.seed >> 8) % (ahead + 1);
+	}
+	var order: [i64] = [];
+	for k, o in x.order {
+		if k == at {
+			order.push(i);
+		}
+		order.push(o);
+	}
+	if at >= x.order.len() {
+		order.push(i);
+	}
+	x.order = order;
+	return x;
+}
+
+/* track i was removed (n tracks before): indices after it move down, the cursor stays on its track */
+pure after_remove :: Nav -> i64 -> i64 -> own Nav
+after_remove(nav, i, n) {
+	var x = copy_nav(nav);
+	var up: [i64] = [];
+	for u in x.upnext {
+		if u != i {
+			up.push(match u > i { true => u - 1, false => u });
+		}
+	}
+	x.upnext = up;
+	if x.pos == i {
+		x.pos = -1;
+	} else if x.pos > i {
+		x.pos -= 1;
+	}
+	if x.shuffle {
+		return reshuffled(x, n - 1);
+	}
+	return x;
+}
+
+/* tracks i and j swapped places: every index that named one names the other */
+pure after_swap :: Nav -> i64 -> i64 -> own Nav
+after_swap(nav, i, j) {
+	var x = copy_nav(nav);
+	x.pos = swap_index(x.pos, i, j);
+	for k in 0..x.upnext.len() {
+		x.upnext[k] = swap_index(x.upnext[k], i, j);
+	}
+	for k in 0..x.order.len() {
+		x.order[k] = swap_index(x.order[k], i, j);
+	}
+	return x;
+}
+
+/* k with i and j exchanged */
+pure fn swap_index(k: i64, i: i64, j: i64) -> i64 {
+	if k == i {
+		return j;
+	}
+	if k == j {
+		return i;
+	}
+	return k;
+}
+
+/* the cursor on track i of n (a direct pick) */
+pure jumped :: Nav -> i64 -> i64 -> own Nav
+jumped(nav, i, n) {
+	var x = copy_nav(nav);
+	if i < 0 || i >= n {
+		return x;
+	}
+	x.pos = i;
+	if x.shuffle {
+		for k, o in x.order {
+			if o == i {
+				x.order_pos = k;
+			}
+		}
+	}
+	return x;
+}
+
+/* track i added to or removed from the play-next list */
+pure toggled_next :: Nav -> i64 -> i64 -> own Nav
+toggled_next(nav, i, n) {
+	var x = copy_nav(nav);
+	var kept: [i64] = [];
+	var found = false;
+	for u in x.upnext {
+		if u == i {
+			found = true;
+		} else {
+			kept.push(u);
+		}
+	}
+	x.upnext = kept;
+	if !found && i >= 0 && i < n {
+		x.upnext.push(i);
+	}
+	return x;
+}
+
+/* is track i in the play-next list */
+pure is_next :: Nav -> i64 -> bool
+is_next(nav, i) {
+	for u in nav.upnext {
+		if u == i {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+ * step_next: after the current track of n, `chosen` is the index to play
+ * or -1 at the end. `auto` is true when the track ended by itself, so
+ * repeat-one replays it; a key press (auto false) always moves on.
+ */
+pure step_next :: Nav -> i64 -> bool -> own Nav
+step_next(nav, n, auto) {
+	var x = copy_nav(nav);
+	x.chosen = -1;
+	if n == 0 {
+		return x;
+	}
+	if auto && x.repeat == One && x.pos >= 0 {
+		x.chosen = x.pos;
+		return x;
+	}
+	if x.upnext.len() > 0 {
+		let i = x.upnext[0];
+		x.upnext.remove(0);
+		var y = jumped(x, i, n);
+		y.chosen = i;
+		return y;
+	}
+	if x.shuffle {
+		if x.order.len() != n {
+			x = reshuffled(x, n);
+		}
+		if x.order_pos + 1 < x.order.len() {
+			x.order_pos += 1;
+			x.pos = x.order[x.order_pos];
+			x.chosen = x.pos;
+			return x;
+		}
+		if x.repeat == Off {
+			return x;
+		}
+		x = reshuffled(x, n);
+		x.order_pos = 0;
+		x.pos = x.order[0];
+		x.chosen = x.pos;
+		return x;
+	}
+	if x.pos + 1 < n {
+		x.pos += 1;
+		x.chosen = x.pos;
+		return x;
+	}
+	if x.repeat == Off {
+		return x;
+	}
+	x.pos = 0;
+	x.chosen = 0;
+	return x;
+}
+
+/* before the current track of n (wrapping when repeat is on); `chosen` is the index or -1 */
+pure step_prev :: Nav -> i64 -> own Nav
+step_prev(nav, n) {
+	var x = copy_nav(nav);
+	x.chosen = -1;
+	if n == 0 {
+		return x;
+	}
+	if x.shuffle && x.order_pos > 0 {
+		x.order_pos -= 1;
+		x.pos = x.order[x.order_pos];
+	} else if x.pos > 0 {
+		x.pos -= 1;
+	} else if x.repeat != Off {
+		x.pos = n - 1;
+	}
+	x.chosen = x.pos;
+	return x;
+}
+
+/* ---- the shell: change the tracks, replace the nav ---- */
 
 set_shuffle :: Queue -> bool -> ()
 set_shuffle(q, on) {
-	q.shuffle = on;
-	if on {
-		reshuffle(q);
-	}
+	q.nav = with_shuffle(q.nav, q.tracks.len(), on);
 }
 
 /* append a track; returns its index */
@@ -110,54 +366,15 @@ add :: Queue -> own TR.Track -> i64
 add(q, t) {
 	q.tracks.push(t);
 	let i = q.tracks.len() - 1;
-	if q.shuffle {
-		/* new tracks land somewhere ahead in the shuffled order */
-		let ahead = q.order.len() - (q.order_pos + 1);
-		var at = q.order.len();
-		if ahead > 0 {
-			at = q.order_pos + 1 + GLib.random_int_range(0, (ahead + 1) as i32) as i64;
-		}
-		var order: [i64] = [];
-		for k, x in q.order {
-			if k == at {
-				order.push(i);
-			}
-			order.push(x);
-		}
-		if at >= q.order.len() {
-			order.push(i);
-		}
-		q.order = order;
-	}
+	q.nav = after_add(q.nav, i, q.tracks.len());
 	return i;
-}
-
-/* play track i after the current one */
-play_next :: Queue -> i64 -> ()
-play_next(q, i) {
-	if i >= 0 && i < q.tracks.len() {
-		q.upnext.push(i);
-	}
 }
 
 /* toggle track i in the play-next list; true when it is now queued */
 toggle_next :: Queue -> i64 -> bool
 toggle_next(q, i) {
-	var kept: [i64] = [];
-	var found = false;
-	for x in q.upnext {
-		if x == i {
-			found = true;
-		} else {
-			kept.push(x);
-		}
-	}
-	if found {
-		q.upnext = kept;
-		return false;
-	}
-	play_next(q, i);
-	return true;
+	q.nav = toggled_next(q.nav, i, q.tracks.len());
+	return is_next(q.nav, i);
 }
 
 /* remove track i, keeping the cursor on the same track */
@@ -166,119 +383,39 @@ remove(q, i) {
 	if i < 0 || i >= q.tracks.len() {
 		return;
 	}
+	let n = q.tracks.len();
 	q.tracks.remove(i);
-	var up: [i64] = [];
-	for x in q.upnext {
-		if x != i {
-			up.push(match x > i { true => x - 1, false => x });
-		}
-	}
-	q.upnext = up;
-	if q.pos == i {
-		q.pos = -1;
-	} else if q.pos > i {
-		q.pos -= 1;
-	}
-	if q.shuffle {
-		reshuffle(q);
-	}
+	q.nav = after_remove(q.nav, i, n);
 }
 
-/* empty the queue */
+/* empty the queue (repeat, shuffle and the seed stay) */
 clear :: Queue -> ()
 clear(q) {
 	q.tracks = [];
-	q.upnext = [];
-	q.order = [];
-	q.order_pos = -1;
-	q.pos = -1;
+	var x = nav_new(q.nav.seed);
+	x.repeat = q.nav.repeat;
+	x.shuffle = q.nav.shuffle;
+	q.nav = x;
 }
 
 /* move to track i (a direct pick) */
 jump :: Queue -> i64 -> ()
 jump(q, i) {
-	if i < 0 || i >= q.tracks.len() {
-		return;
-	}
-	q.pos = i;
-	if q.shuffle {
-		for k, x in q.order {
-			if x == i {
-				q.order_pos = k;
-			}
-		}
-	}
+	q.nav = jumped(q.nav, i, q.tracks.len());
 }
 
-/*
- * next: the index to play after the current track, or -1 at the end.
- * `auto` is true when the track ended by itself, so repeat-one replays
- * it; a key press (auto false) always moves on.
- */
+/* the index to play after the current track, or -1 at the end (see step_next) */
 next :: Queue -> bool -> i64
 next(q, auto) {
-	let n = q.tracks.len();
-	if n == 0 {
-		return -1;
-	}
-	if auto && q.repeat == One && q.pos >= 0 {
-		return q.pos;
-	}
-	if q.upnext.len() > 0 {
-		let i = q.upnext[0];
-		q.upnext.remove(0);
-		jump(q, i);
-		return i;
-	}
-	if q.shuffle {
-		if q.order.len() != n {
-			reshuffle(q);
-		}
-		if q.order_pos + 1 < q.order.len() {
-			q.order_pos += 1;
-			q.pos = q.order[q.order_pos];
-			return q.pos;
-		}
-		if q.repeat == Off {
-			return -1;
-		}
-		reshuffle(q);
-		q.order_pos = 0;
-		q.pos = q.order[0];
-		return q.pos;
-	}
-	if q.pos + 1 < n {
-		q.pos += 1;
-		return q.pos;
-	}
-	if q.repeat == Off {
-		return -1;
-	}
-	q.pos = 0;
-	return 0;
+	q.nav = step_next(q.nav, q.tracks.len(), auto);
+	return q.nav.chosen;
 }
 
 /* the index before the current one (wrapping when repeat is on), or -1 */
 prev :: Queue -> i64
 prev(q) {
-	let n = q.tracks.len();
-	if n == 0 {
-		return -1;
-	}
-	if q.shuffle && q.order_pos > 0 {
-		q.order_pos -= 1;
-		q.pos = q.order[q.order_pos];
-		return q.pos;
-	}
-	if q.pos > 0 {
-		q.pos -= 1;
-		return q.pos;
-	}
-	if q.repeat != Off {
-		q.pos = n - 1;
-		return q.pos;
-	}
-	return match q.pos >= 0 { true => q.pos, false => -1 };
+	q.nav = step_prev(q.nav, q.tracks.len());
+	return q.nav.chosen;
 }
 
 /* move track i up (delta -1) or down (+1); returns its new index */
@@ -291,10 +428,6 @@ move_by(q, i, delta) {
 	let t = TR.copy(q.tracks[i]);
 	q.tracks[i] = TR.copy(q.tracks[j]);
 	q.tracks[j] = t;
-	if q.pos == i {
-		q.pos = j;
-	} else if q.pos == j {
-		q.pos = i;
-	}
+	q.nav = after_swap(q.nav, i, j);
 	return j;
 }

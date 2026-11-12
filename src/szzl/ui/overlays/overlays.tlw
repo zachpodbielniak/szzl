@@ -84,7 +84,7 @@ fn list_box(app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, f
 }
 
 /* the help lines: every binding, then every command */
-help_lines :: A.App -> own [str]
+pure help_lines :: A.App -> own [str]
 help_lines(app) {
 	var out: [str] = ["keys".dup()];
 	var keys: [str] = [];
@@ -118,7 +118,7 @@ help_lines(app) {
 }
 
 /* the info lines of the selected (queue view) or playing track */
-fn info_lines(app: A.App) -> own [str] {
+pure fn info_lines(app: A.App) -> own [str] {
 	var out: [str] = [];
 	var t: ?TR.Track = Q.current(app.queue);
 	if app.ui.view == "queue" {

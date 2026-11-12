@@ -76,8 +76,8 @@ pure fn all_rows(app: A.App, view: str) -> own [Row] {
 				d = TR.format_ms(t.duration_ms);
 			}
 			var r = row(TR.display(t), d, i);
-			r.playing = i == app.queue.pos;
-			for k, n in app.queue.upnext {
+			r.playing = i == app.queue.nav.pos;
+			for k, n in app.queue.nav.upnext {
 				if n == i && r.next_pos == 0 {
 					r.next_pos = k + 1;
 				}

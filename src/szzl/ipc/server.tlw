@@ -41,7 +41,7 @@ socket_path(cfg) {
 }
 
 /* the status object (also `szzl status --json`) */
-status_json :: A.App -> own str
+pure status_json :: A.App -> own str
 status_json(app) {
 	var m: {str: str} = {};
 	m["state"] = A.state(app);
@@ -49,13 +49,13 @@ status_json(app) {
 	m["muted"] = "${A.muted(app)}";
 	m["position_ms"] = "${app.position_ms}";
 	m["duration_ms"] = "${app.duration_ms}";
-	m["shuffle"] = "${app.queue.shuffle}";
-	m["repeat"] = Q.repeat_name(app.queue.repeat);
+	m["shuffle"] = "${app.queue.nav.shuffle}";
+	m["repeat"] = Q.repeat_name(app.queue.nav.repeat);
 	m["theme"] = app.theme.id.dup();
 	m["eq"] = app.eq_preset.dup();
 	m["visualizer"] = app.vis.dup();
 	m["queue_length"] = "${Q.len(app.queue)}";
-	m["queue_position"] = "${app.queue.pos}";
+	m["queue_position"] = "${app.queue.nav.pos}";
 	match Q.current(app.queue) {
 		some t => {
 			let f = TR.fields(t);
@@ -69,7 +69,7 @@ status_json(app) {
 }
 
 /* the commands as JSON objects */
-fn commands_json(app: A.App) -> own str {
+pure fn commands_json(app: A.App) -> own str {
 	var parts: [str] = [];
 	for n in app.reg.order {
 		match app.reg.cmds[n] {

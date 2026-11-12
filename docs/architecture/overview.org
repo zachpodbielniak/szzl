@@ -42,7 +42,9 @@ src/szzl/
   player/    engine.tlw        playbin3, filter bin, volume, seek, EQ
              tags.tlw          bus message decoding (inline C)
              eq.tlw            presets
-  library/   track.tlw queue.tlw scan.tlw
+  library/   track.tlw         tracks, URIs, titles (pure)
+             queue.tlw         the tracks plus a Nav value: pure next/prev/shuffle rules, a thin shell
+             scan.tlw          directory scanning
   playlist/  m3u.tlw pls.tlw yaml_playlist.tlw (+ loader by extension)
   radio/     browser.tlw       Radio Browser requests, URLs and the (pure) response decoder
              station.tlw       stations, favourites file

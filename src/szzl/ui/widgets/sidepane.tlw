@@ -94,8 +94,8 @@ draw(app, x, y, w, h) {
 		custom.push(c.parse_f64() ?? 0.0);
 	}
 	yy = row(app, x, yy, w, "EQ", "${app.eq_preset} ${curve(EQ.gains(app.eq_preset, custom), uni)}", B.col(app, "text"));
-	yy = row(app, x, yy, w, "SHF", match app.queue.shuffle { true => "on", false => "off" }, B.col(app, "text"));
-	yy = row(app, x, yy, w, "RPT", Q.repeat_name(app.queue.repeat), B.col(app, "text"));
+	yy = row(app, x, yy, w, "SHF", match app.queue.nav.shuffle { true => "on", false => "off" }, B.col(app, "text"));
+	yy = row(app, x, yy, w, "RPT", Q.repeat_name(app.queue.nav.repeat), B.col(app, "text"));
 	yy = row(app, x, yy, w, "VIS", app.vis, B.col(app, "text"));
 	yy = row(app, x, yy, w, "THM", app.theme.id, B.col(app, "text"));
 	yy = row(app, x, yy, w, "PLG", "${app.plugins.len()} loaded", B.col(app, "text"));

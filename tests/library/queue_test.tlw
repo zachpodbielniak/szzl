@@ -22,10 +22,10 @@ test "next walks in order and stops without repeat" {
 
 test "repeat all wraps, repeat one replays only when the track ended" {
 	let q = three();
-	q.repeat = Q.repeat_parse("all");
+	q.nav.repeat = Q.repeat_parse("all");
 	Q.jump(q, 2);
 	assert(Q.next(q, true) == 0);
-	q.repeat = Q.repeat_parse("one");
+	q.nav.repeat = Q.repeat_parse("one");
 	assert(Q.next(q, true) == 0);
 	assert(Q.next(q, false) == 1);
 }
@@ -56,7 +56,7 @@ test "remove keeps the cursor on its track" {
 	let q = three();
 	Q.jump(q, 2);
 	Q.remove(q, 0);
-	assert(q.pos == 1);
+	assert(q.nav.pos == 1);
 	assert(Q.len(q) == 2);
 }
 
@@ -64,7 +64,7 @@ test "prev goes back and wraps with repeat" {
 	let q = three();
 	Q.jump(q, 1);
 	assert(Q.prev(q) == 0);
-	q.repeat = Q.repeat_parse("all");
+	q.nav.repeat = Q.repeat_parse("all");
 	assert(Q.prev(q) == 2);
 }
 
@@ -81,4 +81,59 @@ test "library.sort orders by path, by file name, or not at all" {
 	assert(SCAN.sort_paths(ps, "path")[0] == "/a/2.mp3");
 	assert(SCAN.sort_paths(ps, "name")[0] == "/c/0.mp3");
 	assert(SCAN.sort_paths(ps, "none")[0] == "/b/1.mp3");
+}
+
+test "the rules are pure values: step_next leaves its input alone" {
+	let q = three();
+	let before = Q.copy_nav(q.nav);
+	let after = Q.step_next(q.nav, 3, true);
+	assert(after.chosen == 0 && after.pos == 0);
+	assert(q.nav.pos == -1 && before.pos == -1);
+	let end = Q.step_next(Q.jumped(q.nav, 2, 3), 3, true);
+	assert(end.chosen == -1);
+}
+
+test "the same seed shuffles the same way" {
+	let a = Q.with_shuffle(Q.nav_new(42), 50, true);
+	let b = Q.with_shuffle(Q.nav_new(42), 50, true);
+	let c = Q.with_shuffle(Q.nav_new(7), 50, true);
+	assert(a.order.len() == 50);
+	var same = true;
+	var differs = false;
+	for i in 0..50 {
+		if a.order[i] != b.order[i] {
+			same = false;
+		}
+		if a.order[i] != c.order[i] {
+			differs = true;
+		}
+	}
+	assert(same);
+	assert(differs);
+	var seen: {i64: bool} = {};
+	for x in a.order {
+		seen[x] = true;
+	}
+	assert(seen.len() == 50);
+}
+
+test "moving a track keeps play-next and the shuffled order on the same tracks" {
+	let q = three();
+	Q.jump(q, 0);
+	assert(Q.toggle_next(q, 1));
+	assert(Q.move_by(q, 1, 1) == 2);
+	/* the track queued to play next moved to index 2: it still plays next */
+	assert(q.tracks[2].uri == "file:///m/b.flac");
+	assert(Q.next(q, true) == 2);
+}
+
+test "clear keeps repeat and shuffle" {
+	let q = three();
+	q.nav.repeat = Q.repeat_parse("all");
+	Q.set_shuffle(q, true);
+	Q.clear(q);
+	assert(Q.len(q) == 0);
+	assert(q.nav.shuffle);
+	assert(Q.repeat_name(q.nav.repeat) == "all");
+	assert(Q.next(q, true) == -1);
 }

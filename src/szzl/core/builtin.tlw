@@ -113,11 +113,11 @@ register(app) {
 	});
 	add(app, "player.next", "", "next track (play-next queue first, then shuffle or order)", \(a, args) {
 		A.next(a, false);
-		return "${a.queue.pos}";
+		return "${a.queue.nav.pos}";
 	});
 	add(app, "player.prev", "", "previous track, or the start of this one after 3 s", \(a, args) {
 		A.prev(a);
-		return "${a.queue.pos}";
+		return "${a.queue.nav.pos}";
 	});
 	add(app, "player.restart", "", "the start of the track", \(a, args) {
 		A.seek_to(a, 0);
@@ -175,20 +175,20 @@ register(app) {
 		return "${A.muted(a)}";
 	});
 	add(app, "playback.shuffle", "[on|off]", "shuffle on, off or toggle", \(a, args) {
-		Q.set_shuffle(a.queue, switch_arg(args, a.queue.shuffle));
+		Q.set_shuffle(a.queue, switch_arg(args, a.queue.nav.shuffle));
 		A.emit(a, ConfigChange { key = "playback.shuffle".dup() });
-		A.notify(a, "shuffle ${match a.queue.shuffle { true => "on", false => "off" }}");
-		return "${a.queue.shuffle}";
+		A.notify(a, "shuffle ${match a.queue.nav.shuffle { true => "on", false => "off" }}");
+		return "${a.queue.nav.shuffle}";
 	});
 	add(app, "playback.repeat", "[off|all|one]", "set or cycle the repeat mode", \(a, args) {
 		if args.len() > 0 {
-			a.queue.repeat = Q.repeat_parse(args[0]);
+			a.queue.nav.repeat = Q.repeat_parse(args[0]);
 		} else {
-			a.queue.repeat = Q.repeat_cycle(a.queue.repeat);
+			a.queue.nav.repeat = Q.repeat_cycle(a.queue.nav.repeat);
 		}
 		A.emit(a, ConfigChange { key = "playback.repeat".dup() });
-		A.notify(a, "repeat ${Q.repeat_name(a.queue.repeat)}");
-		return Q.repeat_name(a.queue.repeat);
+		A.notify(a, "repeat ${Q.repeat_name(a.queue.nav.repeat)}");
+		return Q.repeat_name(a.queue.nav.repeat);
 	});
 	add(app, "eq.next", "", "the next equalizer preset", \(a, args) {
 		A.set_eq(a, EQ.next_name(a.eq_preset));
@@ -233,7 +233,7 @@ register(app) {
 		if i < 0 {
 			return "error: nothing selected".dup();
 		}
-		let playing = i == a.queue.pos;
+		let playing = i == a.queue.nav.pos;
 		Q.remove(a.queue, i);
 		if playing {
 			A.stop(a);
@@ -243,7 +243,7 @@ register(app) {
 	});
 	add(app, "queue.play", "<index>", "play queue entry index", \(a, args) {
 		A.play_index(a, arg0(args, "0").parse_i64() ?? 0);
-		return "${a.queue.pos}";
+		return "${a.queue.nav.pos}";
 	});
 	add(app, "queue.next_toggle", "[index]", "queue the selected track to play next (again: unqueue)", \(a, args) {
 		var i = arg0(args, "").parse_i64() ?? -1;
@@ -282,7 +282,7 @@ register(app) {
 	});
 	add(app, "queue.jump_current", "", "put the cursor on the playing track", \(a, args) {
 		a.ui.view = "queue".dup();
-		US.set_cursor(a.ui, "queue", a.queue.pos, Q.len(a.queue));
+		US.set_cursor(a.ui, "queue", a.queue.nav.pos, Q.len(a.queue));
 		return "".dup();
 	});
 	add(app, "queue.save", "<file>", "save the queue (.m3u, .pls or .yaml; a bare name goes to the data dir)", \(a, args) {

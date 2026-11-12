@@ -42,11 +42,11 @@ header(app, y, w) {
 	/* right side: flags */
 	var flags: [str] = [];
 	flags.push("${Q.len(app.queue)} queued");
-	if app.queue.shuffle {
+	if app.queue.nav.shuffle {
 		flags.push(match uni { true => "⤮ shuffle".dup(), false => "shuffle".dup() });
 	}
-	if app.queue.repeat != Off {
-		flags.push("repeat ${Q.repeat_name(app.queue.repeat)}");
+	if app.queue.nav.repeat != Off {
+		flags.push("repeat ${Q.repeat_name(app.queue.nav.repeat)}");
 	}
 	if A.muted(app) {
 		flags.push("muted".dup());

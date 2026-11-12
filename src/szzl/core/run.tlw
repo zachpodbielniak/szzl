@@ -98,8 +98,8 @@ fn tick(app: A.App) -> bool {
 					app.duration_ms = PE.duration_ms(p);
 				}
 				/* remember a local file's length for the queue view and events */
-				if app.duration_ms > 0 && app.queue.pos >= 0 && app.queue.pos < Q.len(app.queue) {
-					let t = app.queue.tracks[app.queue.pos];
+				if app.duration_ms > 0 && app.queue.nav.pos >= 0 && app.queue.nav.pos < Q.len(app.queue) {
+					let t = app.queue.tracks[app.queue.nav.pos];
 					if t.duration_ms <= 0 && t.kind == Local {
 						t.duration_ms = app.duration_ms;
 					}

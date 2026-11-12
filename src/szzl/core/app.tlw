@@ -112,7 +112,9 @@ new(cfg) {
 	var problems: [str] = [];
 	let theme = TH.load(C.get(cfg, "ui.theme"), P.theme_dirs(), problems);
 	var q = Q.new();
-	q.repeat = Q.repeat_parse(C.get(cfg, "playback.repeat"));
+	/* the shuffle's random state: the one source of randomness in the queue rules */
+	q.nav.seed = GLib.random_int_range(1, 2147483647) as i64;
+	q.nav.repeat = Q.repeat_parse(C.get(cfg, "playback.repeat"));
 	Q.set_shuffle(q, C.get_bool(cfg, "playback.shuffle"));
 	let session = Soup.Session.new();
 	session.user_agent = C.get(cfg, "radio.user_agent");
@@ -277,8 +279,8 @@ toggle(app) {
 	match app.player {
 		some p => {
 			if !PE.toggle(p) {
-				if app.queue.pos >= 0 {
-					play_index(app, app.queue.pos);
+				if app.queue.nav.pos >= 0 {
+					play_index(app, app.queue.nav.pos);
 				} else {
 					next(app, false);
 				}
@@ -489,7 +491,7 @@ on_bus(app, m) {
 		warn(app, "playback: ${msg}");
 		emit(app, Failure { message = msg });
 		/* a dead stream or a bad file: move on unless it is the only one */
-		if Q.len(app.queue) > 1 && app.queue.repeat != One {
+		if Q.len(app.queue) > 1 && app.queue.nav.repeat != One {
 			next(app, false);
 		} else {
 			stop(app);

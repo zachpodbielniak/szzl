@@ -25,7 +25,7 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 | =tests/config/yaml_test.tlw= | flattening, lists, sequences of mappings, nulls, bad YAML, quoting |
 | =tests/config/config_test.tlw= | defaults, overrides, type errors, unknown keys, =set=, per-key verdicts, =from_flat=, the defaults document round trip, a missing file |
 | =tests/theme/theme_test.tlw= | hex parsing, fallbacks, every bundled theme loads cleanly, gradients |
-| =tests/library/queue_test.tlw= | order, repeat all/one, play-next, shuffle coverage, remove, prev, titles from file names, time formatting |
+| =tests/library/queue_test.tlw= | order, repeat all/one, play-next, shuffle coverage, remove, prev, the pure Nav rules leave their input alone, seeded shuffles are reproducible, moving a track keeps play-next on it, clear keeps the modes, titles from file names, time formatting |
 | =tests/playlist/playlist_test.tlw= | M3U/EXTINF, PLS ordering, YAML playlists, round trips, detection |
 | =tests/ui/ui_test.tlw= | key decoding (control, CSI, SS3, Alt, UTF-8, paste), text widths and fitting, the screen diff |
 | =tests/player/player_test.tlw= | EQ presets and ranges, cycling, building the playbin with its filter (=fakesink=) |
