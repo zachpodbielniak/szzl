@@ -7,7 +7,8 @@ szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, int
 ```bash
 git submodule update --init      # deps/yaml-glib (its GIR is generated at build time)
 make                             # build/release/szzl
-make DEBUG=1 ASAN=1 UBSAN=1      # build/debug/szzl with sanitizers
+make DEBUG=1                     # build/debug/szzl, rendered with -g: gdb and tallow dap on .tlw lines
+make DEBUG=1 ASAN=1 UBSAN=1      # the same with sanitizers
 make tests                       # hermetic tests + docs checks + shellcheck (must pass)
 make test-live                   # tests that need the network (Radio Browser)
 make show-config                 # effective configuration, tallow in use
@@ -16,7 +17,7 @@ make print-deps                  # Fedora packages to build and run
 make install PREFIX=/usr/local   # DESTDIR honoured; make uninstall
 ```
 
-szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.16.0 for `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
+szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.22.0: `pure` with `own` state threading and pure fn types, the borrow checker, capabilities, `tallow render -g`; 0.16 brought `tallow.lua`, `inline lua in` and `@lua`). An installed `tallow` is used when on PATH, otherwise `$(TALLOW_DIR)/build/release/tallow` (default `../tallow`).
 
 ## Code Style
 

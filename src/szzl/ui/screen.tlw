@@ -230,7 +230,7 @@ flush(s) {
 	return b.take();
 }
 
-/* the frame as plain text, one line per row (tests, `szzl --dump-frame`) */
+/* the frame as plain text, one line per row (the UI tests) */
 dump :: Screen -> own str
 dump(s) {
 	var b = buf_new();

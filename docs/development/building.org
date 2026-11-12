@@ -37,7 +37,7 @@ The build must stay warning-free.
 * Options
 | Variable | Default | Effect |
 |----------+---------+--------|
-| =DEBUG=1= | 0 | =-O0 -g3= into =build/debug= |
+| =DEBUG=1= | 0 | =-O0 -g3= into =build/debug=, rendered with =tallow render -g= (=#line= per statement: gdb and =tallow dap= work on =.tlw= lines; [[file:debugging.org][debugging]]) |
 | =ASAN=1= | 0 | AddressSanitizer |
 | =UBSAN=1= | 0 | UndefinedBehaviorSanitizer |
 | =V=1= | 0 | show commands |
@@ -47,7 +47,7 @@ The build must stay warning-free.
 Sanitizer builds share the build-type directory: run =make clean DEBUG=1= before switching =ASAN= on or off.
 
 * The tallow toolchain
-szzl requires tallow >= =TALLOW_MIN= (0.16.0). When =pkg-config tallow-rt-1.0= works (an installed tallow), its flags are used; otherwise the runtime comes from the source tree (=-I$(TALLOW_DIR)/src/runtime=, =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a=). =check-deps= compares versions with =sort -V=.
+szzl requires tallow >= =TALLOW_MIN= (0.22.0); the =check-tallow= step before rendering stops an older or missing tallow with one line saying so. When =pkg-config tallow-rt-1.0= works (an installed tallow), its flags are used; otherwise the runtime comes from the source tree (=-I$(TALLOW_DIR)/src/runtime=, =$(TALLOW_DIR)/build/release/libtallow-rt-1.0.a=). =check-deps= compares versions with =sort -V=.
 
 * Generated files
 - =build/<type>/gen/szzl/core/build_info.tlw= :: from =src/szzl/core/build_info.tlw.in= by sed: =VERSION=, =VERSION_FULL= (with git hash and =-UNSTAGED= when dirty), =PLUGIN_API_VERSION=, =PKGDATADIR=, the source tree's =data= and =plugins/examples= paths. Rewritten only when its content changes, so builds stay incremental.

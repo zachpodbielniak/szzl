@@ -49,10 +49,11 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (tallow.lua, @lua and `inline lua in`).
+# szzl needs tallow >= TALLOW_MIN (0.22: pure fn types, own params in pure
+# code, the borrow checker, capabilities, `build -g`; 0.16: tallow.lua).
 # An installed tallow is used when present; otherwise the source tree at
 # TALLOW_DIR (built with `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.16.0
+TALLOW_MIN := 0.22.0
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
@@ -73,6 +74,12 @@ YAMLGLIB_GIR := $(GIRDIR)/YamlGlib-1.0.gir
 export TALLOW_GIR_PATH := $(abspath $(GIRDIR))
 
 TALLOW_FLAGS := -I src
+# DEBUG builds render with -g: #line directives point gdb at the .tlw lines
+ifeq ($(DEBUG),1)
+TALLOW_RENDER_FLAGS := -g
+else
+TALLOW_RENDER_FLAGS :=
+endif
 
 # ── Compiler ─────────────────────────────────────────────────────────
 CC       := gcc

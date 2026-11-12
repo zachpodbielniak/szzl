@@ -1,0 +1,90 @@
+#+title: Debugging
+#+description: Debugging szzl at the Tallow source level: DEBUG builds with #line mapping, gdb with tallow's pretty-printers, tallow dap from Emacs (dape), sanitizers and the logs
+#+authors: Zach Podbielniak
+#+categories: szzl docs development debugging gdb dap
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+szzl is one generated C file, but since tallow 0.19 it is debugged in Tallow terms: breakpoints by =.tlw= line, a backtrace of =.tlw= files and lines, Tallow values printed by tallow's gdb pretty-printers, and a Debug Adapter Protocol server (=tallow dap=) for editors. Three ways in:
+
+| Way | When |
+|-----+------|
+| =make DEBUG=1= and gdb | a crash, a core file, a breakpoint in the running TUI or daemon, attaching to a running szzl |
+| =tallow dap= (Emacs =dape=, nvim-dap) | stepping through code from the editor with locals by Tallow name |
+| =make DEBUG=1 ASAN=1 UBSAN=1 tests= | leaks, use-after-free, undefined behaviour (see [[file:testing.org][Testing]]) |
+
+gdb is the one extra package (Fedora package =gdb=).
+
+* DEBUG builds map the C back to the sources
+=make DEBUG=1= renders with =tallow render -g= (=TALLOW_RENDER_FLAGS= in =config.mk=) and compiles at =-O0 -g3= into =build/debug/=. =-g= puts a =#line N "src/…/file.tlw"= before every statement, so gdb's line table, =break=, =list=, =step= and the backtrace all speak =.tlw=. Release builds (=make=) render without =-g= and keep =-O2 -g= (C-level symbols only). The tests of a DEBUG build are rendered with =-g= too, so a failing test can be stepped the same way:
+#+begin_src sh
+make DEBUG=1                       # build/debug/szzl
+make DEBUG=1 tests                 # build/debug/tests/**, also with #line
+#+end_src
+
+C names, for =break= by function: a Tallow function =name= in module =szzl.a.b= is the C function =szzl_a_b_name= (=szzl.library.queue.jump= → =szzl_library_queue_jump=); =main= is =tlw_user_main=; =own= parameters appear as =NAME_owned=, compiler temporaries as =tlw_*=, lambda captures in =tlw_env->x=.
+
+* gdb
+Run the daemon or a subcommand under gdb with private directories, so nothing touches your config (the TUI works too, but gdb and the TUI share the terminal; prefer the daemon and =szzl ctl= from another shell):
+#+begin_src sh
+export SZZL_CONFIG_DIR=/tmp/szzl-dbg/cfg SZZL_DATA_DIR=/tmp/szzl-dbg/data SZZL_SOCKET=/tmp/szzl-dbg/s.sock
+gdb --args build/debug/szzl --daemon --sink "fakesink sync=true" ~/Music
+(gdb) break src/szzl/library/queue.tlw:203      # a .tlw line
+(gdb) break szzl_core_app_play_index            # a function
+(gdb) run
+(gdb) bt                                        # frames show .tlw files and lines
+(gdb) print *q                                  # a Tallow struct
+(gdb) next / step / finish / info locals
+#+end_src
+From another shell, =build/debug/szzl ctl player.next= (same =SZZL_SOCKET=) drives it to the breakpoint. A real session ends like:
+#+begin_example
+Thread 1 "szzl" hit Breakpoint 1, szzl_library_queue_jump (q=0x4816c0, i=0) at src/szzl/library/queue.tlw:203
+203		q.pos = i;
+#0  szzl_library_queue_jump (q=0x4816c0, i=0) at src/szzl/library/queue.tlw:203
+#1  szzl_core_app_play_index (app=0x4b13b0, i=0) at src/szzl/core/app.tlw:221
+#2  szzl_core_app_next (app=0x4b13b0, auto_=0) at src/szzl/core/app.tlw:248
+#+end_example
+Attach to a running DEBUG build with =gdb -p $(pgrep -n szzl)=; post-mortem with =coredumpctl gdb szzl=.
+
+** Pretty-printers
+libtallow-rt carries tallow's gdb printers in its =.debug_gdb_scripts= section, so every szzl binary has them: sums print as =Radio= / =Local=, optionals as =some(4)= / =none=, tuples as =(7, "seven")=, closures as =<lambda at file.tlw:36>= with their captures. gdb only runs embedded scripts from directories on its auto-load safe path; add the source tree once in =~/.config/gdb/gdbinit=:
+#+begin_example
+add-auto-load-safe-path ~/source/projects/szzl
+#+end_example
+or =source $(TALLOW_DIR)/src/gdb/tallow_gdb.py= in the session. They are read-only (no inferior calls) and work on core files. GObjects (the =App=, GStreamer elements) print as plain C structs; =print *app= shows every field.
+
+* tallow dap (Emacs dape)
+=tallow dap= speaks DAP on stdin/stdout over =gdb --interpreter=mi3=: =launch= checks the program, builds it with =tallow build -g= into a temporary directory and runs it under gdb, with breakpoints by =.tlw= line or Tallow function name (=szzl.core.commands.split_line=), stepping, and locals by Tallow name and type. szzl's build needs three things =tallow build= does not know on its own, so the adapter is started with them:
+- =-I src -I build/release/gen= :: the module path, including the generated =szzl.core.build_info= (run =make= once so it and the YamlGlib GIR exist);
+- =TALLOW_GIR_PATH=$PWD/build/gir= :: the generated YamlGlib GIR;
+- =CPATH=$PWD/src/c= :: gcc's include path for the =src/c= helper headers (=extern include "szzl-ipc.h"=).
+The GIR imports, =uses pkg= and =uses lua= give =tallow build= every library, so nothing else is needed. =launch= takes =program= =src/main.tlw=, =args= (szzl's command line) and =cwd= (the source tree). The first launch takes a few seconds (the whole program is rendered and built at =-O0=).
+
+dape, in =init.el= or a project =.dir-locals.el=:
+#+begin_src emacs-lisp
+(add-to-list 'dape-configs
+             `(szzl
+               modes (tallow-mode)
+               command "tallow"
+               command-args ("dap" "-I" "src" "-I" "build/release/gen")
+               command-cwd dape-cwd
+               command-env (:TALLOW_GIR_PATH ,(expand-file-name "build/gir" (dape-cwd))
+                            :CPATH ,(expand-file-name "src/c" (dape-cwd)))
+               :type "tallow"
+               :request "launch"
+               :cwd dape-cwd
+               :program "src/main.tlw"
+               :args ["--daemon" "--sink" "fakesink sync=true" "tests/fixtures"]
+               :stopOnEntry nil))
+#+end_src
+Then =M-x dape RET szzl RET=, =dape-breakpoint-toggle= on a line, =szzl ctl …= from a shell to reach it. The same command line works from any DAP client. Limits (tallow's): one program per session, no =attach=, the program gets =/dev/null= as stdin, so debug the daemon or a subcommand rather than the TUI.
+
+* Logs and other aids
+- =log.level: debug= (or =--set log.level=debug=) writes every command and event to =$XDG_STATE_HOME/szzl/szzl.log=.
+- =G_MESSAGES_DEBUG=all= shows GLib debug messages; =GST_DEBUG=3= (or =GST_DEBUG=playbin3:5=) GStreamer's.
+- =szzl.ui.screen.dump= turns a frame into plain text; the UI tests compare frames that way.
+- =TLW_BC_STATS=1 tallow check …= prints what tallow's borrow checker did; =tallow explain E0613= explains a diagnostic.
+
+Back to [[file:00_index.org][Development]].
