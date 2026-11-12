@@ -133,8 +133,8 @@ toggle_favorite(r, s) {
 }
 
 /* the station of the last one played */
-remember_last :: RadioState -> str -> str -> ()
-remember_last(r, url, name) {
+@changes(r)
+pure fn remember_last(r: RadioState, url: str, name: str) {
 	r.last_url = url.dup();
 	r.last_name = name.dup();
 }
@@ -142,7 +142,7 @@ remember_last(r, url, name) {
 /* the favourites file as YAML */
 pure to_yaml :: RadioState -> own str
 to_yaml(r) {
-	var b: [str] = [];
+	let b = buf_new();
 	b.push("# szzl radio favourites and last station (written by szzl)\n");
 	if r.last_url.len() > 0 {
 		b.push("last:\n  url: ${Y.quote(r.last_url)}\n  name: ${Y.quote(r.last_name)}\n");
@@ -157,7 +157,7 @@ to_yaml(r) {
 			b.push("    uuid: ${Y.quote(f.uuid)}\n");
 		}
 	}
-	return b.join("");
+	return b.take();
 }
 
 /* read favourites and the last station from YAML text */

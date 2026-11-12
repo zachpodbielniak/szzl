@@ -4,7 +4,7 @@
 #   make                 build build/release/szzl
 #   make DEBUG=1         build build/debug/szzl (-O0 -g3)
 #   make ASAN=1 UBSAN=1  with sanitizers
-#   make tests           hermetic tests (tallow test blocks + docs checks)
+#   make tests           hermetic tests (tallow test blocks, the sandbox, docs checks)
 #   make test-live       tests that need the network (Radio Browser)
 #   make check-deps      what is missing, and the Fedora packages for it
 #   make show-config     the effective configuration
@@ -19,12 +19,14 @@ include config.mk
 all: $(OUTDIR)/szzl
 
 tests: test
-test: $(TEST_BINS)
+test: $(TEST_BINS) $(OUTDIR)/szzl
 	@echo "  TEST    tallow test blocks"
 	$(Q)fail=0; for t in $(TEST_BINS); do \
 		SZZL_CONFIG_DIR=$(abspath $(OUTDIR))/tests/cfg SZZL_DATA_DIR=$(abspath $(OUTDIR))/tests/data \
 		SZZL_SOCKET=$(abspath $(OUTDIR))/tests/szzl.sock $$t -q || { echo "FAILED: $$t"; fail=1; }; \
 	done; exit $$fail
+	@echo "  TEST    the process sandbox and sandbox.enabled"
+	$(Q)bash tests/support/sandbox-test.sh $(OUTDIR)/szzl
 	@echo "  TEST    docs, config reference and data"
 	$(Q)bash tests/support/check-docs.sh
 	@echo "  TEST    shellcheck"

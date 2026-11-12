@@ -29,7 +29,9 @@ Prints ={"ok": true, "status": {…}}=. The output is JSON either way; =--json= 
 #+begin_src sh
 szzl status | yq -p json '.status."track.display"'
 szzl status | yq -p json -o yaml '.status'
+szzl status | yq -p json '.status.sandbox'   # active, partial or declined
 #+end_src
+The status object ([[file:protocol.org][protocol]]) includes =sandbox= and, when it was declined, =sandbox_reason=: whether the running szzl is confined ([[file:../development/capabilities.org::#opt-out][Turning the sandbox off]]).
 
 * szzl subscribe [EVENT…]
 Subscribes (to the named events, or all) and prints event lines until szzl quits or you interrupt it.

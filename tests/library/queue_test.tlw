@@ -83,14 +83,16 @@ test "library.sort orders by path, by file name, or not at all" {
 	assert(SCAN.sort_paths(ps, "none")[0] == "/b/1.mp3");
 }
 
-test "the rules are pure values: step_next leaves its input alone" {
+test "the rules are pure values: a Nav threads through step_next" {
 	let q = three();
 	let before = Q.copy_nav(q.nav);
-	let after = Q.step_next(q.nav, 3, true);
+	let after = Q.step_next(Q.copy_nav(q.nav), 3, true);
 	assert(after.chosen == 0 && after.pos == 0);
 	assert(q.nav.pos == -1 && before.pos == -1);
-	let end = Q.step_next(Q.jumped(q.nav, 2, 3), 3, true);
+	let end = Q.step_next(Q.jumped(Q.copy_nav(q.nav), 2, 3), 3, true);
 	assert(end.chosen == -1);
+	/* the shell moves the Nav out of the Queue and back: no copy, same result */
+	assert(Q.next(q, true) == 0 && q.nav.pos == 0 && q.tracks.len() == 3);
 }
 
 test "the same seed shuffles the same way" {

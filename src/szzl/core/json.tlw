@@ -28,12 +28,12 @@ type Json = Null
 	| Obj { keys: own [str], vals: own [Json] };
 
 /*
- * what one parse step produced: the value (the one element of `out`,
- * popped by the caller to own it) and the offset just after it
+ * what one parse step produced: the value and the offset just after it;
+ * the caller moves the value out with replace(st.val, Null)
  */
 struct Step {
 	end: i64,
-	out: own [Json],
+	val: own Json,
 }
 
 /* deeper nesting than this is refused (a hostile response cannot blow the stack) */
@@ -45,7 +45,8 @@ let MAX_DEPTH = 256;
 pure quote :: str -> own str
 quote(s) {
 	let b = s.bytes();
-	var parts: [str] = ["\"".dup()];
+	let parts = buf_new();
+	parts.push("\"");
 	var run = 0;
 	for i in 0..b.len() {
 		let ch = b[i];
@@ -67,8 +68,8 @@ quote(s) {
 	if b.len() > run {
 		parts.push(bytes_slice(b, run, b.len()));
 	}
-	parts.push("\"".dup());
-	return parts.join("");
+	parts.push("\"");
+	return parts.take();
 }
 
 /* a JSON object of strings, keys sorted */
@@ -149,7 +150,7 @@ utf8(cp) {
 
 /* the string whose opening quote is at i */
 pure fn string_at(b: [u8], i: i64) -> own Step ! GError {
-	var parts: [str] = [];
+	let parts = buf_new();
 	var run = i + 1;
 	var j = i + 1;
 	while j < b.len() {
@@ -158,7 +159,7 @@ pure fn string_at(b: [u8], i: i64) -> own Step ! GError {
 			if j > run {
 				parts.push(bytes_slice(b, run, j));
 			}
-			return Step { end = j + 1, out = [Str { s = parts.join("") }] };
+			return Step { end = j + 1, val = Str { s = parts.take() } };
 		}
 		if ch < 32 {
 			fail("byte ${j}: a control character in a string");
@@ -232,7 +233,7 @@ pure fn number_at(b: [u8], i: i64) -> own Step ! GError {
 	}
 	let text = bytes_slice(b, i, j);
 	let v = text.parse_f64() ?? fail("byte ${i}: a bad number ${text}");
-	return Step { end = j, out = [Num { n = v }] };
+	return Step { end = j, val = Num { n = v } };
 }
 
 /* the word at i is `word` (true, false, null) */
@@ -254,17 +255,17 @@ pure fn array_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
 	var items: [Json] = [];
 	var j = skip_ws(b, i + 1);
 	if j < b.len() && b[j] == ']' {
-		return Step { end = j + 1, out = [Arr { items = items }] };
+		return Step { end = j + 1, val = Arr { items = items } };
 	}
 	while true {
 		var st = value_at(b, j, depth + 1)?;
-		items.push(st.out.pop());
+		items.push(replace(st.val, Null));
 		j = skip_ws(b, st.end);
 		if j >= b.len() {
 			break;
 		}
 		if b[j] == ']' {
-			return Step { end = j + 1, out = [Arr { items = items }] };
+			return Step { end = j + 1, val = Arr { items = items } };
 		}
 		if b[j] != ',' {
 			fail("byte ${j}: expected , or ] in an array");
@@ -280,14 +281,14 @@ pure fn object_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
 	var vals: [Json] = [];
 	var j = skip_ws(b, i + 1);
 	if j < b.len() && b[j] == '}' {
-		return Step { end = j + 1, out = [Obj { keys = keys, vals = vals }] };
+		return Step { end = j + 1, val = Obj { keys = keys, vals = vals } };
 	}
 	while true {
 		if j >= b.len() || b[j] != '"' {
 			fail("byte ${j}: expected a member name");
 		}
 		var ks = string_at(b, j)?;
-		match ks.out.pop() {
+		match replace(ks.val, Null) {
 			Str { s } => keys.push(s.dup()),
 			_ => fail("byte ${j}: expected a member name"),
 		}
@@ -296,13 +297,13 @@ pure fn object_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
 			fail("byte ${j}: expected : after a member name");
 		}
 		var vs = value_at(b, skip_ws(b, j + 1), depth + 1)?;
-		vals.push(vs.out.pop());
+		vals.push(replace(vs.val, Null));
 		j = skip_ws(b, vs.end);
 		if j >= b.len() {
 			break;
 		}
 		if b[j] == '}' {
-			return Step { end = j + 1, out = [Obj { keys = keys, vals = vals }] };
+			return Step { end = j + 1, val = Obj { keys = keys, vals = vals } };
 		}
 		if b[j] != ',' {
 			fail("byte ${j}: expected , or } in an object");
@@ -331,13 +332,13 @@ pure fn value_at(b: [u8], i: i64, depth: i64) -> own Step ! GError {
 		return string_at(b, i)?;
 	}
 	if word_at(b, i, "true") {
-		return Step { end = i + 4, out = [Bool { b = true }] };
+		return Step { end = i + 4, val = Bool { b = true } };
 	}
 	if word_at(b, i, "false") {
-		return Step { end = i + 5, out = [Bool { b = false }] };
+		return Step { end = i + 5, val = Bool { b = false } };
 	}
 	if word_at(b, i, "null") {
-		return Step { end = i + 4, out = [Null] };
+		return Step { end = i + 4, val = Null };
 	}
 	return number_at(b, i)?;
 }
@@ -351,7 +352,7 @@ parse(text) {
 	if end < b.len() {
 		fail("byte ${end}: unexpected text after the value");
 	}
-	return st.out.pop();
+	return replace(st.val, Null);
 }
 
 /* ---- reading values ---- */

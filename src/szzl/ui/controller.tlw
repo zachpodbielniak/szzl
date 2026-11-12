@@ -9,13 +9,15 @@
  * closes. Otherwise the key is looked up in the keymap and its command
  * line runs.
  *
- * Functional core, imperative shell: for a key, two pure functions of
- * the App's state say what happens. next_ui() is the UI state after the
- * key (an update on a copy: `app.ui = next_ui(app, key)`), action() the
- * one effect the key asks for (run a command line, preview a theme, ...),
- * as an Action value. key() is the shell: it computes both from the
- * state before the key, installs the new UI state and performs the
- * action. Everything a key means is thereby testable without a player.
+ * Functional core, imperative shell: for a key, two pure functions say
+ * what happens. next_ui() takes the UI state before the key as an owned
+ * value and returns the state after it, changed in place
+ * (`app.ui = next_ui(replace(app.ui, US.new()), app.reg, key)`: no copy),
+ * action() the one effect the key asks for (run a command line, preview
+ * a theme, ...), as an Action value read from the App before the key.
+ * key() is the shell: it computes the action, threads the UI state
+ * through next_ui and performs the action. Everything a key means is
+ * thereby testable without a player.
  */
 module szzl.ui.controller;
 
@@ -46,7 +48,7 @@ backspace(s) {
 	if cs.len() == 0 {
 		return "".dup();
 	}
-	var b: [str] = [];
+	let b = buf_new();
 	var n = cs.len() - 1;
 	/* a wide character's spacer goes with it */
 	if n > 0 && cs[n].len() == 0 {
@@ -55,7 +57,7 @@ backspace(s) {
 	for i in 0..n {
 		b.push(cs[i].dup());
 	}
-	return b.join("");
+	return b.take();
 }
 
 /* drop the last word */
@@ -123,13 +125,13 @@ pure fn moved(cursor: i64, delta: i64, n: i64) -> i64 {
 
 /* ---- typing overlays: palette, search, prompt ---- */
 
-/* the UI after a key in palette / search / prompt */
-pure fn typing_ui(app: A.App, key: str) -> own US.UiState {
-	var u = US.copy(app.ui);
-	let ov = app.ui.overlay;
+/* the UI after a key in palette / search / prompt: u is the state before it, changed in place */
+pure fn typing_ui(u: own US.UiState, reg: CM.Registry, key: str) -> own US.UiState {
+	let ov = u.overlay.dup();
 	if cancels(key) {
 		if ov == "search" {
-			u.filter.remove(app.ui.view);
+			let view = u.view.dup();
+			u.filter.remove(view);
 		}
 		return US.closed(u);
 	}
@@ -137,19 +139,19 @@ pure fn typing_ui(app: A.App, key: str) -> own US.UiState {
 		return US.closed(u);
 	}
 	if key == "tab" && ov == "palette" {
-		let matches = CM.complete(app.reg, app.ui.input);
+		let matches = CM.complete(reg, u.input);
 		if matches.len() == 1 {
 			u.input = "${matches[0]} ";
 		} else if matches.len() > 1 {
 			u.input = common_prefix(matches);
-		} else if app.ui.items.len() > 0 {
-			u.input = "${app.ui.items[app.ui.item_cursor % app.ui.items.len()]} ";
+		} else if u.items.len() > 0 {
+			u.input = "${u.items[u.item_cursor % u.items.len()]} ";
 		}
 		return u;
 	}
 	if (key == "down" || key == "C-n") && ov == "palette" {
 		u.item_cursor += 1;
-		if u.item_cursor >= app.ui.items.len() || u.item_cursor >= 8 {
+		if u.item_cursor >= u.items.len() || u.item_cursor >= 8 {
 			u.item_cursor = 0;
 		}
 		return u;
@@ -162,21 +164,21 @@ pure fn typing_ui(app: A.App, key: str) -> own US.UiState {
 		return u;
 	}
 	if key == "backspace" {
-		u.input = backspace(app.ui.input);
+		u.input = backspace(u.input);
 	} else if key == "C-u" {
 		u.input = "".dup();
 	} else if key == "C-w" {
-		u.input = delete_word(app.ui.input);
+		u.input = delete_word(u.input);
 	} else {
 		let t = IN.typed(key);
 		if t.len() > 0 {
-			u.input = "${app.ui.input}${t}";
+			u.input = "${u.input}${t}";
 			u.item_cursor = 0;
 		}
 	}
 	if ov == "search" {
 		/* the filter follows the input; the cursor goes to the first match */
-		let view = app.ui.view.dup();
+		let view = u.view.dup();
 		u.filter[view] = u.input.dup();
 		u = US.with_cursor(u, view, 0, 1);
 	}
@@ -205,14 +207,13 @@ pure fn typing_action(app: A.App, key: str) -> own Action {
 /* ---- list overlays: help, themes, eq, info ---- */
 
 /* the UI after a key in help / themes / eq / info */
-pure fn list_ui(app: A.App, key: str) -> own US.UiState {
-	var u = US.copy(app.ui);
+pure fn list_ui(u: own US.UiState, key: str) -> own US.UiState {
 	if closes(key) || key == "enter" || key == "l" {
 		return US.closed(u);
 	}
 	let delta = step_of(key);
 	if delta != 0 {
-		u.item_cursor = moved(app.ui.item_cursor, delta, app.ui.items.len());
+		u.item_cursor = moved(u.item_cursor, delta, u.items.len());
 	}
 	return u;
 }
@@ -245,16 +246,15 @@ pure fn list_action(app: A.App, key: str) -> own Action {
 
 /* ---- every key ---- */
 
-/* the UI state after key k */
-pure next_ui :: A.App -> str -> own US.UiState
-next_ui(app, k) {
-	if US.typing(app.ui) {
-		return typing_ui(app, k);
+/* the UI state after key k: the state before it moves in and comes back changed (reg completes command names) */
+pure next_ui :: own US.UiState -> CM.Registry -> str -> own US.UiState
+next_ui(u, reg, k) {
+	if US.typing(u) {
+		return typing_ui(u, reg, k);
 	}
-	if app.ui.overlay != "none" {
-		return list_ui(app, k);
+	if u.overlay != "none" {
+		return list_ui(u, k);
 	}
-	var u = US.copy(app.ui);
 	if k == "esc" {
 		u.zen = false;
 	}
@@ -322,7 +322,9 @@ key :: A.App -> str -> ()
 key(app, k) {
 	app.dirty = true;
 	let act = action(app, k);
-	app.ui = next_ui(app, k);
+	/* move the UI state out of the App (a fresh one holds the field), step it, put it back */
+	let before = replace(app.ui, US.new());
+	app.ui = next_ui(before, app.reg, k);
 	perform(app, act);
 }
 

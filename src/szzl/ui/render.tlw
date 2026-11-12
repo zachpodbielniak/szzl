@@ -153,8 +153,7 @@ bands(app) {
 }
 
 /* the visualizer (built-in, or the rows a plugin drew) in its rectangle */
-pure fn draw_vis(f0: own SC.Frame, app: A.App, inp: Inputs, l: Layout) -> own SC.Frame {
-	var f = f0;
+pure fn draw_vis(f: own SC.Frame, app: A.App, inp: Inputs, l: Layout) -> own SC.Frame {
 	let bg = B.base_bg(app);
 	f = SC.fill(f, 0, l.vis_y, l.w, l.vis_h, " ", B.col(app, "text"), bg);
 	if VIS.is_builtin(app.vis) {

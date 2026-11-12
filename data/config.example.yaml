@@ -104,6 +104,10 @@ mpris:
   # publish org.mpris.MediaPlayer2.szzl on the session bus (bool)
   enabled: true
 
+sandbox:
+  # confine szzl with its capability sandbox at start (false: run without it; --no-sandbox for one run) (bool)
+  enabled: true
+
 log:
   # the least severe message written to the log (enum:error|warning|info|debug)
   level: "info"

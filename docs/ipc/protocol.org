@@ -42,6 +42,8 @@ All values are strings (numbers and booleans as text), keys sorted:
 | =duration_ms= | length, 0 when unknown or live |
 | =theme=, =eq=, =visualizer= | names |
 | =queue_length=, =queue_position= | counts, position -1 before anything played |
+| =sandbox= | =active= (Landlock and seccomp applied), =partial= (the kernel lacks a piece), =declined= (=sandbox.enabled= is false) |
+| =sandbox_reason= | why the sandbox was declined (=sandbox.enabled is false in FILE=, =... on the command line=); absent otherwise |
 | =track.uri=, =track.title=, =track.artist=, =track.album=, =track.duration_ms=, =track.kind=, =track.station=, =track.now=, =track.display=, =track.extra.*= | the current track ([[file:../plugins/api.org][same fields as szzl.track()]]); absent when there is none |
 
 * Events

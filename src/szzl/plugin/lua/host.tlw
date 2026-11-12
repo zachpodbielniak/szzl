@@ -103,21 +103,22 @@ let PRELUDE = """
 pure lua_quote :: str -> own str
 lua_quote(s) {
 	let b = s.bytes();
-	var parts: [str] = ["\"".dup()];
+	let parts = buf_new();
+	parts.push("\"");
 	for i in 0..b.len() {
 		let ch = b[i];
 		if ch == '"' || ch == '\\' {
 			parts.push("\\${str_from_byte(ch)}");
 		} else if ch == '\n' {
-			parts.push("\\n".dup());
+			parts.push("\\n");
 		} else if ch < 32 {
 			parts.push("\\${ch as i64:03}");
 		} else {
 			parts.push(str_from_byte(ch));
 		}
 	}
-	parts.push("\"".dup());
-	return parts.join("");
+	parts.push("\"");
+	return parts.take();
 }
 
 /* a Lua list of quoted names: "io", "net" */
@@ -132,11 +133,11 @@ pure fn quote_list(ps: [str]) -> own str {
 /* the chunk that names the plugin and gives it its settings, run before the prelude */
 pure head :: str -> [str] -> {str: str} -> i64 -> str -> own str
 head(name, perms, settings, api_version, version) {
-	var parts: [str] = [];
+	let parts = buf_new();
 	for k in settings.keys() {
 		parts.push(" [${lua_quote(k)}] = ${lua_quote(settings[k] ?? "")},");
 	}
-	return "szzl.name = ${lua_quote(name)}\nszzl.api_version = ${api_version}\nszzl.version = ${lua_quote(version)}\nszzl.permissions = { ${quote_list(perms)} }\nszzl.settings = {${parts.join("")} }\n";
+	return "szzl.name = ${lua_quote(name)}\nszzl.api_version = ${api_version}\nszzl.version = ${lua_quote(version)}\nszzl.permissions = { ${quote_list(perms)} }\nszzl.settings = {${parts.take()} }\n";
 }
 
 /* a fresh, sandboxed state for plugin `name` with the prelude run; the plugin file is not run yet */

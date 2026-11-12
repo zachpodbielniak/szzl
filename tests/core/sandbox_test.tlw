@@ -1,0 +1,55 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.core.sandbox: the decision main acts on, and what is reported */
+import szzl.cli.options as O;
+import szzl.config.config as C;
+import szzl.config.yaml as Y;
+import szzl.core.sandbox as SB;
+import szzl.core.sandbox;
+
+/* the decision as text */
+fn show(d: SB.Decision) -> own str = match d {
+	Apply => "apply".dup(),
+	Decline { reason } => "decline: ${reason}",
+}
+
+/* a config loaded from `yaml` at `path`, with the command line `args` applied as main does */
+fn decided(path: str, yaml: str, args: [str]) -> own str ! GError {
+	var cfg = C.apply(C.defaults(), Y.flatten_text(yaml)?);
+	cfg.path = path.dup();
+	let o = O.parse(args);
+	for k in o.sets.keys() {
+		assert(C.set(cfg, k, o.sets[k] ?? "").len() == 0);
+	}
+	return show(SB.decide(cfg, o.sets));
+}
+
+test "the sandbox applies by default" {
+	assert(decided("/c.yaml", "", [])? == "apply");
+	assert(decided("/c.yaml", "sandbox:\n  enabled: true\n", [])? == "apply");
+}
+
+test "sandbox.enabled false in the file declines and names the file" {
+	assert(decided("/home/u/.config/szzl/config.yaml", "sandbox:\n  enabled: false\n", [])? == "decline: sandbox.enabled is false in /home/u/.config/szzl/config.yaml");
+}
+
+test "--no-sandbox and --set decline for one run, and the command line wins" {
+	assert(decided("/c.yaml", "", ["--no-sandbox".dup()])? == "decline: sandbox.enabled is false on the command line");
+	assert(decided("/c.yaml", "", ["--set".dup(), "sandbox.enabled=false".dup()])? == "decline: sandbox.enabled is false on the command line");
+	/* the file says off, the command line says on */
+	assert(decided("/c.yaml", "sandbox:\n  enabled: false\n", ["--set".dup(), "sandbox.enabled=true".dup()])? == "apply");
+}
+
+test "a value that is not a boolean keeps the sandbox" {
+	assert(decided("/c.yaml", "sandbox:\n  enabled: nah\n", [])? == "apply");
+}
+
+test "the status reports active, partial, declined and off" {
+	let a = SB.status(Apply, true);
+	assert(a.state == "active" && a.reason.len() == 0);
+	assert(SB.describe(a).starts_with("sandbox: active"));
+	assert(SB.status(Apply, false).state == "partial");
+	let d = SB.status(Decline { reason = "sandbox.enabled is false in /c.yaml" }, false);
+	assert(d.state == "declined" && d.reason == "sandbox.enabled is false in /c.yaml");
+	assert(SB.describe(d) == "sandbox: declined (sandbox.enabled is false in /c.yaml); szzl runs without it");
+	assert(SB.off().state == "off");
+}

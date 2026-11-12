@@ -58,6 +58,7 @@ pure fn flag_set(opt: str) -> own (str, str) = match opt {
 	"--no-mpris" => ("mpris.enabled".dup(), "false".dup()),
 	"--ascii" => ("ui.unicode".dup(), "false".dup()),
 	"--no-autoplay" => ("playback.autoplay".dup(), "false".dup()),
+	"--no-sandbox" => ("sandbox.enabled".dup(), "false".dup()),
 	_ => ("".dup(), "".dup()),
 }
 
@@ -169,10 +170,11 @@ help() = """
 	      --log-level LEVEL  error, warning, info or debug (log.level)
 	      --set KEY=VALUE    any config key
 	      --ascii            no Unicode symbols (ui.unicode: false)
-	      --no-plugins       do not load Lua plugins
+	      --no-plugins       do not load plugins
 	      --no-ipc           no control socket
 	      --no-mpris         no MPRIS on the session bus
 	      --no-autoplay      queue the arguments without playing
+	      --no-sandbox       run without the Landlock/seccomp sandbox (sandbox.enabled: false)
 	  --                     everything after is a location
 
 	Examples:

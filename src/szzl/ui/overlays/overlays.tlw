@@ -18,8 +18,7 @@ import szzl.ui.views as VW;
 import szzl.ui.widgets.bars as B;
 
 /* a framed box with a title */
-pure fn frame(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, h: i64, title: str) -> own SC.Frame {
-	var f = f0;
+pure fn frame(f: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, h: i64, title: str) -> own SC.Frame {
 	let bg = B.col(app, "mantle");
 	let fg = B.col(app, "accent");
 	f = SC.fill(f, x, y, w, h, " ", B.col(app, "text"), bg);
@@ -43,8 +42,7 @@ pure fn frame(f0: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, h: i64, titl
 }
 
 /* a scrolling list in a box; the cursor row highlighted */
-pure fn list_box(f0: own SC.Frame, app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, footer: str) -> own SC.Frame {
-	var f = f0;
+pure fn list_box(f: own SC.Frame, app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, footer: str) -> own SC.Frame {
 	var bw = w;
 	var bh = h;
 	if bw > f.w - 4 {
@@ -148,8 +146,7 @@ pure fn info_lines(app: A.App) -> own [str] {
 
 /* draw whatever overlay is open */
 pure draw :: own SC.Frame -> A.App -> own SC.Frame
-draw(f0, app) {
-	var f = f0;
+draw(f, app) {
 	let ov = app.ui.overlay;
 	if ov == "help" {
 		/* the items are the help lines (szzl.ui.render.prepare fills them) */

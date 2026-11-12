@@ -56,6 +56,10 @@ status_json(app) {
 	m["visualizer"] = app.vis.dup();
 	m["queue_length"] = "${Q.len(app.queue)}";
 	m["queue_position"] = "${app.queue.nav.pos}";
+	m["sandbox"] = app.sandbox.state.dup();
+	if app.sandbox.reason.len() > 0 {
+		m["sandbox_reason"] = app.sandbox.reason.dup();
+	}
 	match Q.current(app.queue) {
 		some t => {
 			let f = TR.fields(t);

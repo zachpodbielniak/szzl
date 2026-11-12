@@ -9,13 +9,16 @@
  * and the shuffle's random state.
  *
  * Functional core, imperative shell: every rule about what plays next is
- * a pure function from a Nav (and the track count) to the next Nav
- * (step_next, step_prev, with_shuffle, after_add, after_remove, ...).
+ * a pure function from an owned Nav (and the track count) to the next
+ * Nav (step_next, step_prev, with_shuffle, after_add, after_remove,
+ * ...), changed in place, never copied.
  * Shuffling draws from a small LCG kept in the Nav (`seed`), so the
  * rules are deterministic and testable; the App seeds it once at start.
- * The functions taking a Queue (next, prev, add, remove, jump, ...) are
- * the thin shell: they change `tracks` and replace `nav` with the pure
- * result. Nothing here touches GStreamer: the app asks next()/prev() for
+ * The functions taking a Queue (next, prev, add, remove, jump, ...)
+ * change it in place: they change `tracks`, move `nav` out of the Queue
+ * (tallow's replace) through the rule and store its result. They are
+ * pure too, with @changes(q) (tallow 0.25): they change only the Queue
+ * they are given. Nothing here touches GStreamer: the app asks next()/prev() for
  * an index and plays it.
  */
 module szzl.library.queue;
@@ -59,7 +62,7 @@ nav_new(seed) {
 pure new :: () -> own Queue
 new() = Queue { tracks = [], nav = nav_new(0), name = "queue".dup() }
 
-/* a copy of a Nav, to change as an own value */
+/* a copy of a Nav (tests compare a state before and after a step) */
 pure copy_nav :: Nav -> own Nav
 copy_nav(n) {
 	var up: [i64] = [];
@@ -146,9 +149,8 @@ reshuffled(nav, n) {
 }
 
 /* shuffle on (a fresh order) or off, for n tracks */
-pure with_shuffle :: Nav -> i64 -> bool -> own Nav
-with_shuffle(nav, n, on) {
-	var x = copy_nav(nav);
+pure with_shuffle :: own Nav -> i64 -> bool -> own Nav
+with_shuffle(x, n, on) {
 	x.shuffle = on;
 	if on {
 		return reshuffled(x, n);
@@ -157,9 +159,8 @@ with_shuffle(nav, n, on) {
 }
 
 /* track i was appended (n tracks now): it lands somewhere ahead in a shuffled order */
-pure after_add :: Nav -> i64 -> i64 -> own Nav
-after_add(nav, i, n) {
-	var x = copy_nav(nav);
+pure after_add :: own Nav -> i64 -> i64 -> own Nav
+after_add(x, i, n) {
 	if !x.shuffle {
 		return x;
 	}
@@ -184,9 +185,8 @@ after_add(nav, i, n) {
 }
 
 /* track i was removed (n tracks before): indices after it move down, the cursor stays on its track */
-pure after_remove :: Nav -> i64 -> i64 -> own Nav
-after_remove(nav, i, n) {
-	var x = copy_nav(nav);
+pure after_remove :: own Nav -> i64 -> i64 -> own Nav
+after_remove(x, i, n) {
 	var up: [i64] = [];
 	for u in x.upnext {
 		if u != i {
@@ -206,9 +206,8 @@ after_remove(nav, i, n) {
 }
 
 /* tracks i and j swapped places: every index that named one names the other */
-pure after_swap :: Nav -> i64 -> i64 -> own Nav
-after_swap(nav, i, j) {
-	var x = copy_nav(nav);
+pure after_swap :: own Nav -> i64 -> i64 -> own Nav
+after_swap(x, i, j) {
 	x.pos = swap_index(x.pos, i, j);
 	for k in 0..x.upnext.len() {
 		x.upnext[k] = swap_index(x.upnext[k], i, j);
@@ -231,9 +230,8 @@ pure fn swap_index(k: i64, i: i64, j: i64) -> i64 {
 }
 
 /* the cursor on track i of n (a direct pick) */
-pure jumped :: Nav -> i64 -> i64 -> own Nav
-jumped(nav, i, n) {
-	var x = copy_nav(nav);
+pure jumped :: own Nav -> i64 -> i64 -> own Nav
+jumped(x, i, n) {
 	if i < 0 || i >= n {
 		return x;
 	}
@@ -249,9 +247,8 @@ jumped(nav, i, n) {
 }
 
 /* track i added to or removed from the play-next list */
-pure toggled_next :: Nav -> i64 -> i64 -> own Nav
-toggled_next(nav, i, n) {
-	var x = copy_nav(nav);
+pure toggled_next :: own Nav -> i64 -> i64 -> own Nav
+toggled_next(x, i, n) {
 	var kept: [i64] = [];
 	var found = false;
 	for u in x.upnext {
@@ -284,9 +281,8 @@ is_next(nav, i) {
  * or -1 at the end. `auto` is true when the track ended by itself, so
  * repeat-one replays it; a key press (auto false) always moves on.
  */
-pure step_next :: Nav -> i64 -> bool -> own Nav
-step_next(nav, n, auto) {
-	var x = copy_nav(nav);
+pure step_next :: own Nav -> i64 -> bool -> own Nav
+step_next(x, n, auto) {
 	x.chosen = -1;
 	if n == 0 {
 		return x;
@@ -298,9 +294,9 @@ step_next(nav, n, auto) {
 	if x.upnext.len() > 0 {
 		let i = x.upnext[0];
 		x.upnext.remove(0);
-		var y = jumped(x, i, n);
-		y.chosen = i;
-		return y;
+		x = jumped(x, i, n);
+		x.chosen = i;
+		return x;
 	}
 	if x.shuffle {
 		if x.order.len() != n {
@@ -335,9 +331,8 @@ step_next(nav, n, auto) {
 }
 
 /* before the current track of n (wrapping when repeat is on); `chosen` is the index or -1 */
-pure step_prev :: Nav -> i64 -> own Nav
-step_prev(nav, n) {
-	var x = copy_nav(nav);
+pure step_prev :: own Nav -> i64 -> own Nav
+step_prev(x, n) {
 	x.chosen = -1;
 	if n == 0 {
 		return x;
@@ -354,43 +349,48 @@ step_prev(nav, n) {
 	return x;
 }
 
-/* ---- the shell: change the tracks, replace the nav ---- */
+/* ---- in place on a Queue (@changes(q)): change the tracks, thread the nav through the rules ---- */
 
-set_shuffle :: Queue -> bool -> ()
-set_shuffle(q, on) {
-	q.nav = with_shuffle(q.nav, q.tracks.len(), on);
+/* move q's Nav out to hand it to a rule (which returns the next one);
+ * an empty Nav holds the field meanwhile (tallow 0.25 replace) */
+@changes(q)
+pure fn out(q: Queue) -> own Nav = replace(q.nav, nav_new(0))
+
+@changes(q)
+pure fn set_shuffle(q: Queue, on: bool) {
+	q.nav = with_shuffle(out(q), q.tracks.len(), on);
 }
 
 /* append a track; returns its index */
-add :: Queue -> own TR.Track -> i64
-add(q, t) {
+@changes(q)
+pure fn add(q: Queue, t: own TR.Track) -> i64 {
 	q.tracks.push(t);
 	let i = q.tracks.len() - 1;
-	q.nav = after_add(q.nav, i, q.tracks.len());
+	q.nav = after_add(out(q), i, q.tracks.len());
 	return i;
 }
 
 /* toggle track i in the play-next list; true when it is now queued */
-toggle_next :: Queue -> i64 -> bool
-toggle_next(q, i) {
-	q.nav = toggled_next(q.nav, i, q.tracks.len());
+@changes(q)
+pure fn toggle_next(q: Queue, i: i64) -> bool {
+	q.nav = toggled_next(out(q), i, q.tracks.len());
 	return is_next(q.nav, i);
 }
 
 /* remove track i, keeping the cursor on the same track */
-remove :: Queue -> i64 -> ()
-remove(q, i) {
+@changes(q)
+pure fn remove(q: Queue, i: i64) {
 	if i < 0 || i >= q.tracks.len() {
 		return;
 	}
 	let n = q.tracks.len();
 	q.tracks.remove(i);
-	q.nav = after_remove(q.nav, i, n);
+	q.nav = after_remove(out(q), i, n);
 }
 
 /* empty the queue (repeat, shuffle and the seed stay) */
-clear :: Queue -> ()
-clear(q) {
+@changes(q)
+pure fn clear(q: Queue) {
 	q.tracks = [];
 	var x = nav_new(q.nav.seed);
 	x.repeat = q.nav.repeat;
@@ -399,28 +399,28 @@ clear(q) {
 }
 
 /* move to track i (a direct pick) */
-jump :: Queue -> i64 -> ()
-jump(q, i) {
-	q.nav = jumped(q.nav, i, q.tracks.len());
+@changes(q)
+pure fn jump(q: Queue, i: i64) {
+	q.nav = jumped(out(q), i, q.tracks.len());
 }
 
 /* the index to play after the current track, or -1 at the end (see step_next) */
-next :: Queue -> bool -> i64
-next(q, auto) {
-	q.nav = step_next(q.nav, q.tracks.len(), auto);
+@changes(q)
+pure fn next(q: Queue, auto: bool) -> i64 {
+	q.nav = step_next(out(q), q.tracks.len(), auto);
 	return q.nav.chosen;
 }
 
 /* the index before the current one (wrapping when repeat is on), or -1 */
-prev :: Queue -> i64
-prev(q) {
-	q.nav = step_prev(q.nav, q.tracks.len());
+@changes(q)
+pure fn prev(q: Queue) -> i64 {
+	q.nav = step_prev(out(q), q.tracks.len());
 	return q.nav.chosen;
 }
 
 /* move track i up (delta -1) or down (+1); returns its new index */
-move_by :: Queue -> i64 -> i64 -> i64
-move_by(q, i, delta) {
+@changes(q)
+pure fn move_by(q: Queue, i: i64, delta: i64) -> i64 {
 	let j = i + delta;
 	if i < 0 || i >= q.tracks.len() || j < 0 || j >= q.tracks.len() {
 		return i;
@@ -428,6 +428,6 @@ move_by(q, i, delta) {
 	let t = TR.copy(q.tracks[i]);
 	q.tracks[i] = TR.copy(q.tracks[j]);
 	q.tracks[j] = t;
-	q.nav = after_swap(q.nav, i, j);
+	q.nav = after_swap(out(q), i, j);
 	return j;
 }

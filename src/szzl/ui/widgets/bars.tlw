@@ -30,8 +30,7 @@ base_bg(app) = match app.theme.transparent {
 
 /* the title bar: name on the left, flags on the right */
 pure header :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
-header(f0, app, y, w) {
-	var f = f0;
+header(f, app, y, w) {
 	let bg = col(app, "mantle");
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let uni = f.unicode;
@@ -106,8 +105,7 @@ time_text(app) {
 
 /* the now-playing line */
 pure now_playing :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
-now_playing(f0, app, y, w) {
-	var f = f0;
+now_playing(f, app, y, w) {
 	let bg = base_bg(app);
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let st = A.state(app);
@@ -140,8 +138,7 @@ now_playing(f0, app, y, w) {
 
 /* the seek bar: played part in the accent, a knob, the rest muted */
 pure seek_bar :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
-seek_bar(f0, app, y, w) {
-	var f = f0;
+seek_bar(f, app, y, w) {
 	let bg = base_bg(app);
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let inner = w - 2;
@@ -202,8 +199,7 @@ seek_bar(f0, app, y, w) {
 
 /* the status line: a message (until it expires at `now`), or the input of palette/search/prompt */
 pure status_line :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> own SC.Frame
-status_line(f0, app, now, y, w) {
-	var f = f0;
+status_line(f, app, now, y, w) {
 	let bg = col(app, "mantle");
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let ov = app.ui.overlay;
@@ -239,8 +235,7 @@ status_line(f0, app, now, y, w) {
 
 /* the hint line: the keys that matter most, from the live keymap */
 pure hints :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
-hints(f0, app, y, w) {
-	var f = f0;
+hints(f, app, y, w) {
 	let bg = col(app, "crust");
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let pairs = [("player.toggle", "play"), ("player.next", "next"), ("ui.palette", "cmd"), ("ui.search", "find"),

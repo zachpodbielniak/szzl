@@ -26,7 +26,7 @@ A Tallow plugin runs on its own suet VM (libtallow-suet) with the sandbox on: wi
 Every call is limited (=plugins.tallow.max_steps=, =plugins.tallow.max_memory=); a denied request, a panic or a limit fails that call only and is logged with the plugin's name. Details: [[file:tallow.org::#sandbox][Tallow plugins]].
 
 * The process sandbox
-szzl declares its capabilities and runs confined by Landlock and seccomp from the first line of =main=. A plugin cannot step outside that, whatever its permissions: with =io= it can read any file but write only under your home directory, =/tmp=, =/run/user=, =/run/media=, =/media=, =/mnt= and =/dev=, and programs it starts with =exec= inherit the same limits.
+szzl declares its capabilities and confines itself with Landlock and seccomp as soon as it has read its command line and config, before any plugin loads. A plugin cannot step outside that, whatever its permissions: with =io= it can read any file but write only under your home directory, =/tmp=, =/run/user=, =/run/media=, =/media=, =/mnt= and =/dev=, and programs it starts with =exec= inherit the same limits. With =sandbox.enabled: false= (or =--no-sandbox=) this outer layer is gone: plugin permissions, trust and, for Tallow plugins, suet's own capability check still apply, but a Lua plugin with =io= can then write wherever your user can ([[file:../development/capabilities.org::#opt-out][Turning the sandbox off]]).
 
 * Permissions
 Declared in a comment within the first 20 lines (Lua's line comment, or a Tallow block comment on one line):
