@@ -1,0 +1,58 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.theme: hex parsing, fallbacks, the bundled themes */
+import szzl.theme.theme as T;
+import szzl.core.build_info as BI;
+
+test "hex colours parse with or without #" {
+	assert((T.parse_hex("#1e1e2e") ?? -1) == 0x1e1e2e);
+	assert((T.parse_hex("CBA6F7") ?? -1) == 0xcba6f7);
+	assert(T.parse_hex("#12345") == none);
+	assert(T.parse_hex("#zzzzzz") == none);
+	assert(T.hex(0x0a0b0c) == "#0a0b0c");
+}
+
+test "the built-in theme is catppuccin mocha" {
+	let t = T.builtin();
+	assert(t.id == "catppuccin-mocha");
+	assert(T.color(t, "accent") == 0xcba6f7);
+}
+
+test "missing colours fall back and bad ones are reported" {
+	var problems: [str] = [];
+	var m: {str: str} = {};
+	m["name"] = "Half".dup();
+	m["colors.accent"] = "#ff0000".dup();
+	m["colors.text"] = "red".dup();
+	let t = T.from_flat("half", m, problems);
+	assert(T.color(t, "accent") == 0xff0000);
+	assert(T.color(t, "text") == 0xcdd6f4);
+	assert(problems.len() == 1);
+}
+
+test "every bundled theme loads cleanly" {
+	let data = BI.SRCDATADIR;
+	let dirs = [data.path_join("themes")];
+	let ids = T.available(dirs);
+	assert(ids.len() >= 9);
+	for id in ids {
+		var problems: [str] = [];
+		let t = T.load(id, dirs, problems);
+		assert(problems.len() == 0);
+		assert(t.id == id);
+		assert(t.spectrum.len() == 3);
+	}
+}
+
+test "an unknown theme falls back with a problem" {
+	var problems: [str] = [];
+	let t = T.load("no-such-theme", ["/nonexistent"], problems);
+	assert(t.id == "catppuccin-mocha");
+	assert(problems.len() == 1);
+}
+
+test "the gradient runs from the first to the last stop" {
+	let t = T.builtin();
+	assert(T.gradient(t, 0.0) == 0xa6e3a1);
+	assert(T.gradient(t, 1.0) == 0xf38ba8);
+	assert(T.gradient(t, 0.5) == 0xf9e2af);
+}

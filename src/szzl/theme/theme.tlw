@@ -1,0 +1,211 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.theme.theme - colour themes.
+ *
+ * A theme is a YAML file (data/themes/*.yaml, ~/.config/szzl/themes/*.yaml)
+ * of Catppuccin-style semantic colours: background layers (crust, mantle,
+ * base), raised surfaces (surface0-2), muted text (overlay0-2, subtext0-1),
+ * text, two accents, three states (success, warning, error) and a
+ * three-stop gradient for the spectrum. docs/themes/format.org says what
+ * each one paints. Catppuccin Mocha is compiled in, so szzl always has a
+ * theme even uninstalled or with a broken file; a theme file may leave
+ * colours out and they fall back to Mocha's.
+ *
+ * Colours are 0xRRGGBB integers; the screen writes them as 24-bit SGR.
+ */
+module szzl.theme.theme;
+
+import szzl.config.yaml as Y;
+
+/* every colour role, in documentation order */
+let ROLES = "base mantle crust surface0 surface1 surface2 overlay0 overlay1 overlay2 text subtext0 subtext1 accent accent2 success warning error";
+
+struct Theme {
+	/* the file name without .yaml ("catppuccin-mocha") */
+	id: own str,
+	/* the display name */
+	name: own str,
+	/* dark or light */
+	variant: own str,
+	colors: own {str: i64},
+	/* low, middle and high end of the spectrum */
+	spectrum: own [i64],
+	/* draw no background, so the terminal's shows */
+	transparent: bool,
+	/* where it came from ("builtin" or a path) */
+	source: own str,
+}
+
+/* "#rrggbb" or "rrggbb" -> 0xrrggbb, none when malformed */
+parse_hex :: str -> ?i64
+parse_hex(s) {
+	var h = s.trim();
+	if h.starts_with("#") {
+		h = h[1..];
+	}
+	if h.len() != 6 {
+		return none;
+	}
+	var v = 0;
+	for i in 0..6 {
+		let ch = h[i];
+		var d = 0;
+		if ch >= '0' && ch <= '9' {
+			d = (ch - '0') as i64;
+		} else if ch >= 'a' && ch <= 'f' {
+			d = (ch - 'a') as i64 + 10;
+		} else if ch >= 'A' && ch <= 'F' {
+			d = (ch - 'A') as i64 + 10;
+		} else {
+			return none;
+		}
+		v = v * 16 + d;
+	}
+	return some v;
+}
+
+/* 0xrrggbb -> "#rrggbb" */
+hex :: i64 -> own str
+hex(c) = "#${c:06x}"
+
+/* Catppuccin Mocha, the default, always available */
+builtin :: () -> own Theme
+builtin() {
+	var c: {str: i64} = {};
+	c["base"] = 0x1e1e2e;
+	c["mantle"] = 0x181825;
+	c["crust"] = 0x11111b;
+	c["surface0"] = 0x313244;
+	c["surface1"] = 0x45475a;
+	c["surface2"] = 0x585b70;
+	c["overlay0"] = 0x6c7086;
+	c["overlay1"] = 0x7f849c;
+	c["overlay2"] = 0x9399b2;
+	c["text"] = 0xcdd6f4;
+	c["subtext0"] = 0xa6adc8;
+	c["subtext1"] = 0xbac2de;
+	c["accent"] = 0xcba6f7;
+	c["accent2"] = 0x89b4fa;
+	c["success"] = 0xa6e3a1;
+	c["warning"] = 0xf9e2af;
+	c["error"] = 0xf38ba8;
+	return Theme { id = "catppuccin-mocha".dup(), name = "Catppuccin Mocha".dup(), variant = "dark".dup(), colors = c,
+		spectrum = [0xa6e3a1, 0xf9e2af, 0xf38ba8], transparent = false, source = "builtin".dup() };
+}
+
+/* a role's colour (Mocha's text colour if the role is unknown) */
+color :: Theme -> str -> i64
+color(t, role) = t.colors[role] ?? 0xcdd6f4
+
+/*
+ * from_flat: a theme from a flattened YAML document. Missing or malformed
+ * colours keep Mocha's; the problems are returned in `problems`.
+ */
+from_flat :: str -> {str: str} -> [str] -> own Theme
+from_flat(id, m, problems) {
+	var t = builtin();
+	t.id = id.dup();
+	t.name = (m["name"] ?? id).dup();
+	t.variant = (m["variant"] ?? "dark").dup();
+	t.transparent = (m["transparent"] ?? "false") == "true";
+	for role in ROLES.split(" ") {
+		match m["colors.${role}"] {
+			some v => {
+				match parse_hex(v) {
+					some c => {
+						t.colors[role] = c;
+					}
+					none => problems.push("theme ${id}: colors.${role} \"${v}\" is not #rrggbb"),
+				}
+			}
+			none => {}
+		}
+	}
+	let sp = Y.list_of(m["spectrum"] ?? "");
+	if sp.len() > 0 {
+		var out: [i64] = [];
+		for s in sp {
+			match parse_hex(s) {
+				some c => out.push(c),
+				none => problems.push("theme ${id}: spectrum colour \"${s}\" is not #rrggbb"),
+			}
+		}
+		if out.len() > 0 {
+			t.spectrum = out;
+		}
+	}
+	return t;
+}
+
+/* load theme `id` from the first directory that has `id`.yaml */
+load :: str -> [str] -> [str] -> own Theme
+load(id, dirs, problems) {
+	for d in dirs {
+		let path = d.path_join("${id}.yaml");
+		if !file_exists(path) {
+			continue;
+		}
+		match Y.flatten_file(path) {
+			ok m => {
+				var t = from_flat(id, m, problems);
+				t.source = path.dup();
+				return t;
+			}
+			err e => {
+				problems.push("theme ${id}: ${e.message}");
+			}
+		}
+	}
+	if id != "catppuccin-mocha" {
+		problems.push("theme ${id} not found; using Catppuccin Mocha");
+	}
+	return builtin();
+}
+
+/* every theme id found in dirs (plus the built-in), sorted, no duplicates */
+available :: [str] -> own [str]
+available(dirs) {
+	var seen: {str: bool} = {};
+	seen["catppuccin-mocha"] = true;
+	for d in dirs {
+		if !dir_exists(d) {
+			continue;
+		}
+		for f in glob"${d}/*.yaml" {
+			let b = f.basename();
+			seen[b.strip_suffix(".yaml")] = true;
+		}
+	}
+	var out: [str] = [];
+	for k in seen.keys() {
+		out.push(k.dup());
+	}
+	return out;
+}
+
+/* a colour between a and b, t in 0..1 */
+mix :: i64 -> i64 -> f64 -> i64
+mix(a, b, t) {
+	let r = ((a >> 16) & 255) as f64 + ((((b >> 16) & 255) - ((a >> 16) & 255)) as f64) * t;
+	let g = ((a >> 8) & 255) as f64 + ((((b >> 8) & 255) - ((a >> 8) & 255)) as f64) * t;
+	let bl = (a & 255) as f64 + (((b & 255) - (a & 255)) as f64) * t;
+	return ((r as i64) << 16) | ((g as i64) << 8) | (bl as i64);
+}
+
+/* the spectrum gradient at level t (0 bottom .. 1 top) */
+gradient :: Theme -> f64 -> i64
+gradient(t, x) {
+	let n = t.spectrum.len();
+	if n == 0 {
+		return color(t, "accent");
+	}
+	if n == 1 || x <= 0.0 {
+		return t.spectrum[0];
+	}
+	if x >= 1.0 {
+		return t.spectrum[n - 1];
+	}
+	let pos = x * (n - 1) as f64;
+	let i = pos as i64;
+	return mix(t.spectrum[i], t.spectrum[i + 1], pos - i as f64);
+}

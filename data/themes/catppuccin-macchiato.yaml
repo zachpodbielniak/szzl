@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# Catppuccin Macchiato for szzl. See docs/themes/format.org for what each colour paints.
+name: "Catppuccin Macchiato"
+variant: dark
+author: "Catppuccin (palette), szzl (mapping)"
+colors:
+  base: "#24273a"
+  mantle: "#1e2030"
+  crust: "#181926"
+  surface0: "#363a4f"
+  surface1: "#494d64"
+  surface2: "#5b6078"
+  overlay0: "#6e738d"
+  overlay1: "#8087a2"
+  overlay2: "#939ab7"
+  text: "#cad3f5"
+  subtext0: "#a5adcb"
+  subtext1: "#b8c0e0"
+  accent: "#c6a0f6"
+  accent2: "#8aadf4"
+  success: "#a6da95"
+  warning: "#eed49f"
+  error: "#ed8796"
+spectrum: ["#a6da95", "#eed49f", "#ed8796"]
+# true: leave the terminal's own background showing through
+transparent: false
