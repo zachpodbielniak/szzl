@@ -1,0 +1,57 @@
+#+title: Capabilities and the sandbox
+#+description: The capability set szzl declares (tallow 0.18 uses), what each one is for, what the Landlock and seccomp sandbox denies, and how it was tested
+#+authors: Zach Podbielniak
+#+categories: szzl docs development security capabilities
+#+created: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Since tallow 0.18 a program states what it may reach with =uses=. szzl declares its set on the root module (=src/main.tlw=):
+#+begin_src tallow
+uses fs.read("/"), fs("~"), fs("/tmp"), fs("/run/user"), fs("/run/media"), fs("/media"), fs("/mnt"), fs("/dev");
+uses net, exec, env, ffi;
+#+end_src
+Two things follow (tallow's =docs/language/capabilities.org=):
+1. *Compile time.* Every function is checked through its calls against this grant: code that reaches beyond it (say, a write the grant has no kind for) is an error (E1002) naming the chain of calls. =tallow check --caps -I src -I build/release/gen src/main.tlw= lists, per function, what it needs.
+2. *Run time.* =main= confines the process before anything else runs: Landlock for files (and TCP ports, which szzl leaves open), seccomp for process execution and internet sockets. The sandbox holds for every thread, every GStreamer element, every Lua plugin and every child process.
+
+The set is deliberately as wide as real use needs and no wider. It does not make szzl a jail (a player that plays files from anywhere and streams from any host cannot be one), but it stops writes outside the places a user's music player writes to, and it states in one line what szzl touches.
+
+* What each capability is for
+| Capability | Needed by |
+|------------+-----------|
+| =fs.read("/")= | music, playlists and themes can be anywhere you point szzl at (=queue.add /srv/music=, =/mnt/nas=); GStreamer's plugins and registry, GLib, TLS certificates, LuaJIT modules; plugins with =io= |
+| =fs("~")= | the configuration, data and state directories (config, favourites, trust, the log), the GStreamer registry cache (=~/.cache/gstreamer-1.0=), PulseAudio/PipeWire client files, playlists saved with =queue.save=, plugins with =io= |
+| =fs("/tmp")= | temporary files of GStreamer, Lua plugins (=os.tmpname=), playlists saved there |
+| =fs("/run/user")= | =$XDG_RUNTIME_DIR=: creating and removing the control socket (=szzl.sock=); D-Bus and the audio server live there too |
+| =fs("/run/media")=, =fs("/media")=, =fs("/mnt")= | removable and network drives: saving playlists next to the music |
+| =fs("/dev")= | ALSA devices (=/dev/snd=) when the sink is =alsasink=, =/dev/shm= |
+| =net= | Radio Browser (HTTPS), internet radio streams on any host and port (Icecast and SHOUTcast servers use 8000, 8080, ...), DNS; plugins with =net= (=szzl.http_get=). The control socket, D-Bus and the audio server are Unix sockets, which need no =net= |
+| =exec= | GStreamer's =gst-plugin-scanner= (run when the plugin registry is out of date), plugins with the =exec= permission (=os.execute=, =io.popen=), D-Bus autolaunch |
+| =env= | =XDG_*= directories, =SZZL_*= overrides, =HOME= (checked at compile time only) |
+| =ffi= | the =inline c= blocks and =src/c= helpers, GStreamer (an unmapped GIR namespace), the Lua plugin host (checked at compile time only) |
+=gui= is not granted: szzl draws on the terminal and never opens a display.
+
+* What the sandbox denies
+- Creating, writing, renaming or removing files anywhere but the home directory, =/tmp=, =/run/user=, =/run/media=, =/media=, =/mnt= and =/dev=. =queue.save /srv/playlists/x.m3u=, a =log.file= under =/var/log=, or a plugin with =io= writing to =/opt= fail with "Permission denied".
+- Nothing else that szzl does. Reading is allowed everywhere, programs may run, sockets may connect.
+A path is covered by the directory it is opened under, after symbolic links are resolved: on Fedora Atomic / Immutablue =~= is =/var/home/USER= through the =/home= link, which Landlock follows.
+
+There is no switch to turn the sandbox off at run time (tallow has none, by design). If a write location szzl should allow is missing, add it to the =uses= line in =src/main.tlw= and to the table above.
+
+** Older kernels and other architectures
+Without Landlock (an old kernel, or =landlock= missing from the kernel's =lsm== list) the file rules are not enforced and szzl prints =tallow: sandbox: …= once on stderr; seccomp still applies. On architectures tallow has no seccomp table for, =exec= and =net= are not enforced (szzl grants both anyway). =TLW_CAPS_DEBUG=1 szzl …= prints every rule as it is added.
+
+* How it was tested
+On Hyacinth Macaw (Fedora 44 base, kernel 7.3, Landlock enabled), with the sandbox active:
+- =szzl --daemon --sink "fakesink sync=true" DIR= plays a directory of WAV files; =szzl ctl player.next=, =queue.save=, =szzl status= work.
+- =radio.search "groove salad"= reaches Radio Browser over HTTPS (15 stations); =queue.play_uri https://ice6.somafm.com/groovesalad-128-mp3= plays with ICY titles (=track.now=).
+- =--sink "pulsesink mute=true"= connects to PipeWire's PulseAudio socket and plays.
+- MPRIS answers on the session bus (=gdbus call … PlaybackStatus= → =Playing=).
+- A plugin with =io, exec= runs =os.execute= and =io.popen=.
+- With =GST_REGISTRY= pointing at a new file, GStreamer runs =gst-plugin-scanner= and writes the registry.
+- The TUI under a pty: themes picker, palette, =eq.set=.
+Tests (=make tests=) are not sandboxed: tallow does not check or confine test blocks.
+
+Back to [[file:00_index.org][Development]].

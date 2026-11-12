@@ -10,6 +10,7 @@
 - [[file:building.org][Building]] :: the three-file make setup, every target and option, the tallow toolchain, the generated YAML GIR.
 - [[file:testing.org][Testing]] :: the test suites, how they are built, fixtures, live tests, the docs check.
 - [[file:debugging.org][Debugging]] :: DEBUG builds with =#line= mapping, gdb and its Tallow pretty-printers, =tallow dap= from Emacs, logs.
+- [[file:capabilities.org][Capabilities and the sandbox]] :: the =uses= set szzl declares, what each capability is for, what Landlock and seccomp deny, how it was tested.
 - [[file:releasing.org][Releasing]] :: versioning, tags and the merge procedure.
 - [[file:tallow-gaps.org][Tallow gaps]] :: every =inline c= block and C helper, why it exists, and tallow issues found.
 
