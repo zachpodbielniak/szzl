@@ -404,73 +404,18 @@ enqueue(app, t, start) {
 
 /* ---- the GStreamer bus ---- */
 
-/* fill in the playing track from tags (ICY titles arrive here) */
+/* fill in the playing track from tags (ICY titles arrive here; the rules are TR.with_tags) */
 fn apply_tags(app: App, f: {str: str}) {
-	match Q.current(app.queue) {
-		some t => {
-			var changed_title = false;
-			if t.kind == Local {
-				match f["title"] {
-					some v => {
-						t.title = v.dup();
-					}
-					none => {}
-				}
-				match f["artist"] {
-					some v => {
-						t.artist = v.dup();
-					}
-					none => {}
-				}
-				match f["album"] {
-					some v => {
-						t.album = v.dup();
-					}
-					none => {}
-				}
-			} else {
-				/* a stream: the title tag is the song now playing */
-				match f["title"] {
-					some v => {
-						if v != t.now && v != t.station {
-							t.now = v.dup();
-							changed_title = true;
-						}
-					}
-					none => {}
-				}
-				match f["organization"] {
-					some v => {
-						if t.station.len() == 0 {
-							t.station = v.dup();
-						}
-					}
-					none => {}
-				}
-			}
-			for k in ["codec", "bitrate", "genre", "homepage"] {
-				match f[k] {
-					some v => {
-						t.extra[k] = v.dup();
-					}
-					none => {}
-				}
-			}
-			match f["duration_ms"] {
-				some v => {
-					let d = v.parse_i64() ?? 0;
-					if d > 0 && t.duration_ms <= 0 {
-						t.duration_ms = d;
-					}
-				}
-				none => {}
-			}
-			app.dirty = true;
-			if changed_title {
-				emit(app, StreamTitle { title = t.now.dup() });
-			}
-		}
-		none => {}
+	let pos = app.queue.nav.pos;
+	if pos < 0 || pos >= Q.len(app.queue) {
+		return;
+	}
+	let before = app.queue.tracks[pos].now.dup();
+	app.queue.tracks[pos] = TR.with_tags(app.queue.tracks[pos], f);
+	app.dirty = true;
+	let now = app.queue.tracks[pos].now.dup();
+	if now != before {
+		emit(app, StreamTitle { title = now });
 	}
 }
 

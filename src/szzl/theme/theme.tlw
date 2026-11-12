@@ -97,12 +97,9 @@ builtin() {
 pure color :: Theme -> str -> i64
 color(t, role) = t.colors[role] ?? 0xcdd6f4
 
-/*
- * from_flat: a theme from a flattened YAML document. Missing or malformed
- * colours keep Mocha's; the problems are returned in `problems`.
- */
-from_flat :: str -> {str: str} -> [str] -> own Theme
-from_flat(id, m, problems) {
+/* a theme from a flattened YAML document; missing or malformed colours keep Mocha's */
+pure of_flat :: str -> {str: str} -> own Theme
+of_flat(id, m) {
 	var t = builtin();
 	t.id = id.dup();
 	t.name = (m["name"] ?? id).dup();
@@ -115,26 +112,54 @@ from_flat(id, m, problems) {
 					some c => {
 						t.colors[role] = c;
 					}
-					none => problems.push("theme ${id}: colors.${role} \"${v}\" is not #rrggbb"),
+					none => {}
 				}
 			}
 			none => {}
 		}
 	}
-	let sp = Y.list_of(m["spectrum"] ?? "");
-	if sp.len() > 0 {
-		var out: [i64] = [];
-		for s in sp {
-			match parse_hex(s) {
-				some c => out.push(c),
-				none => problems.push("theme ${id}: spectrum colour \"${s}\" is not #rrggbb"),
-			}
-		}
-		if out.len() > 0 {
-			t.spectrum = out;
+	var out: [i64] = [];
+	for s in Y.list_of(m["spectrum"] ?? "") {
+		match parse_hex(s) {
+			some c => out.push(c),
+			none => {}
 		}
 	}
+	if out.len() > 0 {
+		t.spectrum = out;
+	}
 	return t;
+}
+
+/* what is wrong with a flattened theme document (malformed colours) */
+pure problems_of :: str -> {str: str} -> own [str]
+problems_of(id, m) {
+	var out: [str] = [];
+	for role in ROLES.split(" ") {
+		match m["colors.${role}"] {
+			some v => {
+				if parse_hex(v) == none {
+					out.push("theme ${id}: colors.${role} \"${v}\" is not #rrggbb");
+				}
+			}
+			none => {}
+		}
+	}
+	for s in Y.list_of(m["spectrum"] ?? "") {
+		if parse_hex(s) == none {
+			out.push("theme ${id}: spectrum colour \"${s}\" is not #rrggbb");
+		}
+	}
+	return out;
+}
+
+/* of_flat, with the problems appended to `problems` */
+from_flat :: str -> {str: str} -> [str] -> own Theme
+from_flat(id, m, problems) {
+	for p in problems_of(id, m) {
+		problems.push(p.dup());
+	}
+	return of_flat(id, m);
 }
 
 /* load theme `id` from the first directory that has `id`.yaml */

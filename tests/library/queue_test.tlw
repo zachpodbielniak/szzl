@@ -137,3 +137,22 @@ test "clear keeps repeat and shuffle" {
 	assert(Q.repeat_name(q.nav.repeat) == "all");
 	assert(Q.next(q, true) == -1);
 }
+
+test "tags: local files take title/artist/album, streams an ICY title" {
+	var f: {str: str} = {};
+	f["title"] = "So What".dup();
+	f["artist"] = "Miles Davis".dup();
+	f["codec"] = "FLAC".dup();
+	f["duration_ms"] = "545000".dup();
+	let local = TR.with_tags(TR.located("/m/a.flac", "/"), f);
+	assert(local.title == "So What" && local.artist == "Miles Davis" && local.duration_ms == 545000);
+	assert((local.extra["codec"] ?? "") == "FLAC");
+	let radio = TR.radio("http://s.example/live", "Jazz FM");
+	let r = TR.with_tags(radio, f);
+	assert(r.now == "So What" && r.title == "Jazz FM" && r.artist.len() == 0);
+	var g: {str: str} = {};
+	g["title"] = "Jazz FM".dup();
+	/* a title that only repeats the station is not a song */
+	assert(TR.with_tags(radio, g).now.len() == 0);
+	assert(radio.now.len() == 0);
+}

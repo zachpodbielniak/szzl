@@ -56,3 +56,14 @@ test "the gradient runs from the first to the last stop" {
 	assert(T.gradient(t, 1.0) == 0xf38ba8);
 	assert(T.gradient(t, 0.5) == 0xf9e2af);
 }
+
+test "of_flat and problems_of are the two pure halves of from_flat" {
+	var m: {str: str} = {};
+	m["colors.accent"] = "#00ff00".dup();
+	m["colors.base"] = "nope".dup();
+	m["spectrum"] = "#000000".dup();
+	let t = T.of_flat("x", m);
+	assert(T.color(t, "accent") == 0x00ff00);
+	assert(T.color(t, "base") == 0x1e1e2e);
+	assert(T.problems_of("x", m).len() == 1);
+}

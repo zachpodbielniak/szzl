@@ -168,3 +168,71 @@ format_ms(ms) {
 	}
 	return "${m}:${sec:02}";
 }
+
+/*
+ * with_tags: the track with GStreamer's tags applied. A local file takes
+ * title, artist and album. For a stream the title tag is the song now
+ * playing (ICY StreamTitle), kept in `now` unless it only repeats the
+ * station's name, and the organization tag names the station when it has
+ * none. Both take codec, bitrate, genre, homepage and a duration the
+ * track did not know yet.
+ */
+pure with_tags :: Track -> {str: str} -> own Track
+with_tags(t, f) {
+	var x = copy(t);
+	if x.kind == Local {
+		match f["title"] {
+			some v => {
+				x.title = v.dup();
+			}
+			none => {}
+		}
+		match f["artist"] {
+			some v => {
+				x.artist = v.dup();
+			}
+			none => {}
+		}
+		match f["album"] {
+			some v => {
+				x.album = v.dup();
+			}
+			none => {}
+		}
+	} else {
+		match f["title"] {
+			some v => {
+				if v != t.now && v != t.station {
+					x.now = v.dup();
+				}
+			}
+			none => {}
+		}
+		match f["organization"] {
+			some v => {
+				if t.station.len() == 0 {
+					x.station = v.dup();
+				}
+			}
+			none => {}
+		}
+	}
+	for k in ["codec", "bitrate", "genre", "homepage"] {
+		match f[k] {
+			some v => {
+				x.extra[k] = v.dup();
+			}
+			none => {}
+		}
+	}
+	match f["duration_ms"] {
+		some v => {
+			let d = v.parse_i64() ?? 0;
+			if d > 0 && t.duration_ms <= 0 {
+				x.duration_ms = d;
+			}
+		}
+		none => {}
+	}
+	return x;
+}
