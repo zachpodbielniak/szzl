@@ -1,0 +1,202 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.player.tap - a spectrum of audio szzl does not play itself.
+ *
+ * MPD's `fifo` output writes the raw PCM it plays into a named pipe
+ * (ncmpcpp's visualizer reads the same pipe). A tap reads such a pipe
+ * through its own small pipeline, apart from the playbin:
+ *
+ *   fdsrc ! rawaudioparse (the fifo's format) ! audioconvert
+ *     ! spectrum (as the player's) ! fakesink sync=false
+ *
+ * and keeps the latest spectrum frame for the visualizer. The pipe is
+ * opened read-write: opening a FIFO read-only blocks until a writer
+ * comes and reads end-of-file whenever the writer closes (MPD closes
+ * its outputs when it stops), while holding both ends never blocks and
+ * just waits for data. fdsrc polls before it reads, so stopping the
+ * pipeline is never stuck in a read. Opening a file descriptor and
+ * gst_parse_launch's floating result need `inline c`
+ * (docs/development/tallow-gaps.org).
+ */
+module szzl.player.tap;
+
+import Gst from gir "Gst-1.0";
+
+extern include "errno.h";
+extern include "fcntl.h";
+extern include "sys/stat.h";
+extern include "unistd.h";
+
+/* the raw format of a fifo: MPD's "rate:bits:channels" notation */
+struct Format {
+	rate: i64,
+	/* rawaudioparse's pcm-format: s16le, s24le, s32le, s8 or f32le */
+	pcm: own str,
+	channels: i64,
+}
+
+struct Tap {
+	pipe: own Gst.Element,
+	fd: i64,
+	path: own str,
+	/* the latest spectrum frame, 0..1 per band */
+	spectrum: own [f64],
+}
+
+/*
+ * the format of MPD's audio_output `format` ("44100:16:2"; bits 8, 16,
+ * 24, 32 or f for float; "*" is not allowed: a pipe needs to be known),
+ * or none when it is not one
+ */
+pure parse_format :: str -> ?own Format
+parse_format(s) {
+	let parts = s.trim().split(":");
+	if parts.len() != 3 {
+		return none;
+	}
+	let rate = parts[0].parse_i64() ?? 0;
+	let ch = parts[2].parse_i64() ?? 0;
+	if rate < 1000 || rate > 768000 || ch < 1 || ch > 8 {
+		return none;
+	}
+	let b = parts[1];
+	var pcm = "".dup();
+	if b == "8" {
+		pcm = "s8".dup();
+	} else if b == "16" {
+		pcm = "s16le".dup();
+	} else if b == "24" {
+		pcm = "s24le".dup();
+	} else if b == "32" {
+		pcm = "s32le".dup();
+	} else if b == "f" {
+		pcm = "f32le".dup();
+	} else {
+		return none;
+	}
+	return some Format { rate = rate, pcm = pcm, channels = ch };
+}
+
+/* the pipeline description for a fifo open on fd (bands and threshold as the player's spectrum) */
+pure description :: i64 -> Format -> i64 -> i64 -> own str
+description(fd, f, bands, threshold) = "fdsrc fd=${fd} blocksize=4096 ! rawaudioparse use-sink-caps=false format=pcm pcm-format=${f.pcm} sample-rate=${f.rate} num-channels=${f.channels} ! audioconvert ! spectrum name=spectrum bands=${bands} threshold=${threshold} interval=16666666 post-messages=true message-magnitude=true ! fakesink sync=false"
+
+/* why the FIFO at path cannot be tapped ("" when it can) */
+fn fifo_problem(path: str) -> own str = inline c (path) -> own str {
+	struct stat st;
+
+	if (stat(path, &st) != 0)
+		return g_strdup_printf("%s: %s", path, g_strerror(errno));
+	if (!S_ISFIFO(st.st_mode))
+		return g_strdup_printf("%s is not a FIFO (MPD's fifo output makes one)", path);
+	if (access(path, R_OK | W_OK) != 0)
+		return g_strdup_printf("%s: %s", path, g_strerror(errno));
+	return g_strdup("");
+}
+
+/* open a FIFO read-write and non-blocking; -1 when it cannot */
+fn open_fifo(path: str) -> i64 = inline c (path) -> i64 {
+	return (gint64)open(path, O_RDWR | O_NONBLOCK | O_CLOEXEC);
+}
+
+/* close a descriptor */
+fn close_fd(fd: i64) = inline c (fd) -> () {
+	if (fd >= 0)
+		close((int)fd);
+}
+
+/* why a pipeline description does not build ("" when it does) */
+fn launch_problem(desc: str) -> own str = inline c (desc) -> own str {
+	GError *e = NULL;
+	GstElement *p = gst_parse_launch(desc, &e);
+	gchar *m;
+
+	if (p == NULL) {
+		m = g_strdup(e != NULL ? e->message : "cannot build the pipeline");
+		g_clear_error(&e);
+		return m;
+	}
+	g_clear_error(&e);
+	gst_object_ref_sink(p);
+	gst_object_unref(p);
+	return g_strdup("");
+}
+
+/* a pipeline from a description that builds (launch_problem said so), the floating reference sunk */
+fn launch(desc: str) -> own ?Gst.Element = inline c (desc) -> own ?Gst.Element {
+	GstElement *p = gst_parse_launch(desc, NULL);
+
+	if (p != NULL)
+		gst_object_ref_sink(p);
+	return p;
+}
+
+/* the pipeline's bus */
+fn bus_of(p: Gst.Element) -> own ?Gst.Bus = inline c (p) -> own ?Gst.Bus {
+	return gst_element_get_bus(p);
+}
+
+/* playing, or stopped and released (the bus watch removed first) */
+fn set_playing(p: Gst.Element, on: bool) -> bool = inline c (p, on) -> bool {
+	if (!on) {
+		GstBus *bus = gst_element_get_bus(p);
+
+		if (bus != NULL) {
+			gst_bus_remove_watch(bus);
+			gst_object_unref(bus);
+		}
+		gst_element_set_state(p, GST_STATE_NULL);
+		return TRUE;
+	}
+	return gst_element_set_state(p, GST_STATE_PLAYING) != GST_STATE_CHANGE_FAILURE;
+}
+
+/*
+ * start: a tap on the FIFO at path in format fmt ("44100:16:2"). The
+ * caller watches its bus (bus()) for spectrum messages.
+ */
+start :: str -> str -> i64 -> i64 -> own Tap ! GError
+start(path, fmt, bands, threshold) {
+	let f = parse_format(fmt) ?? fail("mpd.fifo_format \"${fmt}\" is not rate:bits:channels (44100:16:2)");
+	let problem = fifo_problem(path);
+	if problem.len() > 0 {
+		fail(problem);
+	}
+	let fd = open_fifo(path);
+	if fd < 0 {
+		fail("${path}: cannot open it");
+	}
+	let desc = description(fd, f, bands, threshold);
+	let why = launch_problem(desc);
+	if why.len() > 0 {
+		close_fd(fd);
+		fail("${why} (rawaudioparse and spectrum come with gstreamer1-plugins-base and -good)");
+	}
+	match launch(desc) {
+		some pipe => {
+			if !set_playing(pipe, true) {
+				set_playing(pipe, false);
+				close_fd(fd);
+				fail("the fifo pipeline did not start");
+			}
+			return Tap { pipe = pipe.ref(), fd = fd, path = path.dup(), spectrum = [] };
+		}
+		none => {
+			close_fd(fd);
+			fail("the fifo pipeline did not build");
+		}
+	}
+}
+
+/* the bus to watch for spectrum messages and errors */
+bus :: Tap -> own ?Gst.Bus
+bus(t) = bus_of(t.pipe)
+
+/* stop the pipeline and close the pipe */
+stop :: Tap -> ()
+stop(t) {
+	set_playing(t.pipe, false);
+	close_fd(t.fd);
+	t.fd = -1;
+	t.spectrum = [];
+}

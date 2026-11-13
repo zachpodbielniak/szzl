@@ -42,6 +42,7 @@ src/szzl/
              yaml.tlw          YAML (YamlGlib GIR) flattening and writing helpers
   player/    engine.tlw        playbin3, filter bin, volume, seek, EQ
              tags.tlw          bus message decoding (inline C)
+             tap.tlw           a spectrum of a raw PCM FIFO (MPD's fifo output) for the visualizer
              eq.tlw            presets
   library/   track.tlw         tracks, URIs, titles (pure)
              queue.tlw         the tracks plus a Nav value: pure next/prev/shuffle rules, a thin shell
@@ -70,7 +71,8 @@ src/szzl/
   ipc/       protocol.tlw server.tlw
   mpris/     mpris.tlw
   mpd/       protocol.tlw (pure: quoting, answers, songs, status, where MPD is)
-             client.tlw (the GIO connection, requests, refresh), mpd.tlw (the App's side: target, poll, send)
+             client.tlw (the GIO connection, requests, refresh), mpd.tlw (the App's side: target, poll, send,
+             following MPD on the main screen, the tap on its fifo)
 src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h szzl-text.h
 #+end_example
 

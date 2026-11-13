@@ -74,6 +74,9 @@ keys() {
 	ks.push(k("mpd.password", "str", "", "MPD password (empty: none, or the one in $MPD_HOST)"));
 	ks.push(k("mpd.timeout", "int", "2", "seconds to wait for MPD to connect or answer"));
 	ks.push(k("mpd.refresh_ms", "int", "500", "how often the MPD panel reads MPD's status while it is open"));
+	ks.push(k("mpd.follow", "bool", "true", "while szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer)"));
+	ks.push(k("mpd.fifo", "str", "/tmp/mpd.fifo", "the path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD)"));
+	ks.push(k("mpd.fifo_format", "str", "44100:16:2", "the format of that fifo output, as in mpd.conf (rate:bits:channels)"));
 	ks.push(k("mpd.volume_step", "int", "5", "how much the MPD panel's + and - change MPD's volume"));
 	/* plugins */
 	ks.push(k("plugins.enabled", "bool", "true", "load plugins (Lua and Tallow)"));

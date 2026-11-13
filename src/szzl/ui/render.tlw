@@ -29,6 +29,7 @@ module szzl.ui.render;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
+import szzl.mpd.mpd as MPD;
 import szzl.plugin.host as PH;
 import szzl.ui.overlays.overlays as OV;
 import szzl.ui.screen as SC;
@@ -134,9 +135,12 @@ layout(app, w, h) {
 	return l;
 }
 
-/* the spectrum to draw (empty when stopped) */
+/* the spectrum to draw: szzl's own, or MPD's while following it (empty when stopped) */
 pure bands :: A.App -> own [f64]
 bands(app) {
+	if MPD.following(app) {
+		return MPD.bands(app);
+	}
 	match app.player {
 		some p => {
 			if p.state == "playing" || p.state == "paused" {

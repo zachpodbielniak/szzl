@@ -2,13 +2,15 @@
 /*
  * szzl.ui.widgets.bars - the one-row pieces of the screen: the title
  * bar, the now-playing line, the seek bar, the status line and the key
- * hints.
+ * hints. While szzl follows MPD (szzl.mpd.mpd.following), the
+ * now-playing line and the seek bar show MPD's song.
  */
 module szzl.ui.widgets.bars;
 
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.library.queue as Q;
+import szzl.mpd.mpd as MPD;
 import szzl.library.queue;
 import szzl.library.track as TR;
 import szzl.library.track;
@@ -62,9 +64,15 @@ header(f, app, y, w) {
 	return f;
 }
 
+/* the state shown: szzl's own, or MPD's while following it */
+pure fn shown_state(app: A.App) -> own str = match MPD.following(app) {
+	true => MPD.state(app),
+	false => A.state(app),
+}
+
 /* the state glyph */
 pure fn glyph(app: A.App) -> own str {
-	let st = A.state(app);
+	let st = shown_state(app);
 	if app.screen.unicode {
 		return match st {
 			"playing" => "▶".dup(),
@@ -82,6 +90,16 @@ pure fn glyph(app: A.App) -> own str {
 /* the time text: "1:23 / 4:56", "-3:33 / 4:56", or "live" */
 pure time_text :: A.App -> own str
 time_text(app) {
+	if MPD.following(app) {
+		let d = MPD.duration_ms(app);
+		if d <= 0 {
+			return "live ${TR.format_ms(app.mpd.shown_ms)}";
+		}
+		if C.get_bool(app.cfg, "ui.time_remaining") {
+			return "-${TR.format_ms(d - app.mpd.shown_ms)} / ${TR.format_ms(d)}";
+		}
+		return "${TR.format_ms(app.mpd.shown_ms)} / ${TR.format_ms(d)}";
+	}
 	if app.position_ms < 0 {
 		return "".dup();
 	}
@@ -108,7 +126,7 @@ pure now_playing :: own SC.Frame -> A.App -> i64 -> i64 -> own SC.Frame
 now_playing(f, app, y, w) {
 	let bg = base_bg(app);
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
-	let st = A.state(app);
+	let st = shown_state(app);
 	var gcol = col(app, "success");
 	if st == "paused" {
 		gcol = col(app, "warning");
@@ -122,12 +140,17 @@ now_playing(f, app, y, w) {
 	let tw = TX.width(tt);
 	var title = "nothing playing · o to add music, R for radio, ? for help".dup();
 	var tcol = col(app, "overlay1");
-	match Q.current(app.queue) {
-		some t => {
-			title = TR.display(t);
-			tcol = col(app, "text");
+	if MPD.following(app) {
+		title = MPD.now_title(app);
+		tcol = col(app, "text");
+	} else {
+		match Q.current(app.queue) {
+			some t => {
+				title = TR.display(t);
+				tcol = col(app, "text");
+			}
+			none => {}
 		}
-		none => {}
 	}
 	f = SC.text(f, x, y, w - x - tw - 2, title, tcol, bg, SC.BOLD);
 	if tw > 0 {
@@ -146,20 +169,30 @@ seek_bar(f, app, y, w) {
 		return f;
 	}
 	var dur = app.duration_ms;
-	match Q.current(app.queue) {
-		some t => {
-			if dur <= 0 {
-				dur = t.duration_ms;
+	var at = app.position_ms;
+	let mpd = MPD.following(app);
+	if mpd {
+		dur = MPD.duration_ms(app);
+		at = app.mpd.shown_ms;
+	} else {
+		match Q.current(app.queue) {
+			some t => {
+				if dur <= 0 {
+					dur = t.duration_ms;
+				}
 			}
+			none => {}
 		}
-		none => {}
 	}
 	let uni = f.unicode;
-	if dur <= 0 || app.position_ms < 0 {
+	if dur <= 0 || at < 0 {
 		/* live stream or idle: a calm line, with the stream info */
 		let line = match uni { true => "─", false => "-" };
 		for i in 0..inner {
 			f = SC.put(f, 1 + i, y, line, col(app, "surface1"), bg, 0);
+		}
+		if mpd {
+			return f;
 		}
 		match Q.current(app.queue) {
 			some t => {
@@ -180,7 +213,7 @@ seek_bar(f, app, y, w) {
 		}
 		return f;
 	}
-	var pos = app.position_ms;
+	var pos = at;
 	if pos > dur {
 		pos = dur;
 	}

@@ -58,8 +58,26 @@ szzl connects on first use (opening the panel or running an =mpd.*= command) and
 
 The panel reads =status= and =currentsong= each refresh, and =playlistinfo= only when MPD's playlist version changes, so a large MPD queue costs nothing while it stays the same.
 
+* Following MPD on the main screen
+While szzl's own player is stopped and MPD plays (or is paused), the main screen follows MPD (=mpd.follow=, on by default): the now-playing line reads =MPD · Artist - Title= with MPD's state glyph, and the time and seek bar follow MPD's song, moved on by the clock between status reads. As soon as szzl plays something itself, the screen is szzl's again. szzl reads MPD's status every =mpd.refresh_ms= for this, also with the panel closed; while MPD cannot be reached it tries every 10 s.
+
+* The visualizer for MPD
+MPD plays through its own outputs, so szzl cannot hear it the way it hears its own player. MPD's =fifo= output writes the PCM it plays into a named pipe, the same one ncmpcpp's visualizer reads; while szzl follows MPD as it plays, it reads that pipe (=mpd.fifo=, =/tmp/mpd.fifo= by default) through its own analysis pipeline and the visualizer moves to MPD's music:
+#+begin_example
+fdsrc (the FIFO) ! rawaudioparse (mpd.fifo_format) ! audioconvert ! spectrum ! fakesink sync=false
+#+end_example
+Add the output to mpd.conf if it is not there (the format must match =mpd.fifo_format=):
+#+begin_src conf
+audio_output {
+    type    "fifo"
+    name    "szzl visualizer"
+    path    "/tmp/mpd.fifo"
+    format  "44100:16:2"
+}
+#+end_src
+szzl opens the pipe read-write, so it never waits for MPD to open it and never sees end-of-file when MPD closes its outputs; it closes the pipe again when MPD pauses or stops, when szzl plays itself, or with =vis.set none=. A pipe that is missing or is not a FIFO is reported once on the status line and tried again every 15 s (=src/szzl/player/tap.tlw=).
+
 * Limits
-- The visualizer shows szzl's own audio, not MPD's: MPD plays through its own outputs.
 - Browsing MPD's library from the panel is not there yet; add songs with =mpd.add <uri>= (paths relative to MPD's music directory) or another MPD client.
 
 Back to [[file:00_index.org][Usage]].

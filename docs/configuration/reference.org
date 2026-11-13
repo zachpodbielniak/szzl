@@ -576,6 +576,45 @@ mpd:
   refresh_ms: 250
 #+end_src
 
+*** mpd.follow
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+While szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer). szzl then reads MPD's status every =mpd.refresh_ms= in the background (every 10 s while MPD cannot be reached). False keeps the main screen to szzl's own player; the MPD panel works either way.
+
+#+begin_src yaml
+mpd:
+  follow: false
+#+end_src
+
+*** mpd.fifo
+- Type :: =str=
+- Default :: =/tmp/mpd.fifo=
+- Values :: any text
+- Since :: 0.2.3
+
+The path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD). It must match the =path= of a =fifo= =audio_output= in mpd.conf, and MPD must run where szzl sees that path (a distrobox shares =/tmp= with the host).
+
+#+begin_src yaml
+mpd:
+  fifo: /run/user/1000/mpd.fifo
+#+end_src
+
+*** mpd.fifo_format
+- Type :: =str=
+- Default :: =44100:16:2=
+- Values :: any text
+- Since :: 0.2.3
+
+The format of that fifo output, as in mpd.conf (rate:bits:channels; bits 8, 16, 24, 32 or =f=). Set the same =format= on the fifo output in mpd.conf: a wrong format here draws noise, not music.
+
+#+begin_src yaml
+mpd:
+  fifo_format: "48000:16:2"
+#+end_src
+
 *** mpd.volume_step
 - Type :: =int=
 - Default :: =5=

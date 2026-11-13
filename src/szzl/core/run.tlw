@@ -124,9 +124,15 @@ fn tick(app: A.App) -> bool {
 	if app.vis != "none" && VIS.busy(app.visfx) {
 		app.dirty = true;
 	}
-	/* the MPD panel follows MPD while it is open */
-	if app.ui.overlay == "mpd" && A.now_us() >= app.mpd_next_poll {
+	/* the MPD panel, and the main screen when it follows MPD, read MPD's state now and then */
+	let now = A.now_us();
+	if MPD.wants_poll(app) && now >= app.mpd_next_poll {
 		MPD.poll(app);
+	}
+	MPD.follow_tick(app, now);
+	MPD.sync_tap(app, now);
+	if app.vis != "none" && MPD.bands(app).len() > 0 {
+		app.dirty = true;
 	}
 	if app.status.len() > 0 && A.now_us() >= app.status_until {
 		app.status = "".dup();

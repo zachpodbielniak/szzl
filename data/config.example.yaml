@@ -95,6 +95,12 @@ mpd:
   timeout: 2
   # how often the MPD panel reads MPD's status while it is open (int)
   refresh_ms: 500
+  # while szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer) (bool)
+  follow: true
+  # the path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD) (str)
+  fifo: "/tmp/mpd.fifo"
+  # the format of that fifo output, as in mpd.conf (rate:bits:channels) (str)
+  fifo_format: "44100:16:2"
   # how much the MPD panel's + and - change MPD's volume (int)
   volume_step: 5
 
@@ -135,7 +141,6 @@ log:
   level: "info"
   # log file (empty: $XDG_STATE_HOME/szzl/szzl.log) (str)
   file: ""
-
 
 # Key bindings: a key name and the command line it runs. These are added
 # to (or replace) the defaults; "none" unbinds a key. `szzl commands` lists
