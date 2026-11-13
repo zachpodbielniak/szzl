@@ -42,7 +42,8 @@ add(r, name, args, help, owner, run) {
 
 /* drop every command a plugin registered (plugin reload) */
 @changes(r)
-pure fn remove_owner(r: Registry, owner: str) {
+pure remove_owner :: Registry -> str -> ()
+remove_owner(r, owner) {
 	var keep: [str] = [];
 	for n in r.order {
 		var mine = false;

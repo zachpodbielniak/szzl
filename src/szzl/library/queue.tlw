@@ -49,6 +49,13 @@ struct Queue {
 	name: own str,
 }
 
+/*
+ * the placeholder that holds q.nav while the Nav is moved out through a
+ * rule (`replace(q.nav, nav_vacant())`); never read
+ */
+pure nav_vacant :: () -> own Nav
+nav_vacant() = nav_new(0)
+
 /* a fresh navigation state; seed 0 means "the default seed" */
 pure nav_new :: i64 -> own Nav
 nav_new(seed) {
@@ -352,18 +359,21 @@ step_prev(x, n) {
 /* ---- in place on a Queue (@changes(q)): change the tracks, thread the nav through the rules ---- */
 
 /* move q's Nav out to hand it to a rule (which returns the next one);
- * an empty Nav holds the field meanwhile (tallow 0.25 replace) */
+ * the placeholder holds the field meanwhile (tallow 0.25 replace) */
 @changes(q)
-pure fn out(q: Queue) -> own Nav = replace(q.nav, nav_new(0))
+pure out :: Queue -> own Nav
+out(q) = replace(q.nav, nav_vacant())
 
 @changes(q)
-pure fn set_shuffle(q: Queue, on: bool) {
+pure set_shuffle :: Queue -> bool -> ()
+set_shuffle(q, on) {
 	q.nav = with_shuffle(out(q), q.tracks.len(), on);
 }
 
 /* append a track; returns its index */
 @changes(q)
-pure fn add(q: Queue, t: own TR.Track) -> i64 {
+pure add :: Queue -> own TR.Track -> i64
+add(q, t) {
 	q.tracks.push(t);
 	let i = q.tracks.len() - 1;
 	q.nav = after_add(out(q), i, q.tracks.len());
@@ -372,14 +382,16 @@ pure fn add(q: Queue, t: own TR.Track) -> i64 {
 
 /* toggle track i in the play-next list; true when it is now queued */
 @changes(q)
-pure fn toggle_next(q: Queue, i: i64) -> bool {
+pure toggle_next :: Queue -> i64 -> bool
+toggle_next(q, i) {
 	q.nav = toggled_next(out(q), i, q.tracks.len());
 	return is_next(q.nav, i);
 }
 
 /* remove track i, keeping the cursor on the same track */
 @changes(q)
-pure fn remove(q: Queue, i: i64) {
+pure remove :: Queue -> i64 -> ()
+remove(q, i) {
 	if i < 0 || i >= q.tracks.len() {
 		return;
 	}
@@ -390,7 +402,8 @@ pure fn remove(q: Queue, i: i64) {
 
 /* empty the queue (repeat, shuffle and the seed stay) */
 @changes(q)
-pure fn clear(q: Queue) {
+pure clear :: Queue -> ()
+clear(q) {
 	q.tracks = [];
 	var x = nav_new(q.nav.seed);
 	x.repeat = q.nav.repeat;
@@ -400,27 +413,31 @@ pure fn clear(q: Queue) {
 
 /* move to track i (a direct pick) */
 @changes(q)
-pure fn jump(q: Queue, i: i64) {
+pure jump :: Queue -> i64 -> ()
+jump(q, i) {
 	q.nav = jumped(out(q), i, q.tracks.len());
 }
 
 /* the index to play after the current track, or -1 at the end (see step_next) */
 @changes(q)
-pure fn next(q: Queue, auto: bool) -> i64 {
+pure next :: Queue -> bool -> i64
+next(q, auto) {
 	q.nav = step_next(out(q), q.tracks.len(), auto);
 	return q.nav.chosen;
 }
 
 /* the index before the current one (wrapping when repeat is on), or -1 */
 @changes(q)
-pure fn prev(q: Queue) -> i64 {
+pure prev :: Queue -> i64
+prev(q) {
 	q.nav = step_prev(out(q), q.tracks.len());
 	return q.nav.chosen;
 }
 
 /* move track i up (delta -1) or down (+1); returns its new index */
 @changes(q)
-pure fn move_by(q: Queue, i: i64, delta: i64) -> i64 {
+pure move_by :: Queue -> i64 -> i64 -> i64
+move_by(q, i, delta) {
 	let j = i + delta;
 	if i < 0 || i >= q.tracks.len() || j < 0 || j >= q.tracks.len() {
 		return i;

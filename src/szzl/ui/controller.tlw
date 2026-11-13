@@ -12,7 +12,7 @@
  * Functional core, imperative shell: for a key, two pure functions say
  * what happens. next_ui() takes the UI state before the key as an owned
  * value and returns the state after it, changed in place
- * (`app.ui = next_ui(replace(app.ui, US.new()), app.reg, key)`: no copy),
+ * (`app.ui = next_ui(replace(app.ui, US.vacant()), app.reg, key)`: no copy),
  * action() the one effect the key asks for (run a command line, preview
  * a theme, ...), as an Action value read from the App before the key.
  * key() is the shell: it computes the action, threads the UI state
@@ -322,8 +322,8 @@ key :: A.App -> str -> ()
 key(app, k) {
 	app.dirty = true;
 	let act = action(app, k);
-	/* move the UI state out of the App (a fresh one holds the field), step it, put it back */
-	let before = replace(app.ui, US.new());
+	/* move the UI state out of the App (the placeholder holds the field), step it, put it back */
+	let before = replace(app.ui, US.vacant());
 	app.ui = next_ui(before, app.reg, k);
 	perform(app, act);
 }

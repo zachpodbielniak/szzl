@@ -134,7 +134,8 @@ toggle_favorite(r, s) {
 
 /* the station of the last one played */
 @changes(r)
-pure fn remember_last(r: RadioState, url: str, name: str) {
+pure remember_last :: RadioState -> str -> str -> ()
+remember_last(r, url, name) {
 	r.last_url = url.dup();
 	r.last_name = name.dup();
 }
