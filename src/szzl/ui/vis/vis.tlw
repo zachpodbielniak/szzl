@@ -25,9 +25,10 @@
  *
  * Particles (ui.vis_particles, ui.vis_sparks):
  *
- *   spark   thrown up off the tallest bars on a beat; a bright glyph
- *           (✦ • ·) falling with gravity
- *   ember   rising all the time from loud bars, swaying and fading
+ *   spark   flung off the tallest bars on a beat, outward at an angle,
+ *           arcing down under gravity; a bright glyph (✦ • ·)
+ *   ember   tossed off loud bars all the time, lighter: a wider, slower
+ *           arc, cooling as it flies
  *   burst   a ring flung out from the centre on a strong kick (pop)
  *   star    a faint background that twinkles and flares on beats
  *           (computed from the clock, not stored)
@@ -248,6 +249,23 @@ pure fn slot_x(fx: Fx, i: i64, n: i64, centred: bool) -> f64 {
 	return (i as f64 + 0.5) / n as f64;
 }
 
+/*
+ * the launch velocity off a bar at x (0..1 across): `speed` heights a
+ * second, tilted away from the centre, more the further out the bar is
+ * (about 12 degrees in the middle to `spread` at the edges) plus a
+ * random wobble; x is converted to widths by the area's aspect so the
+ * angle is the one seen on screen
+ */
+@changes(fx)
+pure fn launch(fx: Fx, x: f64, speed: f64, spread: f64) -> (f64, f64) {
+	let out = x - 0.5;
+	let side = match out < 0.0 { true => -1.0, false => 1.0 };
+	let far = clamp(M.fabs(out) * 2.0, 0.0, 1.0);
+	let deg = 12.0 + far * (spread - 12.0) + (rnd(fx) - 0.5) * 22.0;
+	let a = clamp(deg, 5.0, 80.0) * 0.0174533;
+	return (side * M.sin(a) * speed * fx.aspect, M.cos(a) * speed);
+}
+
 /* add a particle, unless the screen is full of them */
 @changes(fx)
 pure fn emit(fx: Fx, kind: i64, x: f64, y: f64, vx: f64, vy: f64, life: f64, fade: f64, hue: f64) {
@@ -275,14 +293,15 @@ pure fn spawn(fx: Fx, centred: bool, strength: f64) {
 			continue;
 		}
 		let x = slot_x(fx, i, n, centred);
-		let vy = 0.6 + rnd(fx) * 1.1 + strength * 0.6;
-		let vx = (rnd(fx) - 0.5) * 0.18;
-		emit(fx, SPARK, x, lv, vx, vy, 0.7 + rnd(fx) * 0.3, 1.05, 0.0);
+		let v = launch(fx, x, 1.0 + rnd(fx) * 0.9 + strength * 0.5, 60.0);
+		match v {
+			(vx, vy) => emit(fx, SPARK, x, lv, vx, vy, 0.8 + rnd(fx) * 0.2, 0.75, 0.0),
+		}
 		made += 1;
 	}
 }
 
-/* embers rise from the bars, more and faster from loud ones */
+/* embers fly off the bars, more and faster from loud ones */
 @changes(fx)
 pure fn smoulder(fx: Fx, centred: bool, dt: f64) {
 	let n = fx.levels.len();
@@ -306,7 +325,10 @@ pure fn smoulder(fx: Fx, centred: bool, dt: f64) {
 			continue;
 		}
 		let x = slot_x(fx, i, n, centred);
-		emit(fx, EMBER, x, lv + 0.02, (rnd(fx) - 0.5) * 0.03, 0.12 + rnd(fx) * 0.25 + lv * 0.15, 1.0, 0.45 + rnd(fx) * 0.35, rnd(fx) * 0.3);
+		let v = launch(fx, x, 0.45 + lv * 0.55 + rnd(fx) * 0.3, 70.0);
+		match v {
+			(vx, vy) => emit(fx, EMBER, x, lv + 0.02, vx, vy, 1.0, 0.55 + rnd(fx) * 0.3, rnd(fx) * 0.3),
+		}
 	}
 }
 
@@ -455,10 +477,13 @@ step(fx, bands, n, now, gain_pct, centred) {
 		var vx = p.vx;
 		var vy = p.vy;
 		if p.kind == SPARK {
-			vy -= 2.3 * dt;
+			/* heavy: a quick, high arc */
+			vy -= 2.4 * dt;
 		} else if p.kind == EMBER {
-			vx = vx * M.exp(-dt * 1.5) + M.sin(fx.clock * 2.3 + p.hue * 20.0 + p.y * 9.0) * 0.06 * dt;
-			vy = vy * M.exp(-dt * 0.4);
+			/* light: a little air drag, gentler gravity, a wider and slower arc */
+			let drag = M.exp(-dt * 0.35);
+			vx *= drag;
+			vy = vy * drag - 1.1 * dt;
 		} else {
 			let drag = M.exp(-dt * 2.2);
 			vx *= drag;

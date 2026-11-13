@@ -137,7 +137,7 @@ test "every mode draws; pop puts the bass in the middle" {
 	assert(SC.dump(off).trim().len() == 0);
 }
 
-test "embers rise from loud bars and stop with the density at 0" {
+test "embers fly off loud bars and stop with the density at 0" {
 	var fx = run(VIS.new(), bands(0.8), 30, 120);
 	assert(count(fx, VIS.EMBER) > 0);
 	/* they float up from where they were born */
@@ -172,4 +172,39 @@ test "particles draw as braille dots where no bar is, and ASCII without Unicode"
 	for c in g.ch {
 		assert(c.len() == 1);
 	}
+}
+
+test "particles fly off outward at an angle and arc down under gravity" {
+	var fx = VIS.new();
+	fx.aspect = 0.4;
+	fx = run(fx, bands(0.15), 20, 60);
+	fx = run(fx, bands(0.95), 20, 2);
+	/* every spark and ember leans away from the centre, and clearly so */
+	var leaning = 0;
+	var total = 0;
+	for p in fx.particles {
+		if p.kind == VIS.BURST {
+			continue;
+		}
+		total += 1;
+		let out = match p.x < 0.5 { true => -p.vx, false => p.vx };
+		if out > 0.02 {
+			leaning += 1;
+		}
+	}
+	assert(total > 0);
+	assert(leaning * 10 >= total * 9);
+	/* a moment later the ones still alive are coming down */
+	fx = run(fx, bands(0.15), 20, 50);
+	var falling = 0;
+	var alive = 0;
+	for p in fx.particles {
+		if p.kind == VIS.SPARK || p.kind == VIS.EMBER {
+			alive += 1;
+			if p.vy < 0.0 {
+				falling += 1;
+			}
+		}
+	}
+	assert(alive > 0 && falling * 2 > alive);
 }

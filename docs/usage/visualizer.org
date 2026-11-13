@@ -37,11 +37,11 @@ The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung
 * Particles
 | Kind | Born | Moves | Looks |
 |------+------+-------+-------|
-| spark | on a beat, off the tallest bars (=ui.vis_sparks=) | thrown up, falls with gravity | a bright glyph (✦, then •, then ·) with a braille trail |
-| ember | all the time, from loud bars: more and faster from louder ones | floats up, sways, slows | braille dots cooling from white-hot to the gradient's warm end |
+| spark | on a beat, off the tallest bars (=ui.vis_sparks=) | flung outward at an angle, a quick high arc under strong gravity | a bright glyph (✦, then •, then ·) with a braille trail |
+| ember | all the time, from loud bars: more and faster from louder ones | tossed outward, lighter: a little air drag, gentler gravity, a wider and slower arc | braille dots cooling from white-hot to the gradient's warm end |
 | burst | on a strong kick, in =pop= (=ui.vis_sparks=) | a ring flung out from the centre, round whatever the area's shape, slowing and dropping | braille dots in the gradient, shifted with each beat |
 | star | always, at fixed places (=ui.vis_sparks=) | twinkles, flares on beats | single faint braille dots |
-Braille gives each cell 2x4 dots, so particles move smoothly between rows and columns; a particle's trail runs a few frames behind it, so fast ones streak. They draw only in empty cells, never inside a bar or in the gaps between bars, and the spark heads sit in front. =ui.vis_particles= (100%) scales embers, bursts and stars (0 turns them off, 300 is a lot); at most 420 are alive at once. Without Unicode (=ui.unicode: false=) they are dots (=.=). In =mirror= they fly over the upper half.
+Sparks and embers leave their bar tilted away from the centre: about 12° from vertical in the middle, up to 60° (sparks) or 70° (embers) at the edges, with ±11° of wobble, so the screen sprays outward like a fountain and everything comes back down. The angle is the one seen on screen: sideways speed is scaled by the area's height over its width. Braille gives each cell 2x4 dots, so particles move smoothly between rows and columns; a particle's trail runs a few frames behind it, so fast ones streak. They draw only in empty cells, never inside a bar or in the gaps between bars, and the spark heads sit in front. =ui.vis_particles= (100%) scales embers, bursts and stars (0 turns them off, 300 is a lot); at most 420 are alive at once. Without Unicode (=ui.unicode: false=) they are dots (=.=). In =mirror= they fly over the upper half.
 
 * Size and zen
 The visualizer takes =ui.vis_rows= of the screen: =25%= of the terminal's height by default (a number of rows works too), at most half, so it grows with the window.
