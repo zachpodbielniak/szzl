@@ -35,8 +35,8 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 ** Moving and selecting
 | Keys | Command line | Does |
 |------+--------------+------|
-| =j= =down= | =cursor.down= | cursor down |
-| =k= =up= | =cursor.up= | cursor up |
+| =j= =down= =wheel-down= | =cursor.down= | cursor down |
+| =k= =up= =wheel-up= | =cursor.up= | cursor up |
 | =g= =home= | =cursor.top= | cursor to the first row |
 | =G= =end= | =cursor.bottom= | cursor to the last row |
 | =C-d= =pgdn= | =cursor.page_down= | cursor down a page |
@@ -130,6 +130,8 @@ Key names are produced by the decoder in =src/szzl/ui/input.tlw=; use the same n
 | =S-left= =C-right= =M-up= =C-S-left= | modified arrows and navigation keys (CSI 1;N), prefixes in the order =C-=, =M-=, =S-= |
 | =S-tab= | back tab |
 | =paste:TEXT= | a bracketed paste, delivered whole |
+| =wheel-up= =wheel-down= | the mouse wheel (=ui.mouse=) |
+| =mouse-left:X:Y= =mouse-middle:X:Y= =mouse-right:X:Y= | a mouse button pressed at column X, row Y from 0 (=ui.mouse=); a left click on the visualizer's full-screen button runs =ui.zen=, other clicks do nothing yet |
 Pasting outside a prompt adds the pasted lines as locations (=queue.add=), so dragging files onto the terminal queues them.
 
 * Inside prompts

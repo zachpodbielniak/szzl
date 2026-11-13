@@ -14,12 +14,13 @@ The =ui.*= keys shape the terminal interface; the =playback.*= keys decide how s
 ui:
   theme: catppuccin-mocha      # any file in a themes directory, without .yaml
   visualizer: pop              # pop, bars, mirror, wave, dots, none, or a plugin's
-  vis_rows: 6                  # at most a third of the height
+  vis_rows: 25%                # rows (8) or a share of the height; at most half
   vis_peaks: true              # falling peak caps over the bars
   vis_sparks: true             # sparks off the bars on a beat (pop)
   vis_flash: true              # flash and shift the colours on a beat
   vis_gain: 100                # percent, before the automatic level
   unicode: true                # false: ASCII only (also --ascii)
+  mouse: true                  # the full-screen button and the wheel
   title: szzl                  # text at the left of the title bar
 #+end_src
 Themes: [[file:../themes/00_index.org][themes]]. Visualizers: [[file:../usage/visualizer.org][visualizer]].

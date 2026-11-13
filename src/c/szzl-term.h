@@ -29,7 +29,7 @@ static volatile sig_atomic_t szzl_term_winch = 0;
 /*
  * szzl_term_restore:
  *
- * Leave raw mode: show the cursor, end bracketed paste, leave the
+ * Leave raw mode: show the cursor, end mouse reporting and bracketed paste, leave the
  * alternate screen and restore the saved termios. Async-signal-safe and
  * idempotent, so the atexit hook, the fatal-signal handler and a normal
  * quit can all call it.
@@ -38,7 +38,7 @@ static void
 szzl_term_restore(
 	void
 ){
-	static const char seq[] = "\033[0m\033[?2004l\033[?25h\033[?1049l";
+	static const char seq[] = "\033[0m\033[?1006l\033[?1000l\033[?2004l\033[?25h\033[?1049l";
 	ssize_t n;
 
 	if (!szzl_term_raw)

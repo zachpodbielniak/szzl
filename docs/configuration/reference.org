@@ -261,16 +261,29 @@ ui:
 #+end_src
 
 *** ui.vis_rows
-- Type :: =int=
-- Default :: =6=
-- Values :: an integer
-- Since :: 0.1.0
+- Type :: =size=
+- Default :: =25%= (=6= rows before 0.2.3)
+- Values :: a number of rows (=8=) or a percentage of the terminal's height (=25%=)
+- Since :: 0.1.0 (percentages since 0.2.3)
 
-Height of the visualizer in rows. Capped at a third of the terminal height. 0 hides the visualizer in the normal layout.
+Height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half. 0 hides the visualizer in the normal layout. A percentage follows the terminal as it is resized: 25% is 6 rows in a 24-row terminal and 12 in a 48-row one. Below 16 rows the compact layout drops the visualizer whatever this says; =V= still gives it the whole screen.
 
 #+begin_src yaml
 ui:
-  vis_rows: 12
+  vis_rows: 40%
+#+end_src
+
+*** ui.mouse
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals). szzl turns on the terminal's SGR mouse reporting (button presses and the wheel, no motion) while it runs and turns it off when it leaves. False leaves the mouse to the terminal: text selects without shift, and the button still shows which key (=V=) does the same.
+
+#+begin_src yaml
+ui:
+  mouse: false
 #+end_src
 
 *** ui.fps

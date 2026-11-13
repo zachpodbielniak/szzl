@@ -63,8 +63,8 @@ ui:
   vis_flash: true
   # visualizer gain in percent, before the automatic level (25-400) (int)
   vis_gain: 100
-  # height of the visualizer in rows (int)
-  vis_rows: 6
+  # height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half (size)
+  vis_rows: "25%"
   # frames per second while playing (redraws are skipped when nothing changed) (int)
   fps: 60
   # show the signal-chain side pane (bool)
@@ -73,6 +73,8 @@ ui:
   side_pane_width: 28
   # show the key hint line at the bottom (bool)
   hints: true
+  # read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals) (bool)
+  mouse: true
   # draw with Unicode blocks and symbols (false: ASCII only) (bool)
   unicode: true
   # text at the left of the title bar (str)

@@ -4,7 +4,7 @@
  *
  *   ╭ title bar ─────────────────────────────────────────╮  row 0
  *   │ ▶ Artist - Title                       1:23 / 4:56 │  row 1
- *   │ ▁▃▅▇█▇▅▃ visualizer (ui.vis_rows)                   │
+ *   │ ▁▃▅▇█▇▅▃ visualizer (ui.vis_rows: 25%)   ⤢ full screen · V │
  *   │ ━━━━━━━━━━━━●──────────────────── seek bar          │
  *   │ queue radio browse  │ signal chain                  │
  *   │ ▶ track             │ SRC VOL EQ SHF RPT VIS THM PLG │
@@ -13,8 +13,9 @@
  *   │ key hints                                           │  row h-1
  *
  * Tiers: below 60x16 the visualizer and side pane go; below 40x8 only
- * the now-playing line, seek bar and status remain. `V` (ui.zen) gives
- * the whole screen to the visualizer.
+ * the now-playing line, seek bar and status remain. `V` (ui.zen), or a
+ * click on the button in the visualizer's corner, gives the whole screen
+ * to the visualizer.
  *
  * Functional core, imperative shell: layout() and frame() are pure, the
  * frame is a function of the App's state and the Inputs. draw() is the
@@ -34,6 +35,7 @@ import szzl.plugin.host as PH;
 import szzl.ui.overlays.overlays as OV;
 import szzl.ui.screen as SC;
 import szzl.ui.state as US;
+import szzl.ui.text as TX;
 import szzl.ui.views as VW;
 import szzl.ui.vis.vis as VIS;
 import szzl.ui.widgets.bars as B;
@@ -71,6 +73,44 @@ struct Inputs {
 pure fn nothing(w: i64, h: i64) -> own Layout = Layout { w = w, h = h, header_y = -1, now_y = -1, vis_y = -1, vis_h = 0,
 	seek_y = -1, body_y = -1, body_h = 0, list_w = 0, side_w = 0, status_y = -1, hints_y = -1, overlays = false }
 
+/* the visualizer's rows for ui.vis_rows ("8" rows or "25%" of h), at most half of h */
+pure vis_rows :: str -> i64 -> i64
+vis_rows(spec, h) {
+	var n = 0;
+	if spec.ends_with("%") {
+		n = (spec.strip_suffix("%").parse_i64() ?? 25) * h / 100;
+	} else {
+		n = spec.parse_i64() ?? 6;
+	}
+	if n > h / 2 {
+		n = h / 2;
+	}
+	if n < 0 {
+		n = 0;
+	}
+	return n;
+}
+
+/* the label of the full-screen button: into zen, or back out of it */
+pure zen_label :: bool -> bool -> own str
+zen_label(zen, unicode) {
+	if zen {
+		return match unicode { true => " ⤡ back · V ".dup(), false => " [x] back (V) ".dup() };
+	}
+	return match unicode { true => " ⤢ full screen · V ".dup(), false => " [+] full screen (V) ".dup() };
+}
+
+/* where the full-screen button sits: (x, y, width), width 0 when it is not shown */
+pure zen_button :: A.App -> Layout -> (i64, i64, i64)
+zen_button(app, l) {
+	if l.vis_h < 3 || l.w < 40 || app.vis == "none" {
+		return (0, 0, 0);
+	}
+	let label = zen_label(app.ui.zen, app.screen.unicode);
+	let bw = TX.width(label);
+	return (l.w - bw - 1, l.vis_y, bw);
+}
+
 /* the layout of a w x h screen for the App's settings */
 pure layout :: A.App -> i64 -> i64 -> own Layout
 layout(app, w, h) {
@@ -102,10 +142,7 @@ layout(app, w, h) {
 	l.now_y = y;
 	y += 1;
 	if !compact {
-		var vr = C.get_int(app.cfg, "ui.vis_rows");
-		if vr > h / 3 {
-			vr = h / 3;
-		}
+		let vr = vis_rows(C.get(app.cfg, "ui.vis_rows"), h);
 		if vr > 0 && app.vis != "none" {
 			l.vis_y = y;
 			l.vis_h = vr;
@@ -176,6 +213,13 @@ frame(app, inp) {
 	}
 	if l.vis_h > 0 {
 		f = draw_vis(f, app, inp, l);
+		match zen_button(app, l) {
+			(bx, by, bw) => {
+				if bw > 0 {
+					f = SC.text(f, bx, by, bw, zen_label(app.ui.zen, app.screen.unicode), B.col(app, "subtext1"), B.col(app, "surface0"), 0);
+				}
+			}
+		}
 	}
 	if l.now_y >= 0 {
 		f = B.now_playing(f, app, l.now_y, l.w);

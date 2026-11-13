@@ -174,7 +174,7 @@ tui(app, locations) {
 	app.tui = true;
 	SC.resize(app.screen, TERM.cols(), TERM.rows());
 	setup(app, locations);
-	if !TERM.enter() {
+	if !TERM.enter(C.get_bool(app.cfg, "ui.mouse")) {
 		printerr("szzl: cannot put the terminal in raw mode");
 		return 1;
 	}

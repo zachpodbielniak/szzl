@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs architecture ui
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -36,7 +36,7 @@ The =Screen= is the shell's side: the Frame the terminal shows. =show(screen, f)
 =layout(app, w, h)= is a pure function returning a =Layout= (the row of each bar, the visualizer, body, list and side pane rectangles); =frame= draws into it and =prepare= reads the list's size from it.
 | Tier | When | Shows |
 |------+------+-------|
-| full | ≥ 60 columns and ≥ 16 rows | title bar, now playing, visualizer (=ui.vis_rows=, at most a third), seek bar, list (+ side pane from 70 columns), status, hints |
+| full | ≥ 60 columns and ≥ 16 rows | title bar, now playing, visualizer (=ui.vis_rows=, 25% of the height by default, at most half; the full-screen button in its corner), seek bar, list (+ side pane from 70 columns), status, hints |
 | compact | smaller | now playing, seek bar, list, status, hints |
 | minimal | < 20x6 | now playing, seek bar, status |
 | zen | =ui.zen= | visualizer, now playing, seek bar |

@@ -146,3 +146,49 @@ test "MPD's position moves on with the clock while it plays" {
 	c.status["state"] = "pause".dup();
 	assert(MPDC.position_at(c, 9000000) == 10000);
 }
+
+test "SGR mouse reports: presses and the wheel, releases and motion dropped" {
+	let k = IN.decode("\x1b[<0;10;3M\x1b[<0;10;3m\x1b[<2;1;1M\x1b[<64;5;5M\x1b[<65;5;5Mx\x1b[<32;4;4M");
+	assert(k.len() == 5);
+	assert(k[0] == "mouse-left:9:2");
+	assert(k[1] == "mouse-right:0:0");
+	assert(k[2] == "wheel-up");
+	assert(k[3] == "wheel-down");
+	assert(k[4] == "x");
+	assert(IN.typed(k[0]) == "" && IN.typed(k[2]) == "");
+	match IN.mouse_at(k[0]) {
+		(x, y) => assert(x == 9 && y == 2),
+	}
+	match IN.mouse_at("x") {
+		(x, y) => assert(x == -1 && y == -1),
+	}
+}
+
+test "the visualizer takes a share of the height, at most half" {
+	assert(R.vis_rows("25%", 40) == 10);
+	assert(R.vis_rows("25%", 24) == 6);
+	assert(R.vis_rows("8", 40) == 8);
+	assert(R.vis_rows("90%", 40) == 20);
+	assert(R.vis_rows("30", 40) == 20);
+	assert(R.vis_rows("0", 40) == 0);
+	let app = A.new(C.defaults());
+	assert(R.layout(app, 120, 40).vis_h == 10);
+	C.set(app.cfg, "ui.vis_rows", "12");
+	assert(R.layout(app, 120, 40).vis_h == 12);
+	assert(C.set(app.cfg, "ui.vis_rows", "lots").len() > 0);
+	assert(C.set(app.cfg, "ui.vis_rows", "40%").len() == 0);
+}
+
+test "the full-screen button sits in the visualizer's corner and in zen" {
+	let app = A.new(C.defaults());
+	app.screen = SC.new(100, 30);
+	let inp = R.Inputs { now = 0, vis_rows = [] };
+	assert(SC.dump(R.frame(app, inp)).contains("⤢ full screen · V"));
+	app.ui.zen = true;
+	let z = SC.dump(R.frame(app, inp));
+	assert(z.split("\n")[0].contains("⤡ back · V"));
+	app.vis = "none".dup();
+	match R.zen_button(app, R.layout(app, 100, 30)) {
+		(x, y, w) => assert(w == 0),
+	}
+}

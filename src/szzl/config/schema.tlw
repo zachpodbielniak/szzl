@@ -48,11 +48,12 @@ keys() {
 	ks.push(k("ui.vis_sparks", "bool", "true", "throw sparks off the bars on a beat (pop)"));
 	ks.push(k("ui.vis_flash", "bool", "true", "brighten and shift the colours on a beat (pop, bars, mirror)"));
 	ks.push(k("ui.vis_gain", "int", "100", "visualizer gain in percent, before the automatic level (25-400)"));
-	ks.push(k("ui.vis_rows", "int", "6", "height of the visualizer in rows"));
+	ks.push(k("ui.vis_rows", "size", "25%", "height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half"));
 	ks.push(k("ui.fps", "int", "60", "frames per second while playing (redraws are skipped when nothing changed)"));
 	ks.push(k("ui.side_pane", "bool", "true", "show the signal-chain side pane"));
 	ks.push(k("ui.side_pane_width", "int", "28", "width of the side pane in columns"));
 	ks.push(k("ui.hints", "bool", "true", "show the key hint line at the bottom"));
+	ks.push(k("ui.mouse", "bool", "true", "read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals)"));
 	ks.push(k("ui.unicode", "bool", "true", "draw with Unicode blocks and symbols (false: ASCII only)"));
 	ks.push(k("ui.title", "str", "szzl", "text at the left of the title bar"));
 	ks.push(k("ui.time_remaining", "bool", "false", "show the time left instead of the time played"));
@@ -120,6 +121,11 @@ check(key, value) {
 	if kind == "int" {
 		if value.parse_i64() == none {
 			return "${key.name}: \"${value}\" is not an integer";
+		}
+	} else if kind == "size" {
+		let num = match value.ends_with("%") { true => value.strip_suffix("%"), false => value.dup() };
+		if (num.parse_i64() ?? -1) < 0 {
+			return "${key.name}: \"${value}\" is not a number of rows (8) or a percentage (25%)";
 		}
 	} else if kind == "float" {
 		if value.parse_f64() == none {

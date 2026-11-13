@@ -10,7 +10,7 @@
 #+begin_example
  ♫ szzl  Sound-Zone Zen Loader                     2 queued  ·  Catppuccin Mocha
  ▶ Miles Davis - So What                                          2:02 / 9:22
- ▁▃▅▇█▇▅▃▂▁  visualizer (ui.vis_rows rows)
+ ▁▃▅▇█▇▅▃▂▁  visualizer (ui.vis_rows: 25% of the height; ⤢ or V for full screen)
  ━━━━━━━━━━━━━━━━●──────────────────────────────── seek bar
   queue  radio  browse                        12  │signal chain
  Queue · queue                                    │SRC  local

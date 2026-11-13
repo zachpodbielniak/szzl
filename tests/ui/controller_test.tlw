@@ -165,3 +165,22 @@ test "the MPD panel without MPD says how to fix it" {
 	assert(f.contains("Connection refused"));
 	assert(f.contains("R reconnect"));
 }
+
+test "a click on the full-screen button runs ui.zen; the wheel moves the cursor" {
+	let app = app_();
+	app.screen = SC.new(100, 30);
+	match R.zen_button(app, R.layout(app, 100, 30)) {
+		(x, y, w) => {
+			assert(w > 0);
+			assert(show(CT.action(app, "mouse-left:${x + 1}:${y}")) == "run ui.zen false");
+			assert(show(CT.action(app, "mouse-left:${x - 1}:${y}")) == "nothing");
+			assert(show(CT.action(app, "mouse-left:${x + 1}:${y + 1}")) == "nothing");
+		}
+	}
+	assert(show(CT.action(app, "wheel-down")) == "run cursor.down false");
+	assert(show(CT.action(app, "wheel-up")) == "run cursor.up false");
+	US.open(app.ui, "help");
+	app.ui.items = ["a".dup(), "b".dup(), "c".dup(), "d".dup(), "e".dup()];
+	type_(app, ["wheel-down"]);
+	assert(app.ui.item_cursor == 3);
+}
