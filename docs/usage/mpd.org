@@ -12,7 +12,7 @@ szzl can drive a [[https://www.musicpd.org/][Music Player Daemon]] next to its o
 No library or extra package is needed: szzl speaks MPD's text protocol itself over GIO (=src/szzl/mpd/=).
 
 * The panel
-=M= (=ui.mpd=) opens it; =M=, =esc= or =q= closes it. While it is open szzl reads MPD's state every =mpd.refresh_ms= (500 ms), so changes made by other MPD clients (mpc, ncmpcpp, a phone app) show up too.
+=M= (=ui.mpd=) opens it, on the main screen or over the full-screen visualizer; =M=, =esc= or =q= closes it. While it is open szzl reads MPD's state every =mpd.refresh_ms= (500 ms), so changes made by other MPD clients (mpc, ncmpcpp, a phone app) show up too.
 #+begin_example
 ╭ MPD · localhost:6600 · 0.24.0 ─────────────────────────────╮
 │▶ Rush - Tom Sawyer                                          │

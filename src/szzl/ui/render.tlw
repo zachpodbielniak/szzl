@@ -15,7 +15,9 @@
  * Tiers: below 60x16 the visualizer and side pane go; below 40x8 only
  * the now-playing line, seek bar and status remain. `V` (ui.zen), or a
  * click on the button in the visualizer's corner, gives the screen to
- * the visualizer under just the title bar and the now-playing line.
+ * the visualizer under just the title bar and the now-playing line;
+ * overlays still open over it, and the palette, search and prompts
+ * borrow the bottom row for their input while they are open.
  *
  * Functional core, imperative shell: layout() and frame() are pure, the
  * frame is a function of the App's state and the Inputs. draw() is the
@@ -125,6 +127,12 @@ layout(app, w, h) {
 		l.now_y = y;
 		l.vis_y = y + 1;
 		l.vis_h = h - y - 1;
+		/* overlays work in zen too (M, ?, t, E, i, :); a typing one takes the bottom row as its input line */
+		l.overlays = h >= 6 && w >= 20;
+		if l.overlays && US.typing(app.ui) {
+			l.status_y = h - 1;
+			l.vis_h -= 1;
+		}
 		return l;
 	}
 	if h < 6 || w < 20 {

@@ -233,3 +233,27 @@ test "list overlays keep their window too" {
 	R.prepare(app);
 	assert(app.ui.item_scroll == sc);
 }
+
+test "overlays open and draw in zen too: the MPD panel, help, the palette's input line" {
+	let app = app_();
+	app.screen = SC.new(100, 30);
+	app.ui.zen = true;
+	let inp = R.Inputs { now = 0, vis_rows = [] };
+	assert(show(CT.action(app, "M")) == "run ui.mpd false");
+	US.open(app.ui, "mpd");
+	R.prepare(app);
+	assert(SC.dump(R.frame(app, inp)).contains("R reconnect"));
+	type_(app, ["esc"]);
+	assert(app.ui.overlay == "none" && app.ui.zen);
+	US.open(app.ui, "help");
+	R.prepare(app);
+	assert(SC.dump(R.frame(app, inp)).contains("j/k move · esc close"));
+	US.close(app.ui);
+	/* a typing overlay takes the bottom row as its input line, and gives it back */
+	assert(R.layout(app, 100, 30).status_y == -1);
+	US.open(app.ui, "palette");
+	app.ui.input = "vis.set po".dup();
+	let l = R.layout(app, 100, 30);
+	assert(l.status_y == 29 && l.vis_y + l.vis_h <= 29);
+	assert(SC.dump(R.frame(app, inp)).split("\n")[29].contains(":vis.set po"));
+}
