@@ -119,7 +119,7 @@ init() = Gst.init()
 new :: str -> own Player ! GError
 new(sink) {
 	let bin = make_playbin() ?? fail("GStreamer has no playbin (install gstreamer1-plugins-base)");
-	let desc = "equalizer-10bands name=eq ! spectrum name=spectrum bands=${SPECTRUM_BANDS} threshold=${SPECTRUM_THRESHOLD} interval=33000000 post-messages=true message-magnitude=true ! audioconvert";
+	let desc = "equalizer-10bands name=eq ! spectrum name=spectrum bands=${SPECTRUM_BANDS} threshold=${SPECTRUM_THRESHOLD} interval=16666666 post-messages=true message-magnitude=true ! audioconvert";
 	var eq: ?Gst.Element = none;
 	match parse_bin(desc) {
 		ok filter => {

@@ -1,27 +1,38 @@
 #+title: Visualizer
-#+description: The spectrum visualizer modes, the zen screen and plugin visualizers
+#+description: The spectrum visualizer modes, their motion (springs, peak caps, beats, sparks), the zen screen and plugin visualizers
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage visualizer
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
-#+version: 0.1.0
+#+updated: 2026-11-13T00:00:00-0500
+#+version: 0.2.3
 
 * Overview
-GStreamer's =spectrum= element in the audio filter posts 64 band magnitudes about 30 times a second (=interval= 33 ms, threshold -70 dB). szzl scales them to 0..1 and draws them across the visualizer area (=src/szzl/ui/vis/vis.tlw=). Because most of the energy is in the low bands, columns map to bands on a logarithmic scale over the lower three quarters of the spectrum; a column takes the loudest band it covers.
+GStreamer's =spectrum= element in the audio filter posts 64 band magnitudes about 60 times a second (=interval= 16.7 ms, threshold -70 dB). szzl scales them to 0..1 and draws them across the visualizer area (=src/szzl/ui/vis/vis.tlw=). Because most of the energy is in the low bands, columns map to bands on a logarithmic scale over the lower three quarters of the spectrum; a column takes the loudest band it covers.
 
 * Modes
 | Mode | Looks like |
 |------+------------|
-| =bars= | bars from the floor in eighth-blocks (▁▂▃▄▅▆▇█), coloured along the theme's spectrum gradient by height |
-| =mirror= | bars growing up and down from the middle |
-| =wave= | a line (━) through the band levels, joined by vertical strokes |
+| =pop= | the default: bars growing out from the centre with the bass in the middle and the treble at the edges, peak caps (▔) that are flung up when a bar slams into them and fall back with gravity, a flash and a colour shift on every beat, and sparks (✦ • ·) thrown off the bars on the kick |
+| =bars= | bars from the floor in eighth-blocks (▁▂▃▄▅▆▇█) with peak caps, coloured along the theme's spectrum gradient by height |
+| =mirror= | bars growing up from the middle with a reflection below that fades into the background |
+| =wave= | a line (━) through the levels, joined by vertical strokes |
 | =dots= | one dot (•) per column at its level |
 | =none= | nothing; the area stays for the layout (set =ui.vis_rows: 0= to remove it) |
 | plugin names | visualizers registered by plugins ([[file:../plugins/visualizers.org][plugin visualizers]]) |
-=v= (=vis.next=) cycles through the built-in modes then the plugin ones; =vis.set NAME= picks one; =ui.visualizer= sets the start mode. In ASCII mode (=ui.unicode: false=) bars become =#=.
+=v= (=vis.next=) cycles through the built-in modes then the plugin ones; =vis.set NAME= picks one; =ui.visualizer= sets the start mode. In ASCII mode (=ui.unicode: false=) bars become =#=, caps =-= and sparks =* o .=.
+
+* Motion
+The built-in modes do not draw the raw bands: an =Fx= value kept in the App carries the motion from one frame to the next, and =VIS.step= (a pure function of the last =Fx=, the bands and the clock) moves it on before each frame.
+- Springs :: each bar is a damped spring pulled toward its band (stiffness 560, damping ratio about 0.45): it shoots up at once, overshoots a little and settles, which gives bars their snap. Several sub-steps per frame keep it steady at low frame rates.
+- Peak caps :: a cap rides on top of its bar and is thrown upward by the bar's speed when the bar pushes it, then falls with gravity until it lands on the bar again (=ui.vis_peaks=).
+- Automatic level :: levels are divided by the loudest recent one (falling slowly, never below 0.35), so quiet recordings fill the space as loud ones do; =ui.vis_gain= scales the bands before that. A slight curve (power 1.25) widens the gap between loud and quiet.
+- Beats :: when the bass energy (the lowest six bands) jumps well above its running average, at most about seven times a second, it is a beat: the lowest bars get a kick upward, the colours brighten toward white and the gradient shifts along (=ui.vis_flash=), and =pop= throws sparks off the tallest bars (=ui.vis_sparks=). The flash fades in about a sixth of a second.
+- Settling :: after the music stops the bars fall, the caps drop and the sparks fade before the visualizer goes blank; frames are drawn until everything is at rest.
+
+The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung above the bars, beats, sparks, settling, purity).
 
 * Zen
-=V= (=ui.zen=) gives the whole screen to the visualizer with just the now-playing line and seek bar below; =V= or =esc= returns.
+=V= (=ui.zen=) gives the whole screen to the visualizer with just the now-playing line and seek bar below; =V= or =esc= returns. =pop= in zen is the intended way to watch it.
 
 * Cost
-While playing with a visualizer, every frame redraws, but the screen writes only the cells that changed. =vis.set none= or a lower =ui.fps= reduces work on slow terminals. When stopped, the visualizer is blank.
+While playing with a visualizer, every frame redraws (=ui.fps=, 60 by default), but the screen writes only the cells that changed. =vis.set none=, =ui.vis_sparks: false= or a lower =ui.fps= reduce work on slow terminals or over SSH.

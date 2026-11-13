@@ -2,26 +2,74 @@
 /*
  * szzl.ui.vis.vis - the spectrum visualizers.
  *
- * GStreamer's spectrum element gives 64 linear bands (0..1) about 30
+ * GStreamer's spectrum element gives 64 linear bands (0..1) about 60
  * times a second; the bass end carries most of the picture, so columns
- * map onto the bands logarithmically. Built-in modes:
+ * ("slots") map onto the bands logarithmically. Built-in modes:
  *
- *   bars    eighth-block bars from the floor, coloured along the theme's spectrum gradient
- *   mirror  bars growing up and down from the middle
- *   wave    a line through the band levels
+ *   pop     centre-out bars, bass in the middle: springy bars, peak caps
+ *           that hop when a bar slams into them, a flash and a colour
+ *           shift on every beat, and sparks thrown off the bars
+ *   bars    eighth-block bars from the floor with peak caps
+ *   mirror  bars growing up from the middle, with a dimmed reflection
+ *   wave    a line through the levels
  *   dots    a dot at each column's level
  *   none    nothing (the space stays for the layout)
+ *
+ * Motion lives in an Fx value the App keeps (app.visfx). step() is pure:
+ * it takes the Fx of the last frame, the bands and the clock and returns
+ * the next Fx: levels on a damped spring toward the bands (fast attack,
+ * a little overshoot: the "pop"), peaks with gravity, an automatic level
+ * so quiet tracks still fill the space, beat detection on the bass
+ * energy, and the sparks. draw() is a pure function of the Fx.
  *
  * Plugins add more with szzl.visualizer(name, fn(w, h, bands) -> rows).
  */
 module szzl.ui.vis.vis;
 
+import tallow.math as M;
 import szzl.theme.theme as TH;
 import szzl.ui.screen as SC;
 
+/* a spark: position (x 0..1 across, y 0..1 up), velocity per second, life 1..0 */
+struct Spark {
+	x: f64,
+	y: f64,
+	vx: f64,
+	vy: f64,
+	life: f64,
+}
+
+/* the visualizer's motion between frames */
+struct Fx {
+	/* level, spring velocity, peak cap and its velocity per slot (0..1, up is +) */
+	levels: own [f64],
+	vels: own [f64],
+	peaks: own [f64],
+	peak_vels: own [f64],
+	/* the loudest recent level (the automatic gain divides by it) */
+	agc: f64,
+	/* the running average of the bass energy, and how long since the last beat (s) */
+	bass_avg: f64,
+	since_beat: f64,
+	/* 1 on a beat, decaying; the colour offset each beat moves */
+	beat: f64,
+	hue: f64,
+	sparks: own [Spark],
+	/* the sparks' random state, and the clock of the last step (us) */
+	seed: i64,
+	last_us: i64,
+	/* what to draw (from ui.vis_peaks, ui.vis_sparks, ui.vis_flash) */
+	show_peaks: bool,
+	show_sparks: bool,
+	show_flash: bool,
+}
+
+/* most sparks alive at once */
+let MAX_SPARKS = 160;
+
 /* the built-in modes, in cycling order */
 pure builtin_names :: () -> own [str]
-builtin_names() = ["bars".dup(), "mirror".dup(), "wave".dup(), "dots".dup(), "none".dup()]
+builtin_names() = ["pop".dup(), "bars".dup(), "mirror".dup(), "wave".dup(), "dots".dup(), "none".dup()]
 
 /* the mode after `cur`, plugin visualizers after the built-in ones */
 pure next_name :: str -> [str] -> own str
@@ -35,7 +83,7 @@ next_name(cur, plugin_names) {
 			return all[(i + 1) % all.len()].dup();
 		}
 	}
-	return "bars".dup();
+	return "pop".dup();
 }
 
 /* is the name a built-in mode */
@@ -71,6 +119,9 @@ level(bands, x, w) {
 	if a >= n {
 		a = n - 1;
 	}
+	if a < 0 {
+		a = 0;
+	}
 	var m = 0.0;
 	for i in a..b {
 		if bands[i] > m {
@@ -79,6 +130,261 @@ level(bands, x, w) {
 	}
 	return m;
 }
+
+/* ---- the motion ---- */
+
+/* an Fx at rest with no slots; step() sizes it */
+pure new :: () -> own Fx
+new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, since_beat = 1.0,
+	beat = 0.0, hue = 0.0, sparks = [], seed = 20261113, last_us = 0, show_peaks = true, show_sparks = true,
+	show_flash = true }
+
+/* the placeholder that holds app.visfx while it is stepped (`replace(app.visfx, VIS.vacant())`) */
+pure vacant :: () -> own Fx
+vacant() = new()
+
+/* the bar width and gap of pop for a width */
+pure fn pop_bar(w: i64) -> (i64, i64) {
+	if w >= 110 {
+		return (2, 1);
+	}
+	if w >= 40 {
+		return (1, 1);
+	}
+	return (1, 0);
+}
+
+/* how many slots a mode tracks for a width: one per column, or one per bar pair in pop */
+pure slots :: str -> i64 -> i64
+slots(vis, w) {
+	if w <= 0 {
+		return 0;
+	}
+	if vis == "pop" {
+		match pop_bar(w) {
+			(bw, gap) => {
+				let bars = (w + gap) / (bw + gap);
+				return (bars + 1) / 2;
+			}
+		}
+	}
+	return w;
+}
+
+/* the next random number 0..1 from the Fx's state */
+@changes(fx)
+pure fn rnd(fx: Fx) -> f64 {
+	fx.seed = (fx.seed * 1103515245 + 12345) & 2147483647;
+	return (fx.seed as f64) / 2147483648.0;
+}
+
+pure fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+	if v < lo {
+		return lo;
+	}
+	if v > hi {
+		return hi;
+	}
+	return v;
+}
+
+/* the bass energy: the mean of the lowest bands */
+pure bass :: [f64] -> f64
+bass(bands) {
+	let n = match bands.len() < 6 { true => bands.len(), false => 6 };
+	if n == 0 {
+		return 0.0;
+	}
+	var s = 0.0;
+	for i in 0..n {
+		s += bands[i];
+	}
+	return s / n as f64;
+}
+
+/* throw sparks off the tallest bars (x across 0..1; `centred` mirrors them for pop) */
+@changes(fx)
+pure fn spawn(fx: Fx, centred: bool, strength: f64) {
+	let n = fx.levels.len();
+	if n == 0 {
+		return;
+	}
+	let want = 3 + n / 5 + (strength * 6.0) as i64;
+	var tries = 0;
+	var made = 0;
+	while made < want && tries < want * 4 && fx.sparks.len() < MAX_SPARKS {
+		tries += 1;
+		let i = (rnd(fx) * n as f64) as i64 % n;
+		let lv = fx.levels[i];
+		if lv < 0.25 {
+			continue;
+		}
+		var x = (i as f64 + 0.5) / n as f64;
+		if centred {
+			let side = match rnd(fx) < 0.5 { true => -1.0, false => 1.0 };
+			x = 0.5 + side * (i as f64 + 0.5) / (2 * n) as f64;
+		}
+		let vy = 0.6 + rnd(fx) * 1.1 + strength * 0.6;
+		let vx = (rnd(fx) - 0.5) * 0.18;
+		fx.sparks.push(Spark { x = x, y = lv, vx = vx, vy = vy, life = 0.7 + rnd(fx) * 0.3 });
+		made += 1;
+	}
+}
+
+/* move one slot's level, velocity and peak cap on by dt toward target */
+@changes(fx)
+pure fn move_slot(fx: Fx, i: i64, target: f64, dt: f64) {
+	/* a damped spring (stiffness 560, damping ratio about 0.45): fast, and a little past the mark */
+	let k = 560.0;
+	let c = 21.0;
+	var v = fx.vels[i];
+	var l = fx.levels[i];
+	v += ((target - l) * k - v * c) * dt;
+	l += v * dt;
+	if l < 0.0 {
+		l = 0.0;
+		if v < 0.0 {
+			v = 0.0;
+		}
+	}
+	if l > 1.15 {
+		l = 1.15;
+		v = 0.0;
+	}
+	fx.vels[i] = v;
+	fx.levels[i] = l;
+	/* the cap rides up with the bar and is flung on by its speed, then falls */
+	var p = fx.peaks[i];
+	var pv = fx.peak_vels[i];
+	if l >= p {
+		p = l;
+		/* a short hop: at most 1.3 heights/s up, so a cap clears its bar by about a sixth */
+		let fling = clamp(v * 0.2, 0.0, 1.3);
+		if fling > pv {
+			pv = fling;
+		}
+	} else {
+		pv -= 5.0 * dt;
+		p += pv * dt;
+		if p <= l {
+			p = l;
+			pv = 0.0;
+		}
+	}
+	if p > 1.0 {
+		p = 1.0;
+		if pv > 0.0 {
+			pv = 0.0;
+		}
+	}
+	fx.peaks[i] = p;
+	fx.peak_vels[i] = pv;
+}
+
+/*
+ * step: the Fx after one frame. `n` slots (slots()), the bands of this
+ * frame, the clock (us), the gain in percent (ui.vis_gain) and whether
+ * the mode is centred (pop: sparks on both sides).
+ */
+pure step :: own Fx -> [f64] -> i64 -> i64 -> i64 -> bool -> own Fx
+step(fx, bands, n, now, gain_pct, centred) {
+	var dt = 1.0 / 60.0;
+	if fx.last_us > 0 && now > fx.last_us {
+		dt = (now - fx.last_us) as f64 / 1000000.0;
+	}
+	dt = clamp(dt, 0.001, 0.1);
+	fx.last_us = now;
+	if fx.levels.len() != n {
+		fx.levels = [];
+		fx.vels = [];
+		fx.peaks = [];
+		fx.peak_vels = [];
+		for _ in 0..n {
+			fx.levels.push(0.0);
+			fx.vels.push(0.0);
+			fx.peaks.push(0.0);
+			fx.peak_vels.push(0.0);
+		}
+	}
+	/* the automatic level: follow the loudest slot up at once, down slowly */
+	let gain = clamp(gain_pct as f64 / 100.0, 0.25, 4.0);
+	var loudest = 0.0;
+	for i in 0..n {
+		let v = level(bands, i, n) * gain;
+		if v > loudest {
+			loudest = v;
+		}
+	}
+	fx.agc = fx.agc * M.exp(-dt * 0.4);
+	if loudest > fx.agc {
+		fx.agc = loudest;
+	}
+	if fx.agc < 0.35 {
+		fx.agc = 0.35;
+	}
+	/* beats: the bass jumping well above its recent average */
+	let e = bass(bands) * gain;
+	fx.since_beat += dt;
+	var hit = 0.0;
+	if bands.len() > 0 && e > fx.bass_avg * 1.22 + 0.03 && e > 0.18 && fx.since_beat > 0.14 {
+		hit = clamp((e - fx.bass_avg) / (fx.bass_avg + 0.1), 0.3, 1.0);
+		fx.beat = clamp(fx.beat + hit, 0.0, 1.0);
+		fx.since_beat = 0.0;
+		fx.hue += 0.09 + hit * 0.08;
+		if fx.hue > 4.0 {
+			fx.hue -= 4.0;
+		}
+	}
+	fx.bass_avg += (e - fx.bass_avg) * clamp(dt * 3.0, 0.0, 1.0);
+	fx.beat *= M.exp(-dt * 6.5);
+	/* the slots: substeps keep the spring steady at low frame rates */
+	let sub = match dt > 0.02 { true => (dt / 0.02) as i64 + 1, false => 1 };
+	let sdt = dt / sub as f64;
+	for i in 0..n {
+		var target = clamp(level(bands, i, n) * gain / fx.agc * 0.92, 0.0, 1.0);
+		/* a little more contrast between loud and quiet */
+		target = target ** 1.25;
+		if hit > 0.0 {
+			/* the kick throws the low slots upward */
+			fx.vels[i] += hit * 2.4 * (1.0 - i as f64 / n as f64);
+		}
+		for _ in 0..sub {
+			move_slot(fx, i, target, sdt);
+		}
+	}
+	/* sparks fly, fall and fade */
+	var alive: [Spark] = [];
+	for s in fx.sparks {
+		let life = s.life - dt * 1.05;
+		let vy = s.vy - 2.3 * dt;
+		let x = s.x + s.vx * dt;
+		let y = s.y + vy * dt;
+		if life > 0.0 && y > -0.05 && y < 1.3 && x >= 0.0 && x < 1.0 {
+			alive.push(Spark { x = x, y = y, vx = s.vx, vy = vy, life = life });
+		}
+	}
+	fx.sparks = alive;
+	if hit > 0.0 && fx.show_sparks {
+		spawn(fx, centred, hit);
+	}
+	return fx;
+}
+
+/* does the Fx still move (frames are worth drawing while it settles) */
+pure busy :: Fx -> bool
+busy(fx) {
+	if fx.sparks.len() > 0 || fx.beat > 0.01 {
+		return true;
+	}
+	for i, l in fx.levels {
+		if l > 0.002 || fx.peaks[i] > 0.002 {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* ---- drawing ---- */
 
 /* the eighth block for a fraction 0..1 of one cell */
 pure fn block(frac: f64, unicode: bool) -> own str {
@@ -99,41 +405,162 @@ pure fn block(frac: f64, unicode: bool) -> own str {
 	return steps[k].dup();
 }
 
-/* draw mode `vis` for `bands` into the rectangle (x, y, w, h) */
-pure draw :: own SC.Frame -> TH.Theme -> str -> [f64] -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
-draw(f, th, vis, bands, x, y, w, h, bg) {
-	if h <= 0 || w <= 0 || vis == "none" {
+/* 0..1..0 as x runs 0..1..2 (a gradient walked back and forth) */
+pure fn tri(x: f64) -> f64 {
+	let m = x - 2.0 * M.floor(x / 2.0);
+	return match m <= 1.0 { true => m, false => 2.0 - m };
+}
+
+/* the colour of a cell t (0 floor .. 1 top) across x (0..1): the gradient, shifted and lit by beats */
+pure fn tone(th: TH.Theme, fx: Fx, t: f64, x: f64) -> i64 {
+	if !fx.show_flash {
+		return TH.gradient(th, t);
+	}
+	let c = TH.gradient(th, tri(t * 0.9 + fx.hue + x * 0.35));
+	return TH.mix(c, 0xffffff, clamp(fx.beat * (0.15 + 0.4 * t), 0.0, 0.6));
+}
+
+/* one bar of fill (0..1.15 of h) at column cx, rows from the floor of (x, y, h) */
+pure fn bar(f: own SC.Frame, th: TH.Theme, fx: Fx, fill: f64, cx: i64, y: i64, h: i64, xf: f64, bg: i64) -> own SC.Frame {
+	let uni = f.unicode;
+	let total = fill * h as f64;
+	for r in 0..h {
+		let part = total - r as f64;
+		if part <= 0.0 {
+			break;
+		}
+		let t = (r as f64 + 0.5) / h as f64;
+		let ch = match part >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(part, uni) };
+		/* the top cell of a bar shines on a beat */
+		var attr = 0;
+		if part < 1.0 && fx.beat > 0.35 && fx.show_flash {
+			attr = SC.BOLD;
+		}
+		f = SC.put(f, cx, y + h - 1 - r, ch, tone(th, fx, t, xf), bg, attr);
+	}
+	return f;
+}
+
+/* the peak cap of a slot over column cx, when it floats above its bar */
+pure fn cap(f: own SC.Frame, th: TH.Theme, fx: Fx, peak: f64, fill: f64, cx: i64, y: i64, h: i64, xf: f64, bg: i64) -> own SC.Frame {
+	if !fx.show_peaks || peak < 0.02 {
+		return f;
+	}
+	var r = (peak * h as f64) as i64;
+	if r >= h {
+		r = h - 1;
+	}
+	/* hidden while the bar fills that cell */
+	if (fill * h as f64) > r as f64 + 0.5 {
 		return f;
 	}
 	let uni = f.unicode;
-	for cx in 0..w {
-		let v = level(bands, cx, w);
-		if vis == "bars" {
-			let total = v * h as f64;
-			for r in 0..h {
-				/* r counts up from the floor */
-				let fill = total - r as f64;
-				if fill <= 0.0 {
-					break;
-				}
-				let ch = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
-				f = SC.put(f, x + cx, y + h - 1 - r, ch, TH.gradient(th, (r as f64 + 0.5) / h as f64), bg, 0);
+	let ch = match uni { true => "▔", false => "-" };
+	let c = TH.mix(tone(th, fx, 1.0, xf), 0xffffff, 0.45);
+	return SC.put(f, cx, y + h - 1 - r, ch, c, bg, SC.BOLD);
+}
+
+/* the sparks over (x, y, w, h) */
+pure fn draw_sparks(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64) -> own SC.Frame {
+	let uni = f.unicode;
+	for s in fx.sparks {
+		let cx = x + (s.x * w as f64) as i64;
+		let row = (s.y * h as f64) as i64;
+		if row < 0 || row >= h || cx < x || cx >= x + w {
+			continue;
+		}
+		var ch = match uni { true => "·", false => "." };
+		if s.life > 0.66 {
+			ch = match uni { true => "✦", false => "*" };
+		} else if s.life > 0.33 {
+			ch = match uni { true => "•", false => "o" };
+		}
+		let c = TH.mix(TH.gradient(th, tri(1.0 + fx.hue * 0.5)), 0xffffff, clamp(s.life * 0.7, 0.0, 0.7));
+		f = SC.put(f, cx, y + h - 1 - row, ch, c, bg, match s.life > 0.5 { true => SC.BOLD, false => 0 });
+	}
+	return f;
+}
+
+/* pop: bars out from the centre, bass in the middle, caps, sparks */
+pure fn draw_pop(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64) -> own SC.Frame {
+	let n = fx.levels.len();
+	if n == 0 {
+		return f;
+	}
+	match pop_bar(w) {
+		(bw, gap) => {
+			let bars = 2 * n;
+			var used = bars * (bw + gap) - gap;
+			var count = bars;
+			/* an odd number of bars fits: drop the outermost on the left */
+			var skip = 0;
+			if used > w {
+				skip = 1;
+				count = bars - 1;
+				used = count * (bw + gap) - gap;
 			}
+			let off = x + (w - used) / 2;
+			for j in 0..count {
+				let jj = j + skip;
+				let slot = match jj < n { true => n - 1 - jj, false => jj - n };
+				let xf = slot as f64 / n as f64;
+				let fill = fx.levels[slot];
+				for b in 0..bw {
+					let cx = off + j * (bw + gap) + b;
+					f = bar(f, th, fx, fill, cx, y, h, xf, bg);
+					f = cap(f, th, fx, fx.peaks[slot], fill, cx, y, h, xf, bg);
+				}
+			}
+		}
+	}
+	if fx.show_sparks {
+		f = draw_sparks(f, th, fx, x, y, w, h, bg);
+	}
+	return f;
+}
+
+/* draw mode `vis` from the Fx into the rectangle (x, y, w, h); `base` is the theme's base colour (reflections fade to it) */
+pure draw :: own SC.Frame -> TH.Theme -> str -> Fx -> i64 -> i64 -> i64 -> i64 -> i64 -> own SC.Frame
+draw(f, th, vis, fx, x, y, w, h, bg) {
+	if h <= 0 || w <= 0 || vis == "none" {
+		return f;
+	}
+	if vis == "pop" {
+		return draw_pop(f, th, fx, x, y, w, h, bg);
+	}
+	let n = fx.levels.len();
+	if n == 0 {
+		return f;
+	}
+	let uni = f.unicode;
+	let base = TH.color(th, "base");
+	for cx in 0..w {
+		let i = match cx < n { true => cx, false => n - 1 };
+		let v = fx.levels[i];
+		let xf = cx as f64 / w as f64;
+		if vis == "bars" {
+			f = bar(f, th, fx, v, x + cx, y, h, xf, bg);
+			f = cap(f, th, fx, fx.peaks[i], v, x + cx, y, h, xf, bg);
 		} else if vis == "mirror" {
-			let half = h / 2;
+			let half = (h + 1) / 2;
+			f = bar(f, th, fx, v, x + cx, y, half, xf, bg);
+			f = cap(f, th, fx, fx.peaks[i], v, x + cx, y, half, xf, bg);
+			/* the reflection: the same bar upside down, fading into the background */
+			let below = h - half;
 			let total = v * half as f64;
-			for r in 0..half {
-				let fill = total - r as f64;
-				if fill <= 0.0 {
+			for r in 0..below {
+				let part = total - r as f64;
+				if part <= 0.0 {
 					break;
 				}
-				let col = TH.gradient(th, (r as f64 + 0.5) / half as f64);
-				let up = match fill >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => block(fill, uni) };
-				f = SC.put(f, x + cx, y + half - 1 - r, up, col, bg, 0);
-				f = SC.put(f, x + cx, y + half + r, match uni { true => "▀".dup(), false => "#".dup() }, col, bg, 0);
+				let t = (r as f64 + 0.5) / half as f64;
+				let c = TH.mix(tone(th, fx, t, xf), base, clamp(0.45 + r as f64 / below as f64 * 0.4, 0.0, 0.9));
+				let ch = match part >= 1.0 { true => match uni { true => "█".dup(), false => "#".dup() }, false => match uni { true => "▀".dup(), false => "-".dup() } };
+				f = SC.put(f, x + cx, y + half + r, ch, c, bg, 0);
 			}
 		} else if vis == "wave" || vis == "dots" {
-			var row = ((1.0 - v) * (h - 1) as f64 + 0.5) as i64;
+			let lv = clamp(v, 0.0, 1.0);
+			var row = ((1.0 - lv) * (h - 1) as f64 + 0.5) as i64;
 			if row < 0 {
 				row = 0;
 			}
@@ -144,10 +571,10 @@ draw(f, th, vis, bands, x, y, w, h, bg) {
 			if vis == "wave" {
 				ch = match uni { true => "━".dup(), false => "-".dup() };
 				/* join to the previous column with a vertical stroke */
-				let pv = level(bands, cx - 1, w);
-				var prow = ((1.0 - pv) * (h - 1) as f64 + 0.5) as i64;
-				if cx == 0 {
-					prow = row;
+				var prow = row;
+				if cx > 0 {
+					let pv = clamp(fx.levels[match cx - 1 < n { true => cx - 1, false => n - 1 }], 0.0, 1.0);
+					prow = ((1.0 - pv) * (h - 1) as f64 + 0.5) as i64;
 				}
 				var a = prow;
 				var b = row;
@@ -157,10 +584,10 @@ draw(f, th, vis, bands, x, y, w, h, bg) {
 					b = t;
 				}
 				for r in a..b {
-					f = SC.put(f, x + cx, y + r, match uni { true => "┃".dup(), false => "|".dup() }, TH.gradient(th, 1.0 - r as f64 / h as f64), bg, 0);
+					f = SC.put(f, x + cx, y + r, match uni { true => "┃".dup(), false => "|".dup() }, tone(th, fx, 1.0 - r as f64 / h as f64, xf), bg, 0);
 				}
 			}
-			f = SC.put(f, x + cx, y + row, ch, TH.gradient(th, v), bg, 0);
+			f = SC.put(f, x + cx, y + row, ch, tone(th, fx, lv, xf), bg, 0);
 		}
 	}
 	return f;

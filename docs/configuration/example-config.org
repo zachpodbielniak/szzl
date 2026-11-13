@@ -3,14 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs configuration example
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
 =data/config.example.yaml= (installed as =$(PREFIX)/share/szzl/config.example.yaml=) is the output of =szzl config defaults= followed by examples of the two open maps, =keys= and =plugins.settings=. Every key appears with its default and its one-line description, so the file doubles as a quick reference. Copy it to =~/.config/szzl/config.yaml= and delete what you do not change: an absent key uses the default, and a short file is easier to keep current when defaults improve. The test suite checks that the file parses and that every schema key is in it.
 
 * How to read it
-- Each section (=audio=, =playback=, =ui=, =library=, =radio=, =plugins=, =ipc=, =mpris=, =log=) is a YAML mapping; the comment above each key is its schema description with its type in parentheses.
+- Each section (=audio=, =playback=, =ui=, =library=, =radio=, =mpd=, =plugins=, =ipc=, =mpris=, =sandbox=, =log=) is a YAML mapping; the comment above each key is its schema description with its type in parentheses.
 - Lists are written as flow sequences (=["~/Music"]=); a comma-separated string works too.
 - =keys= binds three extra keys (=F=, =C-n=, =C-p=); =# q: none= shows how to unbind one.
 - =plugins.settings= is commented out: it shows the settings of the bundled =now-playing= and =auto-eq= examples.
@@ -53,12 +53,20 @@ playback:
 ui:
   # theme name (a file name in a themes directory, without .yaml) (str)
   theme: "catppuccin-mocha"
-  # visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer (str)
-  visualizer: "bars"
+  # visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer (str)
+  visualizer: "pop"
+  # draw falling peak caps above the bars (pop, bars, mirror) (bool)
+  vis_peaks: true
+  # throw sparks off the bars on a beat (pop) (bool)
+  vis_sparks: true
+  # brighten and shift the colours on a beat (pop, bars, mirror) (bool)
+  vis_flash: true
+  # visualizer gain in percent, before the automatic level (25-400) (int)
+  vis_gain: 100
   # height of the visualizer in rows (int)
   vis_rows: 6
   # frames per second while playing (redraws are skipped when nothing changed) (int)
-  fps: 30
+  fps: 60
   # show the signal-chain side pane (bool)
   side_pane: true
   # width of the side pane in columns (int)
@@ -96,8 +104,22 @@ radio:
   # User-Agent sent to Radio Browser (str)
   user_agent: "szzl"
 
+mpd:
+  # MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; "password@host" in $MPD_HOST works) (str)
+  host: ""
+  # MPD TCP port (0: $MPD_PORT, then 6600) (int)
+  port: 0
+  # MPD password (empty: none, or the one in $MPD_HOST) (str)
+  password: ""
+  # seconds to wait for MPD to connect or answer (int)
+  timeout: 2
+  # how often the MPD panel reads MPD's status while it is open (int)
+  refresh_ms: 500
+  # how much the MPD panel's + and - change MPD's volume (int)
+  volume_step: 5
+
 plugins:
-  # load Lua plugins (bool)
+  # load plugins (Lua and Tallow) (bool)
   enabled: true
   # extra plugin directories (the config directory's plugins/ is always searched) (list)
   dirs: []
@@ -105,6 +127,14 @@ plugins:
   disabled: []
   # load only plugins whose SHA-256 was approved with `szzl plugins trust` (bool)
   require_trust: true
+  # unload a plugin whose calls fail this many times in a row (0: never) (int)
+  max_failures: 5
+  # instructions a Tallow plugin may run per call (0: no limit) (int)
+  tallow.max_steps: 10000000
+  # bytes a Tallow plugin's heap may grow to (0: no limit) (int)
+  tallow.max_memory: 67108864
+  # GIR functions Tallow plugins may call: Ns, Ns.* or Ns.function (empty: none) (list)
+  tallow.gir: []
 
 ipc:
   # listen on the control socket (bool)
@@ -116,11 +146,16 @@ mpris:
   # publish org.mpris.MediaPlayer2.szzl on the session bus (bool)
   enabled: true
 
+sandbox:
+  # confine szzl with its capability sandbox at start (false: run without it; --no-sandbox for one run) (bool)
+  enabled: true
+
 log:
   # the least severe message written to the log (enum:error|warning|info|debug)
   level: "info"
   # log file (empty: $XDG_STATE_HOME/szzl/szzl.log) (str)
   file: ""
+
 
 # Key bindings: a key name and the command line it runs. These are added
 # to (or replace) the defaults; "none" unbinds a key. `szzl commands` lists
@@ -131,7 +166,8 @@ keys:
   "C-p": player.prev
   # q: none
 
-# Per-plugin settings, read by plugins as szzl.settings.<name>.
+# Per-plugin settings, read by Lua plugins as szzl.settings and by Tallow
+# plugins as info.settings (szzl.setting(info, KEY, DEFAULT)).
 # plugins:
 #   settings:
 #     now-playing:
@@ -139,4 +175,7 @@ keys:
 #       format: "{artist} - {title}"
 #     auto-eq:
 #       default: flat
+#     now-playing-tlw:
+#       file: "~/.cache/szzl/now-playing.txt"
+#       format: "{artist} - {title}"
 #+end_src

@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ui.vis.vis: the motion (springs, peaks, beats, sparks) and the drawing */
+import szzl.theme.theme as TH;
+import szzl.ui.screen as SC;
+import szzl.ui.vis.vis as VIS;
+
+/* 64 bands: a loud bass end falling off toward the treble, scaled by `k` */
+fn bands(k: f64) -> own [f64] {
+	var out: [f64] = [];
+	for i in 0..64 {
+		out.push(k * (1.0 - i as f64 / 80.0));
+	}
+	return out;
+}
+
+/* run the Fx through `frames` more frames of 1/60 s with the same bands */
+fn run(fx: own VIS.Fx, b: [f64], n: i64, frames: i64) -> own VIS.Fx {
+	var t0 = fx.last_us;
+	if t0 == 0 {
+		t0 = 1000000;
+	}
+	var f = fx;
+	for i in 0..frames {
+		f = VIS.step(f, b, n, t0 + (i + 1) * 16667, 100, true);
+	}
+	return f;
+}
+
+test "modes cycle with pop first; slots follow the width" {
+	assert(VIS.builtin_names()[0] == "pop");
+	assert(VIS.next_name("pop", []) == "bars");
+	assert(VIS.next_name("none", ["blob".dup()]) == "blob");
+	assert(VIS.next_name("nope", []) == "pop");
+	assert(VIS.is_builtin("pop") && !VIS.is_builtin("blob"));
+	assert(VIS.slots("bars", 80) == 80);
+	/* pop at 80 columns: 1-wide bars with a gap, mirrored about the centre */
+	assert(VIS.slots("pop", 80) == 20);
+	assert(VIS.slots("pop", 120) == 20);
+	assert(VIS.slots("pop", 0) == 0);
+}
+
+test "bars spring up past the mark, and the caps are flung above them" {
+	var fx = run(VIS.new(), bands(0.6), 20, 4);
+	assert(fx.levels.len() == 20);
+	var over = false;
+	var flung = false;
+	for _ in 0..30 {
+		fx = run(fx, bands(0.6), 20, 1);
+		if fx.levels[0] > 0.92 {
+			over = true;
+		}
+		if fx.peaks[0] > fx.levels[0] + 0.01 {
+			flung = true;
+		}
+	}
+	assert(over);
+	assert(flung);
+	assert(VIS.busy(fx));
+}
+
+test "silence settles everything back to rest" {
+	var fx = run(VIS.new(), bands(0.8), 20, 30);
+	fx = run(fx, [], 20, 400);
+	assert(!VIS.busy(fx));
+	for l in fx.levels {
+		assert(l < 0.002);
+	}
+	assert(fx.sparks.len() == 0);
+}
+
+test "a kick after quiet is a beat: flash, colour shift and sparks" {
+	var fx = run(VIS.new(), bands(0.15), 20, 60);
+	assert(fx.beat < 0.05);
+	let hue = fx.hue;
+	fx = run(fx, bands(0.95), 20, 1);
+	assert(fx.beat > 0.3);
+	assert(fx.hue > hue);
+	fx = run(fx, bands(0.95), 20, 3);
+	assert(fx.sparks.len() > 0);
+	/* without sparks asked for, none are made */
+	var calm = run(VIS.new(), bands(0.15), 20, 60);
+	calm.show_sparks = false;
+	calm = run(calm, bands(0.95), 20, 4);
+	assert(calm.sparks.len() == 0);
+}
+
+test "the step is a pure function of its inputs" {
+	let a = run(VIS.new(), bands(0.7), 20, 20);
+	let b = run(VIS.new(), bands(0.7), 20, 20);
+	assert(a.levels.len() == b.levels.len());
+	for i, l in a.levels {
+		assert(l == b.levels[i]);
+	}
+	assert(a.sparks.len() == b.sparks.len());
+}
+
+test "every mode draws; pop puts the bass in the middle" {
+	let th = TH.builtin();
+	let fx = run(VIS.new(), bands(0.7), VIS.slots("pop", 41), 20);
+	var f = SC.blank(41, 8, true, -1, -1);
+	f = VIS.draw(f, th, "pop", fx, 0, 0, 41, 8, -1);
+	let rows = SC.dump(f).split("\n");
+	assert(rows[7].contains("█"));
+	/* the middle bar stands taller than the outermost */
+	var mid = 0;
+	var edge = 0;
+	for y in 0..8 {
+		if f.ch[y * 41 + 20] == "█" {
+			mid += 1;
+		}
+		if f.ch[y * 41 + 1] == "█" {
+			edge += 1;
+		}
+	}
+	assert(mid > edge);
+	for mode in ["bars".dup(), "mirror".dup(), "wave".dup(), "dots".dup()] {
+		let mf = run(VIS.new(), bands(0.7), 40, 20);
+		var g = SC.blank(40, 6, true, -1, -1);
+		g = VIS.draw(g, th, mode, mf, 0, 0, 40, 6, -1);
+		assert(SC.dump(g).trim().len() > 0);
+	}
+	var off = SC.blank(40, 6, true, -1, -1);
+	off = VIS.draw(off, th, "none", fx, 0, 0, 40, 6, -1);
+	assert(SC.dump(off).trim().len() == 0);
+}

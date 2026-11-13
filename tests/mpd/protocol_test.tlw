@@ -1,0 +1,84 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.mpd.protocol: quoting, answers, songs, the status and where MPD is */
+import szzl.mpd.protocol as MP;
+
+test "arguments are quoted and escaped" {
+	assert(MP.quote("a b") == "\"a b\"");
+	assert(MP.quote("say \"hi\"\\") == "\"say \\\"hi\\\"\\\\\"");
+	assert(MP.command_line("status", []) == "status\n");
+	assert(MP.command_line("add", ["Rush/01 Tom Sawyer.mp3".dup()]) == "add \"Rush/01 Tom Sawyer.mp3\"\n");
+}
+
+test "the greeting and the end of an answer" {
+	assert(MP.greeting_version("OK MPD 0.24.0") == "0.24.0");
+	assert(MP.greeting_version("SSH-2.0-OpenSSH") == "");
+	assert(MP.is_end("OK"));
+	assert(MP.is_end("ACK [50@0] {play} No such song"));
+	assert(!MP.is_end("volume: 50"));
+	assert(MP.ack_text("ACK [50@0] {play} No such song") == "No such song (play)");
+	assert(MP.ack_text("ACK [5@0] {} unknown command \"x\"") == "unknown command \"x\"");
+}
+
+test "a status answer becomes fields" {
+	let r = MP.parse_reply(["volume: 40".dup(), "repeat: 1".dup(), "random: 0".dup(), "single: oneshot".dup(),
+		"state: play".dup(), "song: 3".dup(), "elapsed: 61.250".dup(), "duration: 296.500".dup(), "OK".dup()]);
+	assert(r.ok);
+	let st = MP.fields(r);
+	assert(MP.state(st) == "play");
+	assert(MP.volume(st) == 40);
+	assert(MP.flag(st, "repeat"));
+	assert(!MP.flag(st, "random"));
+	assert(MP.flag(st, "single"));
+	assert(MP.elapsed_ms(st) == 61250);
+	assert(MP.duration_ms(st) == 296500);
+	assert(MP.song_pos(st) == 3);
+	assert(MP.volume({}) == -1);
+	assert(MP.song_pos({}) == -1);
+}
+
+test "an ACK is a failed reply" {
+	let r = MP.parse_reply(["ACK [2@0] {setvol} Number expected".dup()]);
+	assert(!r.ok);
+	assert(r.error == "Number expected (setvol)");
+}
+
+test "playlistinfo becomes songs, a new one at each file" {
+	let r = MP.parse_reply(["file: Rush/01 Tom Sawyer.mp3".dup(), "Artist: Rush".dup(), "Title: Tom Sawyer".dup(),
+		"Album: Moving Pictures".dup(), "duration: 276.000".dup(), "Pos: 0".dup(), "Id: 1".dup(),
+		"file: http://radio.example/stream".dup(), "Name: Example FM".dup(), "Pos: 1".dup(), "Id: 7".dup(),
+		"file: Misc/untagged.flac".dup(), "Time: 12".dup(), "Pos: 2".dup(), "Id: 9".dup(), "OK".dup()]);
+	let ss = MP.songs(r);
+	assert(ss.len() == 3);
+	assert(ss[0].artist == "Rush");
+	assert(ss[0].duration_ms == 276000);
+	assert(ss[0].pos == 0 && ss[0].id == 1);
+	assert(MP.song_line(ss[0]) == "Rush - Tom Sawyer");
+	assert(ss[1].pos == 1);
+	assert(MP.song_line(ss[1]) == "http://radio.example/stream");
+	assert(ss[2].duration_ms == 12000);
+	assert(MP.song_line(ss[2]) == "untagged.flac");
+	assert(MP.songs(MP.parse_reply(["OK".dup()])).len() == 0);
+}
+
+test "volume arguments move or set, clamped" {
+	assert(MP.volume_after(50, "+5") == 55);
+	assert(MP.volume_after(50, "-60") == 0);
+	assert(MP.volume_after(98, "+5") == 100);
+	assert(MP.volume_after(50, "30") == 30);
+	assert(MP.volume_after(50, "loud") == -1);
+}
+
+test "where MPD is: config first, then MPD_HOST / MPD_PORT, then localhost:6600" {
+	let d = MP.target("", 0, "", "", "", "/home/u");
+	assert(d.host == "localhost" && d.port == 6600 && !d.socket && d.password == "");
+	assert(MP.describe(d) == "localhost:6600");
+	let e = MP.target("", 0, "", "secret@music.lan", "6601", "/home/u");
+	assert(e.host == "music.lan" && e.port == 6601 && e.password == "secret");
+	let c = MP.target("box", 7000, "pw", "other@x", "1", "/home/u");
+	assert(c.host == "box" && c.port == 7000 && c.password == "pw");
+	let s = MP.target("~/.mpd/socket", 0, "", "", "", "/home/u");
+	assert(s.socket && s.host == "/home/u/.mpd/socket");
+	assert(MP.describe(s) == "/home/u/.mpd/socket");
+	let a = MP.target("", 0, "", "@mpd", "x", "/home/u");
+	assert(a.host == "@mpd" && a.port == 6600);
+}

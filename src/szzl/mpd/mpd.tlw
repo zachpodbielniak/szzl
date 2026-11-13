@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.mpd.mpd - MPD as the App sees it: where it is (mpd.* keys and
+ * $MPD_HOST / $MPD_PORT), sending it commands for the mpd.* commands
+ * (szzl.core.builtin) and keeping the MPD panel's copy of its state up
+ * to date (szzl.mpd.client.refresh). The panel itself is the "mpd"
+ * overlay (szzl.ui.overlays.overlays, `M`).
+ */
+module szzl.mpd.mpd;
+
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.ipc.protocol as PR;
+import szzl.mpd.client as MPDC;
+import szzl.mpd.protocol as MP;
+
+/* where MPD is, from the config and the environment */
+target :: A.App -> own MP.Target
+target(app) {
+	let home = getenv("HOME") ?? "";
+	return MP.target(C.get(app.cfg, "mpd.host"), C.get_int(app.cfg, "mpd.port"), C.get(app.cfg, "mpd.password"),
+		getenv("MPD_HOST") ?? "", getenv("MPD_PORT") ?? "", home);
+}
+
+/* read MPD's state for the panel now, and schedule the next read */
+poll :: A.App -> ()
+poll(app) {
+	let now = A.now_us();
+	MPDC.refresh(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), now);
+	var every = C.get_int(app.cfg, "mpd.refresh_ms");
+	if every < 50 {
+		every = 50;
+	}
+	app.mpd_next_poll = now + every * 1000;
+	app.dirty = true;
+}
+
+/*
+ * send: run one MPD command (name and unquoted arguments) and read the
+ * state again. Returns "" or "error: ..." as commands do.
+ */
+send :: A.App -> str -> [str] -> own str
+send(app, name, args) {
+	match MPDC.request(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), A.now_us(), name, args) {
+		ok r => {
+			if !r.ok {
+				return "error: mpd: ${r.error}";
+			}
+		}
+		err e => return "error: mpd: ${e.message}",
+	}
+	poll(app);
+	return "".dup();
+}
+
+/* the status, read fresh (an error when MPD cannot be reached) */
+fresh :: A.App -> own str
+fresh(app) {
+	poll(app);
+	if app.mpd.error.len() > 0 {
+		return "error: mpd: ${app.mpd.error}";
+	}
+	return "".dup();
+}
+
+/* MPD's state as a JSON object (`mpd.status`) */
+pure status_json :: A.App -> own str
+status_json(app) {
+	var m: {str: str} = {};
+	m["server"] = app.mpd.where_.dup();
+	m["version"] = app.mpd.version.dup();
+	m["connected"] = "${MPDC.connected(app.mpd)}";
+	for k in app.mpd.status.keys() {
+		m[k] = (app.mpd.status[k] ?? "").dup();
+	}
+	let s = app.mpd.current;
+	if s.pos >= 0 {
+		m["song.file"] = s.file.dup();
+		m["song.title"] = s.title.dup();
+		m["song.artist"] = s.artist.dup();
+		m["song.album"] = s.album.dup();
+		m["song.pos"] = "${s.pos}";
+	}
+	if app.mpd.error.len() > 0 {
+		m["error"] = app.mpd.error.dup();
+	}
+	return PR.map_json(m);
+}
+
+/* the queue position a command acts on: its argument, or the panel's cursor */
+pure position :: A.App -> [str] -> i64
+position(app, args) {
+	if args.len() > 0 {
+		return args[0].parse_i64() ?? -1;
+	}
+	if app.ui.overlay == "mpd" && app.ui.item_cursor < app.mpd.queue.len() {
+		return app.ui.item_cursor;
+	}
+	return -1;
+}

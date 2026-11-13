@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage keys
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -86,6 +86,7 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | =o= | =ui.prompt queue.add Add path or URL= | asks "Add path or URL", then runs queue.add with the answer |
 | =w= | =ui.prompt queue.save Save queue as= | asks "Save queue as", then runs queue.save with the answer |
 | =i= | =ui.info= | details of the selected or playing track |
+| =M= | =ui.mpd= | the MPD panel ([[file:mpd.org][MPD]]) |
 | =/= | =ui.search= | filter the current list as you type |
 | =:= =C-k= | =ui.palette= | the command line (tab completes) |
 | =?= | =ui.help= | keys and commands |
@@ -95,6 +96,22 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | Keys | Command line | Does |
 |------+--------------+------|
 | =q= =C-c= | =app.quit= | quit szzl |
+
+** In the MPD panel
+While the MPD panel (=M=) is open, keys drive MPD instead of szzl's player; each runs an =mpd.*= command ([[file:mpd.org][MPD]]). They are fixed, like the other overlays' keys.
+| Keys | Command line | Does |
+|------+--------------+------|
+| =j= =k= =g= =G= arrows, =C-d= =C-u= | | move over MPD's queue |
+| =space= | =mpd.toggle= | play or pause |
+| =enter= =l= | =mpd.play= | play the selected song |
+| =n= =>= / =p= =<= | =mpd.next= / =mpd.prev= | next / previous song |
+| =s= | =mpd.stop= | stop |
+| =+= === / =-= | =mpd.volume +5= / =mpd.volume -5= | MPD's volume, by =mpd.volume_step= |
+| =right= / =left= | =mpd.seek +5= / =mpd.seek -5= | seek by =audio.seek_step= (six times that with Shift) |
+| =z= =r= =y= =c= | =mpd.random= =mpd.repeat= =mpd.single= =mpd.consume= | toggle MPD's modes |
+| =x= =delete= | =mpd.delete= | remove the selected song from MPD's queue |
+| =R= | =mpd.connect= | reconnect |
+| =esc= =q= =M= | | close the panel |
 
 * Key names
 :PROPERTIES:

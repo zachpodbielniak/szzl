@@ -33,12 +33,20 @@ playback:
 ui:
   # theme name (a file name in a themes directory, without .yaml) (str)
   theme: "catppuccin-mocha"
-  # visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer (str)
-  visualizer: "bars"
+  # visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer (str)
+  visualizer: "pop"
+  # draw falling peak caps above the bars (pop, bars, mirror) (bool)
+  vis_peaks: true
+  # throw sparks off the bars on a beat (pop) (bool)
+  vis_sparks: true
+  # brighten and shift the colours on a beat (pop, bars, mirror) (bool)
+  vis_flash: true
+  # visualizer gain in percent, before the automatic level (25-400) (int)
+  vis_gain: 100
   # height of the visualizer in rows (int)
   vis_rows: 6
   # frames per second while playing (redraws are skipped when nothing changed) (int)
-  fps: 30
+  fps: 60
   # show the signal-chain side pane (bool)
   side_pane: true
   # width of the side pane in columns (int)
@@ -75,6 +83,20 @@ radio:
   country: ""
   # User-Agent sent to Radio Browser (str)
   user_agent: "szzl"
+
+mpd:
+  # MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; "password@host" in $MPD_HOST works) (str)
+  host: ""
+  # MPD TCP port (0: $MPD_PORT, then 6600) (int)
+  port: 0
+  # MPD password (empty: none, or the one in $MPD_HOST) (str)
+  password: ""
+  # seconds to wait for MPD to connect or answer (int)
+  timeout: 2
+  # how often the MPD panel reads MPD's status while it is open (int)
+  refresh_ms: 500
+  # how much the MPD panel's + and - change MPD's volume (int)
+  volume_step: 5
 
 plugins:
   # load plugins (Lua and Tallow) (bool)
@@ -113,6 +135,7 @@ log:
   level: "info"
   # log file (empty: $XDG_STATE_HOME/szzl/szzl.log) (str)
   file: ""
+
 
 # Key bindings: a key name and the command line it runs. These are added
 # to (or replace) the defaults; "none" unbinds a key. `szzl commands` lists

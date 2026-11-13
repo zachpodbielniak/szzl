@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl configuration reference
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -197,15 +197,67 @@ ui:
 
 *** ui.visualizer
 - Type :: =str=
-- Default :: =bars=
+- Default :: =pop= (=bars= before 0.2.3)
 - Values :: any text
 - Since :: 0.1.0
 
-Visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer. Plugin visualizers registered with szzl.visualizer() are also valid names.
+Visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer. Plugin visualizers registered with szzl.visualizer() are also valid names ([[file:../usage/visualizer.org][visualizer]]).
 
 #+begin_src yaml
 ui:
   visualizer: mirror
+#+end_src
+
+*** ui.vis_peaks
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Draw falling peak caps above the bars (pop, bars, mirror). A cap is flung up when its bar pushes it and falls back with gravity.
+
+#+begin_src yaml
+ui:
+  vis_peaks: false
+#+end_src
+
+*** ui.vis_sparks
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Throw sparks off the bars on a beat (pop). Off saves a little drawing over slow links.
+
+#+begin_src yaml
+ui:
+  vis_sparks: false
+#+end_src
+
+*** ui.vis_flash
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Brighten and shift the colours on a beat (pop, bars, mirror). Off keeps the theme's spectrum gradient by height only.
+
+#+begin_src yaml
+ui:
+  vis_flash: false
+#+end_src
+
+*** ui.vis_gain
+- Type :: =int=
+- Default :: =100=
+- Values :: an integer
+- Since :: 0.2.3
+
+Visualizer gain in percent, applied to the bands before the automatic level; clamped to 25..400. Raise it when quiet passages barely move the bars, lower it when everything sits at the top.
+
+#+begin_src yaml
+ui:
+  vis_gain: 150
 #+end_src
 
 *** ui.vis_rows
@@ -223,7 +275,7 @@ ui:
 
 *** ui.fps
 - Type :: =int=
-- Default :: =30=
+- Default :: =60= (=30= before 0.2.3)
 - Values :: an integer
 - Since :: 0.1.0
 
@@ -231,7 +283,7 @@ Frames per second while playing (redraws are skipped when nothing changed). Clam
 
 #+begin_src yaml
 ui:
-  fps: 60
+  fps: 30
 #+end_src
 
 *** ui.side_pane
@@ -450,6 +502,91 @@ User-Agent sent to Radio Browser. Set on the shared libsoup session, so plugin h
 #+begin_src yaml
 radio:
   user_agent: "szzl/0.1"
+#+end_src
+
+* mpd: Music Player Daemon
+:PROPERTIES:
+:CUSTOM_ID: mpd
+:END:
+Where szzl finds MPD and how the MPD panel follows it ([[file:../usage/mpd.org][MPD]]).
+
+*** mpd.host
+- Type :: =str=
+- Default :: empty
+- Values :: any text
+- Since :: 0.2.3
+
+MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; "password@host" in $MPD_HOST works). A value starting with =/= or =~= is a Unix socket.
+
+#+begin_src yaml
+mpd:
+  host: ~/.config/mpd/socket
+#+end_src
+
+*** mpd.port
+- Type :: =int=
+- Default :: =0=
+- Values :: an integer
+- Since :: 0.2.3
+
+MPD TCP port (0: $MPD_PORT, then 6600). Ignored for a Unix socket.
+
+#+begin_src yaml
+mpd:
+  host: music.lan
+  port: 6601
+#+end_src
+
+*** mpd.password
+- Type :: =str=
+- Default :: empty
+- Values :: any text
+- Since :: 0.2.3
+
+MPD password (empty: none, or the one in $MPD_HOST), sent with MPD's =password= command after connecting.
+
+#+begin_src yaml
+mpd:
+  password: hunter2
+#+end_src
+
+*** mpd.timeout
+- Type :: =int=
+- Default :: =2=
+- Values :: an integer
+- Since :: 0.2.3
+
+Seconds to wait for MPD to connect or answer (at least 1). After a failed connect szzl waits three seconds before trying again.
+
+#+begin_src yaml
+mpd:
+  timeout: 5
+#+end_src
+
+*** mpd.refresh_ms
+- Type :: =int=
+- Default :: =500=
+- Values :: an integer
+- Since :: 0.2.3
+
+How often the MPD panel reads MPD's status while it is open, in milliseconds (at least 50). Nothing is read while the panel is closed.
+
+#+begin_src yaml
+mpd:
+  refresh_ms: 250
+#+end_src
+
+*** mpd.volume_step
+- Type :: =int=
+- Default :: =5=
+- Values :: an integer
+- Since :: 0.2.3
+
+How much the MPD panel's =+= and =-= (and =mpd.volume= without an argument) change MPD's volume.
+
+#+begin_src yaml
+mpd:
+  volume_step: 2
 #+end_src
 
 * plugins: Lua and Tallow plugins
