@@ -274,6 +274,11 @@ prepare(app) {
 	if l.overlays && app.ui.overlay == "mpd" {
 		app.ui.items = OV.mpd_lines(app);
 	}
+	/* the overlay's list window follows its cursor, moving only when the cursor would leave it */
+	let orows = OV.list_rows(app, app.screen.w, app.screen.h);
+	if l.overlays && orows > 0 {
+		app.ui.item_scroll = US.scroll_for(app.ui.item_cursor, app.ui.item_scroll, orows);
+	}
 	let now = A.now_us();
 	var rows: [str] = [];
 	if l.vis_h > 0 && !VIS.is_builtin(app.vis) {

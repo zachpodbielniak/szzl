@@ -9,6 +9,7 @@ import szzl.ui.keymap as KM;
 import szzl.ui.state as US;
 import szzl.ui.render as R;
 import szzl.ui.screen as SC;
+import szzl.mpd.protocol as MP;
 
 fn app_() -> own A.App {
 	let app = A.new(C.defaults());
@@ -183,4 +184,52 @@ test "a click on the full-screen button runs ui.zen; the wheel moves the cursor"
 	app.ui.items = ["a".dup(), "b".dup(), "c".dup(), "d".dup(), "e".dup()];
 	type_(app, ["wheel-down"]);
 	assert(app.ui.item_cursor == 3);
+}
+
+test "the MPD panel scrolls only when the cursor would leave it; going up moves the cursor first" {
+	let app = app_();
+	app.screen = SC.new(100, 30);
+	app.mpd.status["state"] = "play".dup();
+	for i in 0..60 {
+		app.mpd.queue.push(MP.Song { pos = i, id = i, file = "song${i}.flac".dup(), title = "Song ${i}".dup(),
+			artist = "Band".dup(), album = "".dup(), duration_ms = 60000 });
+	}
+	US.open(app.ui, "mpd");
+	R.prepare(app);
+	type_(app, ["G"]);
+	R.prepare(app);
+	let bottom_scroll = app.ui.item_scroll;
+	assert(bottom_scroll > 0);
+	let before = SC.dump(R.frame(app, R.Inputs { now = 0, vis_rows = [] }));
+	/* one step up: same window, the cursor moves */
+	type_(app, ["k"]);
+	R.prepare(app);
+	assert(app.ui.item_scroll == bottom_scroll);
+	let after = SC.dump(R.frame(app, R.Inputs { now = 0, vis_rows = [] }));
+	assert(before.contains("Band - Song ${bottom_scroll}") && after.contains("Band - Song ${bottom_scroll}"));
+	/* the wheel up to the window's top row, then one more: only now the window moves */
+	for _ in 0..(59 - bottom_scroll - 1) {
+		type_(app, ["k"]);
+		R.prepare(app);
+	}
+	assert(app.ui.item_cursor == bottom_scroll);
+	assert(app.ui.item_scroll == bottom_scroll);
+	type_(app, ["wheel-up"]);
+	R.prepare(app);
+	assert(app.ui.item_cursor == bottom_scroll - 3);
+	assert(app.ui.item_scroll == bottom_scroll - 3);
+}
+
+test "list overlays keep their window too" {
+	let app = app_();
+	app.screen = SC.new(100, 30);
+	US.open(app.ui, "help");
+	R.prepare(app);
+	type_(app, ["G"]);
+	R.prepare(app);
+	let sc = app.ui.item_scroll;
+	assert(sc > 0);
+	type_(app, ["k", "k"]);
+	R.prepare(app);
+	assert(app.ui.item_scroll == sc);
 }
