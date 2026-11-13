@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development build
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-12T23:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -67,3 +67,9 @@ Both ways link the shared libtallow-rt (until 0.1.1 the tree's static =libtallow
 
 * C helpers
 =src/c/*.h= are included by the generated C through =extern include=; =-Isrc/c= is in =CFLAGS=. They are static (the program is one translation unit). See [[file:tallow-gaps.org][Tallow gaps]].
+
+* Editor setup
+:PROPERTIES:
+:CUSTOM_ID: editor
+:END:
+The language server (=tallow lsp=, tallow 0.26) resolves imports the way the build does only when it knows szzl's search path: =src/=, the generated modules in =build/release/gen/= (=szzl.core.build_info=) and the generated YamlGlib GIR in =build/gir/=. The repository's =.dir-locals.el= sets them for Emacs (=tallow-include-dirs= and =tallow-gir-dirs=, read by tallow-mode, which passes them to the server as =includeDirs= and =TALLOW_GIR_PATH= and to the =tallow= CLI commands as =-I= and =TALLOW_GIR_PATH=); paths are relative to the project root. Run =make= once so =build/= exists. Other editors pass the same values: =initializationOptions= ={"includeDirs": ["src", "build/release/gen"]}= and the server's environment =TALLOW_GIR_PATH=build/gir=.
