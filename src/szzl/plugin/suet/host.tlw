@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
  * szzl.plugin.suet.host - the Tallow runtime for plugins: a plugin is a
- * Tallow program on libtallow-suet (tallow 0.23), one VM per plugin.
+ * Tallow program on libtallow-suet (tallow 0.23, 0.25.1), one VM per plugin.
  *
  * szzl registers the `szzl` module (data/plugin-api/szzl.tlw, embedded as
  * szzl.plugin.suet.api_source) and binds its extern fns to
@@ -16,8 +16,13 @@
  *                         stateful and szzl passes the State first to
  *                         every call below and keeps what they return
  *   on_event(ev)          each event it listens to, and its HTTP replies
- *   on_command(name, args)  its commands (stateful: a (State, str) result)
+ *   on_command(name, args)  its commands (stateful: a (State, str) result,
+ *                         taken apart in the VM: the State never leaves it)
  *   visualize(name, w, h, bands), search(source, query)
+ *
+ * Each entry point's signature is checked right after loading
+ * (tallow_suet_get_function_signature, tallow 0.25.1): a plugin with a
+ * wrong one does not load, and the error names the signature expected.
  *
  * A VM cannot be entered while it runs (a host function calling back into
  * the plugin that called it is BUSY in libtallow-suet): events that
@@ -131,6 +136,18 @@ fn push_pending_c(vm: Suet, ev: str) = inline c (vm, ev) -> () {
 	szzl_suet_push_pending(vm, ev);
 }
 
+/* a function's types: its result first, then its parameters; [] when the plugin has no such function */
+fn signature_c(vm: Suet, name: str) -> own [str] = inline c (vm, name) -> own [str] {
+	gchar **types = szzl_suet_signature(vm, name);
+	GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
+	guint i;
+
+	for (i = 0; types[i] != NULL; i++)
+		g_ptr_array_add(out, types[i]);
+	g_free(types);
+	return out;
+}
+
 fn take_pending_c(vm: Suet) -> own [str] = inline c (vm) -> own [str] {
 	gchar **evs = szzl_suet_take_pending(vm);
 	GPtrArray *out = g_ptr_array_new_with_free_func(g_free);
@@ -140,6 +157,157 @@ fn take_pending_c(vm: Suet) -> own [str] = inline c (vm) -> own [str] {
 		g_ptr_array_add(out, evs[i]);
 	g_free(evs);
 	return out;
+}
+
+/* ---- entry point signatures ---- */
+
+/* the functions szzl calls by name, in the order their signatures are checked */
+pure entry_points :: () -> own [str]
+entry_points() = ["manifest".dup(), "init".dup(), "on_event".dup(), "on_command".dup(), "visualize".dup(),
+	"search".dup()]
+
+/*
+ * the types an entry point must have: its result first ("*": any), then
+ * its parameters; `st` is the plugin's State type (init's result), ""
+ * for a stateless plugin
+ */
+pure want :: str -> str -> own [str]
+want(name, st) {
+	var out: [str] = [];
+	if name == "manifest" {
+		return ["Manifest".dup(), "Info".dup()];
+	} else if name == "init" {
+		return ["*".dup(), "Info".dup()];
+	} else if name == "on_event" {
+		if st.len() > 0 {
+			out.push(st.dup());
+		} else {
+			out.push("*".dup());
+		}
+		if st.len() > 0 {
+			out.push(st.dup());
+		}
+		out.push("Event".dup());
+	} else if name == "on_command" {
+		if st.len() > 0 {
+			out.push("(${st}, str)");
+		} else {
+			out.push("str".dup());
+		}
+		if st.len() > 0 {
+			out.push(st.dup());
+		}
+		out.push("str".dup());
+		out.push("[str]".dup());
+	} else if name == "visualize" {
+		out.push("[str]".dup());
+		if st.len() > 0 {
+			out.push(st.dup());
+		}
+		out.push("str".dup());
+		out.push("i64".dup());
+		out.push("i64".dup());
+		out.push("[f64]".dup());
+	} else if name == "search" {
+		out.push("[Item]".dup());
+		if st.len() > 0 {
+			out.push(st.dup());
+		}
+		out.push("str".dup());
+		out.push("str".dup());
+	}
+	return out;
+}
+
+/* how an entry point must be written, for the error */
+pure expected :: str -> str -> own str
+expected(name, st) {
+	let s = match st.len() > 0 {
+		true => "s: own ${st}, ".dup(),
+		false => "".dup(),
+	};
+	let sb = match st.len() > 0 {
+		true => "s: ${st}, ".dup(),
+		false => "".dup(),
+	};
+	if name == "manifest" {
+		return "fn manifest(info: szzl.Info) -> own szzl.Manifest".dup();
+	} else if name == "init" {
+		return "fn init(info: szzl.Info) -> own State".dup();
+	} else if name == "on_event" {
+		if st.len() > 0 {
+			return "fn on_event(${s}ev: szzl.Event) -> own ${st}";
+		}
+		return "fn on_event(ev: szzl.Event)".dup();
+	} else if name == "on_command" {
+		if st.len() > 0 {
+			return "fn on_command(${s}name: str, args: [str]) -> own (${st}, str)";
+		}
+		return "fn on_command(name: str, args: [str]) -> own str".dup();
+	} else if name == "visualize" {
+		return "fn visualize(${sb}name: str, w: i64, h: i64, bands: [f64]) -> own [str]";
+	}
+	return "fn search(${sb}source: str, query: str) -> own [szzl.Item]";
+}
+
+/* the signature as written, from its types (result first) */
+pure written :: str -> [str] -> own str
+written(name, sig) {
+	if sig.len() == 0 {
+		return "no ${name}";
+	}
+	var ps: [str] = [];
+	for i in 1..sig.len() {
+		ps.push(sig[i].dup());
+	}
+	return "${name}(${ps.join(", ")}) -> ${sig[0]}";
+}
+
+/*
+ * why entry point `name` with types `sig` (result first) does not fit a
+ * plugin whose State is `st` ("" when stateless); "" when it fits. init
+ * must return something: that is the State.
+ */
+pure signature_problem :: str -> str -> [str] -> own str
+signature_problem(name, st, sig) {
+	let w = want(name, st);
+	var ok = w.len() > 0 && sig.len() == w.len();
+	if ok {
+		for i in 0..w.len() {
+			if w[i] != "*" && w[i] != sig[i] {
+				ok = false;
+			}
+		}
+	}
+	if ok && name == "init" && sig[0] == "()" {
+		ok = false;
+	}
+	if ok {
+		return "".dup();
+	}
+	return "${name} must be `${expected(name, st)}`, not `${written(name, sig)}`";
+}
+
+/* every entry point the loaded plugin defines checked against what szzl calls; the problems, one per line */
+fn check_signatures(vm: Suet) -> own str {
+	var st = "".dup();
+	if has(vm, "init") {
+		let sig = signature_c(vm, "init");
+		if sig.len() > 0 && sig[0] != "()" {
+			st = sig[0].dup();
+		}
+	}
+	var problems: [str] = [];
+	for name in entry_points() {
+		if !has(vm, name) {
+			continue;
+		}
+		let p = signature_problem(name, st, signature_c(vm, name));
+		if p.len() > 0 {
+			problems.push(p);
+		}
+	}
+	return problems.join("; ");
 }
 
 /* ---- starting ---- */
@@ -227,6 +395,11 @@ run_file(vm, path, info_text) {
 	let problem = load_c(vm, path);
 	if problem.len() > 0 {
 		fail(problem);
+	}
+	/* a wrong entry point is reported now, not as an ARGS error at its first call */
+	let bad = check_signatures(vm);
+	if bad.len() > 0 {
+		fail(bad);
 	}
 	let args = CD.tuple([info_text.dup()]);
 	if has(vm, "manifest") {

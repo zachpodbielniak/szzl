@@ -20,7 +20,7 @@ A Tallow plugin has the same abilities as a Lua plugin (events, commands, keys, 
 | =visualize(s, name, w, h, bands)= | each frame of one of its visualizers | =own [str]=: =h= rows |
 | =search(s, source, query)= | for each search of one of its sources | =own [szzl.Item]= |
 
-All are optional. szzl keeps the =State= between calls (it never leaves the VM: libtallow-suet holds it as a =TallowSuetValue=) and passes it first to every call; a plugin without =init= is stateless and leaves the =s= parameter out everywhere. Effects (a status message, running a command, an HTTP request, a log line) go through the =extern fn=s of the =szzl= module, which szzl implements. The module's reference is [[file:tallow-api.org][Tallow plugin API]]; the Lua equivalents are in [[file:api.org][the plugin API]].
+All are optional. Each one the plugin defines is checked when it loads (tallow 0.25.1): with a parameter or result of the wrong type the plugin does not load, and the error names the signature szzl expects, e.g. =plugin x: on_event must be `fn on_event(s: own State, ev: szzl.Event) -> own State`, not `on_event(State, str) -> State`=. The =State= type is whatever =init= returns; =own= and =pure= do not matter. szzl keeps the =State= between calls (it never leaves the VM: libtallow-suet holds it as a =TallowSuetValue=) and passes it first to every call; a plugin without =init= is stateless and leaves the =s= parameter out everywhere. Effects (a status message, running a command, an HTTP request, a log line) go through the =extern fn=s of the =szzl= module, which szzl implements. The module's reference is [[file:tallow-api.org][Tallow plugin API]]; the Lua equivalents are in [[file:api.org][the plugin API]].
 
 * A first plugin
 =~/.config/szzl/plugins/counter.tlw=:
@@ -93,7 +93,7 @@ A stateful plugin's =on_event= takes the state and returns the next one. A faili
 Events that happen because of the plugin's own call (it ran =player.next= from a command, which changes the track) are delivered right after that call returns, in order: a VM cannot be entered while it runs.
 
 * Commands and keys
-=on_command(s, name, args)= runs every command of the plugin (=name= says which). A stateful plugin returns =(State, str)=: the new state and the command's result (="error: ..."= marks a failure, as for any command). A stateless one returns =own str=. For the =(State, str)= split the state crosses once through its GVariant form, so a stateful plugin with commands keeps a =State= of plain data (numbers, strings, lists, maps, structs, sums) — which a plugin state is anyway.
+=on_command(s, name, args)= runs every command of the plugin (=name= says which). A stateful plugin returns =(State, str)=: the new state and the command's result (="error: ..."= marks a failure, as for any command). A stateless one returns =own str=. szzl takes the pair apart inside the VM (tallow 0.25.1): the state stays there as it is, uncopied, so it may hold anything a Tallow value can, a function value included (until szzl 0.2.1 it crossed through its GVariant form and had to be plain data).
 
 Keys are bound by the manifest (=szzl.key(m, "F8", "counter.show")=) or at run time with =szzl.bind(key, line)=.
 
@@ -168,7 +168,7 @@ The VM runs with libtallow-suet's sandbox on. A plugin's permission header (a co
 | =io= | =fs.read:DIR= (the plugin's directory), =fs:DATA= (=$XDG_DATA_HOME/szzl/plugins/NAME=, created), =fs:P= for each entry of the =paths= header, =env= | =read_file=, =write_file=, =mkdir_p=, =glob=, =getenv= there |
 | =exec= | =exec= | =$(...)=, =run_command=, pipelines |
 | =net= | =net= | =szzl.http_get= (checked by szzl, as for Lua) |
-A request outside the grant fails: =read_file= and other fallible calls return an error value the plugin can handle (=sandbox: denied reading /etc/passwd (capability fs.read)=); one that cannot fail (=getenv= without =env=) ends the call with an error. The =paths= header is part of the file's text, so trusting the plugin approves its paths too; it only matters with =io=. GIR calls are refused unless =plugins.tallow.gir= lists them ([[file:../configuration/reference.org::#plugins][reference]]); a listed function still needs its capability. szzl's own process sandbox ([[file:../development/capabilities.org][capabilities]]) holds around all of it.
+A request outside the grant fails: =read_file= and other fallible calls return an error value the plugin can handle (=sandbox: denied reading /etc/passwd (capability fs.read)=); one that cannot fail (=getenv= without =env=) ends the call with an error. The =paths= header is part of the file's text, so trusting the plugin approves its paths too; it only matters with =io=. GIR calls are refused unless =plugins.tallow.gir= lists them (libtallow-suet's =restrict-gir=: an empty list is no GIR at all) ([[file:../configuration/reference.org::#plugins][reference]]); a listed function still needs its capability. szzl's own process sandbox ([[file:../development/capabilities.org][capabilities]]) holds around all of it.
 
 * Limits and failures
 Every call runs under =plugins.tallow.max_steps= instructions (counted from zero per call) and =plugins.tallow.max_memory= bytes of heap. A panic (an index out of range, =unwrap= of =none=, a failed =assert=), a limit or a denied request fails only that call: it is logged with the plugin's name, a command's result says ="error: ..."=, a visualizer shows the error as its row, and the state stays as before the call. szzl never stops for it. After =plugins.max_failures= failures in a row (5) the plugin is unloaded until =plugins.reload=, Lua plugins too.
@@ -178,7 +178,7 @@ Exactly as for Lua ([[file:sandbox-and-trust.org][sandbox and trust]]): a Tallow
 
 * Not possible (yet)
 - A plugin cannot run its own command, visualizer or source from inside one of its calls (=szzl.run("myplugin.cmd")= from =on_command= fails politely): the VM is busy. Events to it are queued instead.
-- No GObject handles or closures cross: a plugin keeps plain data.
+- No GObject handles or closures cross between a plugin and szzl: arguments and results are plain data (a plugin's own =State= stays in its VM and may hold anything).
 - =async=, =@gtype= classes, GIR callbacks and =inline= blocks are refused by suet; a plugin using them does not load ([[file:../development/tallow-gaps.org][Tallow gaps]]).
 
 Back to [[file:00_index.org][Plugins]].

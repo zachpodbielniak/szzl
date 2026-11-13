@@ -1,0 +1,25 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * tlw_badsig: a stateful Tallow plugin whose on_event takes the event as a
+ * string (it must take szzl.Event): szzl refuses it at load, naming the
+ * signature it expects (tests/plugin/suet_test.tlw).
+ */
+import szzl;
+
+struct State {
+	n: i64,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.command(szzl.on(szzl.manifest(), "*"), "badsig.count", "never registered", "");
+}
+
+pure fn init(info: szzl.Info) -> own State {
+	return State { n = 0 };
+}
+
+pure fn on_event(s: own State, ev: str) -> own State {
+	var st = s;
+	st.n += ev.len();
+	return st;
+}
