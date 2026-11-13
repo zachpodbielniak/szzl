@@ -39,7 +39,7 @@ The =Screen= is the shell's side: the Frame the terminal shows. =show(screen, f)
 | full | ≥ 60 columns and ≥ 16 rows | title bar, now playing, visualizer (=ui.vis_rows=, 25% of the height by default, at most half; the full-screen button in its corner), seek bar, list (+ side pane from 70 columns), status, hints |
 | compact | smaller | now playing, seek bar, list, status, hints |
 | minimal | < 20x6 | now playing, seek bar, status |
-| zen | =ui.zen= | visualizer, now playing, seek bar |
+| zen | =ui.zen= | title bar and now playing on top (from 6 rows; below that only now playing), the visualizer filling the rest; no seek bar |
 Overlays are drawn last, over everything: framed boxes centred on screen (help, themes, eq, info) or the palette's completions above the status line.
 
 * Widgets

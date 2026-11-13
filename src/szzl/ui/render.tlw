@@ -14,8 +14,8 @@
  *
  * Tiers: below 60x16 the visualizer and side pane go; below 40x8 only
  * the now-playing line, seek bar and status remain. `V` (ui.zen), or a
- * click on the button in the visualizer's corner, gives the whole screen
- * to the visualizer.
+ * click on the button in the visualizer's corner, gives the screen to
+ * the visualizer under just the title bar and the now-playing line.
  *
  * Functional core, imperative shell: layout() and frame() are pure, the
  * frame is a function of the App's state and the Inputs. draw() is the
@@ -116,10 +116,15 @@ pure layout :: A.App -> i64 -> i64 -> own Layout
 layout(app, w, h) {
 	var l = nothing(w, h);
 	if app.ui.zen {
-		l.vis_y = 0;
-		l.vis_h = h - 2;
-		l.now_y = h - 2;
-		l.seek_y = h - 1;
+		/* the title bar and the now-playing line on top (the time is on its right), the visualizer below */
+		var y = 0;
+		if h >= 6 {
+			l.header_y = 0;
+			y = 1;
+		}
+		l.now_y = y;
+		l.vis_y = y + 1;
+		l.vis_h = h - y - 1;
 		return l;
 	}
 	if h < 6 || w < 20 {

@@ -86,13 +86,17 @@ state(app) {
 	return "stopped".dup();
 }
 
-/* the now-playing text while following: "MPD · Artist - Title" */
+/* the now-playing text while following: "MPD · Artist · Title" (or the song line MPD has) */
 pure now_title :: A.App -> own str
 now_title(app) {
-	if app.mpd.current.pos < 0 {
+	let s = app.mpd.current;
+	if s.pos < 0 {
 		return "MPD".dup();
 	}
-	return "MPD · ${MP.song_line(app.mpd.current)}";
+	if s.artist.len() > 0 && s.title.len() > 0 {
+		return "MPD · ${s.artist} · ${s.title}";
+	}
+	return "MPD · ${MP.song_line(s)}";
 }
 
 /* MPD's song length in ms (0 for streams) */

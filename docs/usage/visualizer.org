@@ -36,7 +36,7 @@ The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung
 * Size and zen
 The visualizer takes =ui.vis_rows= of the screen: =25%= of the terminal's height by default (a number of rows works too), at most half, so it grows with the window.
 
-=V= (=ui.zen=) gives the whole screen to the visualizer with just the now-playing line and seek bar below; =V= or =esc= returns. The button in the visualizer's top-right corner (=⤢ full screen · V=, and =⤡ back · V= in zen) does the same with a click (=ui.mouse=); it also shows the key for those without a mouse. =pop= in zen is the intended way to watch it.
+=V= (=ui.zen=) gives the screen to the visualizer under two lines: the title bar (=♫ szzl  Sound-Zone Zen Loader= on the left, the queue length, modes and theme on the right) and the now-playing line with the time on its right (=MPD · Artist · Title= while following MPD). There is no seek bar in zen; =V= or =esc= returns. In a terminal under 6 rows only the now-playing line stays on top. The button in the visualizer's top-right corner (=⤢ full screen · V=, and =⤡ back · V= in zen) does the same with a click (=ui.mouse=); it also shows the key for those without a mouse. =pop= in zen is the intended way to watch it.
 
 * Cost
 While playing with a visualizer, every frame redraws (=ui.fps=, 60 by default), but the screen writes only the cells that changed. =vis.set none=, =ui.vis_sparks: false= or a lower =ui.fps= reduce work on slow terminals or over SSH.

@@ -118,12 +118,12 @@ test "the main screen follows MPD while szzl is stopped" {
 	app.mpd.shown_ms = 61500;
 	assert(MPD.following(app));
 	let f = SC.dump(R.frame(app, inp));
-	assert(f.contains("MPD · Rush - Tom Sawyer"));
+	assert(f.contains("MPD · Rush · Tom Sawyer"));
 	assert(f.contains("1:01 / 4:36"));
 	assert(f.contains("▶"));
 	/* paused: the pause glyph, still MPD */
 	app.mpd.status["state"] = "pause".dup();
-	assert(SC.dump(R.frame(app, inp)).contains("⏸ MPD · Rush"));
+	assert(SC.dump(R.frame(app, inp)).contains("⏸ MPD · Rush · Tom Sawyer"));
 	/* stopped MPD, or following off: szzl's own line again */
 	app.mpd.status["state"] = "stop".dup();
 	assert(!MPD.following(app));
@@ -185,8 +185,16 @@ test "the full-screen button sits in the visualizer's corner and in zen" {
 	let inp = R.Inputs { now = 0, vis_rows = [] };
 	assert(SC.dump(R.frame(app, inp)).contains("⤢ full screen · V"));
 	app.ui.zen = true;
-	let z = SC.dump(R.frame(app, inp));
-	assert(z.split("\n")[0].contains("⤡ back · V"));
+	let z = SC.dump(R.frame(app, inp)).split("\n");
+	/* zen: the title bar, the now-playing line, then the visualizer with the button in its corner */
+	assert(z[0].contains("Sound-Zone Zen Loader") && z[0].contains("queued"));
+	assert(z[1].contains("nothing playing"));
+	assert(z[2].contains("⤡ back · V"));
+	let zl = R.layout(app, 100, 30);
+	assert(zl.header_y == 0 && zl.now_y == 1 && zl.vis_y == 2 && zl.vis_h == 28 && zl.seek_y == -1);
+	/* a tiny terminal keeps the now-playing line on top */
+	let tl = R.layout(app, 40, 4);
+	assert(tl.header_y == -1 && tl.now_y == 0 && tl.vis_y == 1 && tl.vis_h == 3);
 	app.vis = "none".dup();
 	match R.zen_button(app, R.layout(app, 100, 30)) {
 		(x, y, w) => assert(w == 0),
