@@ -8,7 +8,8 @@
  *
  *   pop     centre-out bars, bass in the middle: springy bars, peak caps
  *           that hop when a bar slams into them, a flash and a colour
- *           shift on every beat, and sparks thrown off the bars
+ *           shift on every beat, sparks thrown off the bars and a
+ *           firework burst from the centre on strong kicks
  *   bars    eighth-block bars from the floor with peak caps
  *   mirror  bars growing up from the middle, with a dimmed reflection
  *   wave    a line through the levels
@@ -20,7 +21,20 @@
  * the next Fx: levels on a damped spring toward the bands (fast attack,
  * a little overshoot: the "pop"), peaks with gravity, an automatic level
  * so quiet tracks still fill the space, beat detection on the bass
- * energy, and the sparks. draw() is a pure function of the Fx.
+ * energy, and the particles. draw() is a pure function of the Fx.
+ *
+ * Particles (ui.vis_particles, ui.vis_sparks):
+ *
+ *   spark   thrown up off the tallest bars on a beat; a bright glyph
+ *           (✦ • ·) falling with gravity
+ *   ember   rising all the time from loud bars, swaying and fading
+ *   burst   a ring flung out from the centre on a strong kick (pop)
+ *   star    a faint background that twinkles and flares on beats
+ *           (computed from the clock, not stored)
+ *
+ * Embers, bursts, stars and every particle's trail are braille dots,
+ * 2x4 per cell, so they move smoothly between rows and columns; they
+ * draw only where no bar is.
  *
  * Plugins add more with szzl.visualizer(name, fn(w, h, bands) -> rows).
  */
@@ -30,13 +44,27 @@ import tallow.math as M;
 import szzl.theme.theme as TH;
 import szzl.ui.screen as SC;
 
-/* a spark: position (x 0..1 across, y 0..1 up), velocity per second, life 1..0 */
-struct Spark {
+/* the kinds of particle */
+let SPARK = 0;
+let EMBER = 1;
+let BURST = 2;
+
+/*
+ * a particle: position (x 0..1 across, y 0..1 up), where it was a moment
+ * ago (its trail), velocity per second, life 1..0 and how fast it fades,
+ * and an offset along the colour gradient
+ */
+struct Particle {
+	kind: i64,
 	x: f64,
 	y: f64,
+	px: f64,
+	py: f64,
 	vx: f64,
 	vy: f64,
 	life: f64,
+	fade: f64,
+	hue: f64,
 }
 
 /* the visualizer's motion between frames */
@@ -54,7 +82,12 @@ struct Fx {
 	/* 1 on a beat, decaying; the colour offset each beat moves */
 	beat: f64,
 	hue: f64,
-	sparks: own [Spark],
+	particles: own [Particle],
+	/* seconds since the first step (stars twinkle by it), and the area's height / width in square units */
+	clock: f64,
+	aspect: f64,
+	/* embers, bursts and stars: 0 none .. 1 the default .. 3 lots (ui.vis_particles / 100) */
+	density: f64,
 	/* the sparks' random state, and the clock of the last step (us) */
 	seed: i64,
 	last_us: i64,
@@ -64,8 +97,11 @@ struct Fx {
 	show_flash: bool,
 }
 
-/* most sparks alive at once */
-let MAX_SPARKS = 160;
+/* most particles alive at once */
+let MAX_PARTICLES = 420;
+
+/* the 256 braille patterns U+2800..U+28FF, three UTF-8 bytes each, indexed by their dot bits */
+let BRAILLE = "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏⡐⡑⡒⡓⡔⡕⡖⡗⡘⡙⡚⡛⡜⡝⡞⡟⡠⡡⡢⡣⡤⡥⡦⡧⡨⡩⡪⡫⡬⡭⡮⡯⡰⡱⡲⡳⡴⡵⡶⡷⡸⡹⡺⡻⡼⡽⡾⡿⢀⢁⢂⢃⢄⢅⢆⢇⢈⢉⢊⢋⢌⢍⢎⢏⢐⢑⢒⢓⢔⢕⢖⢗⢘⢙⢚⢛⢜⢝⢞⢟⢠⢡⢢⢣⢤⢥⢦⢧⢨⢩⢪⢫⢬⢭⢮⢯⢰⢱⢲⢳⢴⢵⢶⢷⢸⢹⢺⢻⢼⢽⢾⢿⣀⣁⣂⣃⣄⣅⣆⣇⣈⣉⣊⣋⣌⣍⣎⣏⣐⣑⣒⣓⣔⣕⣖⣗⣘⣙⣚⣛⣜⣝⣞⣟⣠⣡⣢⣣⣤⣥⣦⣧⣨⣩⣪⣫⣬⣭⣮⣯⣰⣱⣲⣳⣴⣵⣶⣷⣸⣹⣺⣻⣼⣽⣾⣿";
 
 /* the built-in modes, in cycling order */
 pure builtin_names :: () -> own [str]
@@ -136,7 +172,7 @@ level(bands, x, w) {
 /* an Fx at rest with no slots; step() sizes it */
 pure new :: () -> own Fx
 new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, since_beat = 1.0,
-	beat = 0.0, hue = 0.0, sparks = [], seed = 20261113, last_us = 0, show_peaks = true, show_sparks = true,
+	beat = 0.0, hue = 0.0, particles = [], clock = 0.0, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0, show_peaks = true, show_sparks = true,
 	show_flash = true }
 
 /* the placeholder that holds app.visfx while it is stepped (`replace(app.visfx, VIS.vacant())`) */
@@ -202,7 +238,26 @@ bass(bands) {
 	return s / n as f64;
 }
 
-/* throw sparks off the tallest bars (x across 0..1; `centred` mirrors them for pop) */
+/* x across 0..1 of slot i of n: in order, or mirrored about the centre on a random side (pop) */
+@changes(fx)
+pure fn slot_x(fx: Fx, i: i64, n: i64, centred: bool) -> f64 {
+	if centred {
+		let side = match rnd(fx) < 0.5 { true => -1.0, false => 1.0 };
+		return 0.5 + side * (i as f64 + 0.5) / (2 * n) as f64;
+	}
+	return (i as f64 + 0.5) / n as f64;
+}
+
+/* add a particle, unless the screen is full of them */
+@changes(fx)
+pure fn emit(fx: Fx, kind: i64, x: f64, y: f64, vx: f64, vy: f64, life: f64, fade: f64, hue: f64) {
+	if fx.particles.len() >= MAX_PARTICLES {
+		return;
+	}
+	fx.particles.push(Particle { kind = kind, x = x, y = y, px = x, py = y, vx = vx, vy = vy, life = life, fade = fade, hue = hue });
+}
+
+/* throw sparks off the tallest bars on a beat */
 @changes(fx)
 pure fn spawn(fx: Fx, centred: bool, strength: f64) {
 	let n = fx.levels.len();
@@ -212,22 +267,63 @@ pure fn spawn(fx: Fx, centred: bool, strength: f64) {
 	let want = 3 + n / 5 + (strength * 6.0) as i64;
 	var tries = 0;
 	var made = 0;
-	while made < want && tries < want * 4 && fx.sparks.len() < MAX_SPARKS {
+	while made < want && tries < want * 4 {
 		tries += 1;
 		let i = (rnd(fx) * n as f64) as i64 % n;
 		let lv = fx.levels[i];
 		if lv < 0.25 {
 			continue;
 		}
-		var x = (i as f64 + 0.5) / n as f64;
-		if centred {
-			let side = match rnd(fx) < 0.5 { true => -1.0, false => 1.0 };
-			x = 0.5 + side * (i as f64 + 0.5) / (2 * n) as f64;
-		}
+		let x = slot_x(fx, i, n, centred);
 		let vy = 0.6 + rnd(fx) * 1.1 + strength * 0.6;
 		let vx = (rnd(fx) - 0.5) * 0.18;
-		fx.sparks.push(Spark { x = x, y = lv, vx = vx, vy = vy, life = 0.7 + rnd(fx) * 0.3 });
+		emit(fx, SPARK, x, lv, vx, vy, 0.7 + rnd(fx) * 0.3, 1.05, 0.0);
 		made += 1;
+	}
+}
+
+/* embers rise from the bars, more and faster from loud ones */
+@changes(fx)
+pure fn smoulder(fx: Fx, centred: bool, dt: f64) {
+	let n = fx.levels.len();
+	if n == 0 || fx.density <= 0.0 {
+		return;
+	}
+	var heat = 0.0;
+	for l in fx.levels {
+		heat += l * l;
+	}
+	/* about 14 embers a second from a screen of full bars, scaled by the density */
+	let expect = heat / n as f64 * 14.0 * fx.density * dt * (1.0 + n as f64 / 40.0);
+	var k = expect as i64;
+	if rnd(fx) < expect - k as f64 {
+		k += 1;
+	}
+	for _ in 0..k {
+		let i = (rnd(fx) * n as f64) as i64 % n;
+		let lv = fx.levels[i];
+		if lv < 0.2 {
+			continue;
+		}
+		let x = slot_x(fx, i, n, centred);
+		emit(fx, EMBER, x, lv + 0.02, (rnd(fx) - 0.5) * 0.03, 0.12 + rnd(fx) * 0.25 + lv * 0.15, 1.0, 0.45 + rnd(fx) * 0.35, rnd(fx) * 0.3);
+	}
+}
+
+/* a ring flung out from the centre, round on screen however wide the area is */
+@changes(fx)
+pure fn burst(fx: Fx, strength: f64) {
+	if fx.density <= 0.0 {
+		return;
+	}
+	let n = 14 + (strength * 14.0 * fx.density) as i64;
+	let cy = clamp(fx.levels[0] * 0.8, 0.25, 0.75);
+	let spin = rnd(fx) * 6.2832;
+	for k in 0..n {
+		let a = spin + 6.2832 * k as f64 / n as f64;
+		let sp = (0.82 + rnd(fx) * 0.12) * (0.75 + strength * 0.45);
+		/* x is a fraction of the width: scale it by height / width so the ring is round */
+		emit(fx, BURST, 0.5, cy, M.cos(a) * sp * fx.aspect, M.sin(a) * sp, 1.0, 0.8 + rnd(fx) * 0.3, 0.5 + fx.hue);
 	}
 }
 
@@ -352,20 +448,38 @@ step(fx, bands, n, now, gain_pct, centred) {
 			move_slot(fx, i, target, sdt);
 		}
 	}
-	/* sparks fly, fall and fade */
-	var alive: [Spark] = [];
-	for s in fx.sparks {
-		let life = s.life - dt * 1.05;
-		let vy = s.vy - 2.3 * dt;
-		let x = s.x + s.vx * dt;
-		let y = s.y + vy * dt;
+	/* particles fly and fade: sparks fall, embers float up and sway, bursts slow down and drop */
+	fx.clock += dt;
+	var alive: [Particle] = [];
+	for p in fx.particles {
+		var vx = p.vx;
+		var vy = p.vy;
+		if p.kind == SPARK {
+			vy -= 2.3 * dt;
+		} else if p.kind == EMBER {
+			vx = vx * M.exp(-dt * 1.5) + M.sin(fx.clock * 2.3 + p.hue * 20.0 + p.y * 9.0) * 0.06 * dt;
+			vy = vy * M.exp(-dt * 0.4);
+		} else {
+			let drag = M.exp(-dt * 2.2);
+			vx *= drag;
+			vy = vy * drag - 0.55 * dt;
+		}
+		let life = p.life - dt * p.fade;
+		let x = p.x + vx * dt;
+		let y = p.y + vy * dt;
 		if life > 0.0 && y > -0.05 && y < 1.3 && x >= 0.0 && x < 1.0 {
-			alive.push(Spark { x = x, y = y, vx = s.vx, vy = vy, life = life });
+			/* the trail end follows a step behind, so a fast particle draws a streak */
+			alive.push(Particle { kind = p.kind, x = x, y = y, px = x - (x - p.x) * 3.0, py = y - (y - p.y) * 3.0,
+				vx = vx, vy = vy, life = life, fade = p.fade, hue = p.hue });
 		}
 	}
-	fx.sparks = alive;
+	fx.particles = alive;
+	smoulder(fx, centred, dt);
 	if hit > 0.0 && fx.show_sparks {
 		spawn(fx, centred, hit);
+		if centred && hit > 0.55 && n > 0 {
+			burst(fx, hit);
+		}
 	}
 	return fx;
 }
@@ -373,7 +487,7 @@ step(fx, bands, n, now, gain_pct, centred) {
 /* does the Fx still move (frames are worth drawing while it settles) */
 pure busy :: Fx -> bool
 busy(fx) {
-	if fx.sparks.len() > 0 || fx.beat > 0.01 {
+	if fx.particles.len() > 0 || fx.beat > 0.01 {
 		return true;
 	}
 	for i, l in fx.levels {
@@ -460,10 +574,135 @@ pure fn cap(f: own SC.Frame, th: TH.Theme, fx: Fx, peak: f64, fill: f64, cx: i64
 	return SC.put(f, cx, y + h - 1 - r, ch, c, bg, SC.BOLD);
 }
 
-/* the sparks over (x, y, w, h) */
-pure fn draw_sparks(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64) -> own SC.Frame {
+/* the braille pattern with these dot bits */
+pure fn braille(bits: i64) -> own str {
+	let i = (bits & 255) * 3;
+	return BRAILLE[i..i + 3];
+}
+
+/* the dot bit of a braille cell for the sub-cell (column 0..1, row 0..3) */
+pure fn dot_bit(sx: i64, sy: i64) -> i64 {
+	if sy == 3 {
+		return match sx { 0 => 64, _ => 128 };
+	}
+	return match sx { 0 => 1 << sy, _ => 8 << sy };
+}
+
+/* is the cell part of a bar (a block or its ASCII stand-in) */
+pure fn is_bar(c: str) -> bool {
+	if c == "#" {
+		return true;
+	}
+	/* ▁ .. █ are U+2581..U+2588: E2 96 81..88 */
+	return c.len() == 3 && c.starts_with("▁"[0..2]) && c[2] >= 0x81 && c[2] <= 0x88;
+}
+
+/* is the cell next to a bar on either side (the gap between two bars) */
+pure fn beside_bar(f: SC.Frame, cx: i64, cy: i64) -> bool {
+	let i = cy * f.w + cx;
+	return (cx > 0 && is_bar(f.ch[i - 1])) || (cx + 1 < f.w && is_bar(f.ch[i + 1]));
+}
+
+/* a number 0..1 that looks random but is fixed for k and salt (where the stars are) */
+pure fn hash01(k: i64, salt: f64) -> f64 {
+	let v = M.sin(k as f64 * 12.9898 + salt * 78.233) * 43758.5453;
+	return v - M.floor(v);
+}
+
+/*
+ * the particles over (x, y, w, h): stars, then the braille dots of
+ * embers, bursts and every trail where no bar is drawn, then the spark
+ * heads on top
+ */
+pure fn draw_particles(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64) -> own SC.Frame {
+	if w <= 0 || h <= 0 {
+		return f;
+	}
 	let uni = f.unicode;
-	for s in fx.sparks {
+	let base = TH.color(th, "base");
+	/* stars: faint, twinkling, flaring on the beat */
+	if fx.density > 0.0 && fx.show_sparks {
+		var stars = (w * h) as f64 / 45.0 * fx.density;
+		if stars > 140.0 {
+			stars = 140.0;
+		}
+		for k in 0..stars as i64 {
+			let sx = x + (hash01(k, 1.0) * w as f64) as i64;
+			let sy = y + (hash01(k, 2.0) * h as f64) as i64;
+			let tw = 0.5 + 0.5 * M.sin(fx.clock * (0.6 + hash01(k, 3.0) * 2.4) + k as f64);
+			let b = tw * 0.4 + fx.beat * 0.7 * hash01(k, 4.0);
+			if b < 0.22 {
+				continue;
+			}
+			let i = sy * f.w + sx;
+			if sx < 0 || sy < 0 || sx >= f.w || sy >= f.h || f.ch[i] != " " || beside_bar(f, sx, sy) {
+				continue;
+			}
+			let c = TH.mix(base, TH.mix(TH.gradient(th, tri(hash01(k, 5.0) + fx.hue)), 0xffffff, 0.35), clamp(b, 0.0, 0.85));
+			let ch = match uni { true => braille(dot_bit((k % 2), (k / 2) % 4)), false => ".".dup() };
+			f = SC.put(f, sx, sy, ch, c, bg, 0);
+		}
+	}
+	/* braille dots: every cell collects its dots and keeps the colour of its brightest */
+	let cells = w * h;
+	var bits: [i64] = [];
+	var cols: [i64] = [];
+	var best: [f64] = [];
+	for _ in 0..cells {
+		bits.push(0);
+		cols.push(0);
+		best.push(-1.0);
+	}
+	for p in fx.particles {
+		let steps = match p.kind == SPARK { true => 3, false => 4 };
+		for s in 0..steps {
+			/* from the trail end (s = 0, dim) to the head */
+			let t = s as f64 / (steps - 1) as f64;
+			if p.kind == SPARK && s == steps - 1 {
+				continue;
+			}
+			let px = p.px + (p.x - p.px) * t;
+			let py = p.py + (p.y - p.py) * t;
+			let subx = (px * (w * 2) as f64) as i64;
+			let suby = ((1.0 - py) * (h * 4) as f64) as i64;
+			if subx < 0 || suby < 0 || subx >= w * 2 || suby >= h * 4 {
+				continue;
+			}
+			let ci = (suby / 4) * w + subx / 2;
+			bits[ci] = bits[ci] | dot_bit(subx % 2, suby % 4);
+			let bright = clamp(p.life, 0.0, 1.0) * (0.35 + 0.65 * t);
+			if bright > best[ci] {
+				best[ci] = bright;
+				var c = TH.gradient(th, tri(0.55 + p.hue + fx.hue * 0.5));
+				if p.kind == EMBER {
+					/* embers cool from white-hot to the gradient's warm end as they rise */
+					c = TH.mix(TH.gradient(th, tri(0.95 + p.hue)), 0xffffff, clamp(p.life - 0.4, 0.0, 0.6));
+				}
+				cols[ci] = TH.mix(base, c, clamp(0.25 + bright, 0.0, 1.0));
+			}
+		}
+	}
+	for ci in 0..cells {
+		if bits[ci] == 0 {
+			continue;
+		}
+		let cx = x + ci % w;
+		let cy = y + ci / w;
+		let fi = cy * f.w + cx;
+		if cx >= f.w || cy >= f.h || f.ch[fi] != " " && !f.ch[fi].starts_with(BRAILLE[0..2]) {
+			continue;
+		}
+		/* not in the gaps between bars: dots there read as noise in the bars */
+		if beside_bar(f, cx, cy) {
+			continue;
+		}
+		f = SC.put(f, cx, cy, match uni { true => braille(bits[ci]), false => ".".dup() }, cols[ci], bg, 0);
+	}
+	/* spark heads: bright glyphs in front of everything */
+	for s in fx.particles {
+		if s.kind != SPARK {
+			continue;
+		}
 		let cx = x + (s.x * w as f64) as i64;
 		let row = (s.y * h as f64) as i64;
 		if row < 0 || row >= h || cx < x || cx >= x + w {
@@ -513,10 +752,7 @@ pure fn draw_pop(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, 
 			}
 		}
 	}
-	if fx.show_sparks {
-		f = draw_sparks(f, th, fx, x, y, w, h, bg);
-	}
-	return f;
+	return draw_particles(f, th, fx, x, y, w, h, bg);
 }
 
 /* draw mode `vis` from the Fx into the rectangle (x, y, w, h); `base` is the theme's base colour (reflections fade to it) */
@@ -590,7 +826,9 @@ draw(f, th, vis, fx, x, y, w, h, bg) {
 			f = SC.put(f, x + cx, y + row, ch, tone(th, fx, lv, xf), bg, 0);
 		}
 	}
-	return f;
+	/* the particles fly over the bars' part: the top half in mirror */
+	let ph = match vis == "mirror" { true => (h + 1) / 2, false => h };
+	return draw_particles(f, th, fx, x, y, w, ph, bg);
 }
 
 /* draw rows a plugin visualizer returned, centred, in the accent colour */

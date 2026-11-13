@@ -227,11 +227,24 @@ ui:
 - Values :: =true= or =false=
 - Since :: 0.2.3
 
-Throw sparks off the bars on a beat (pop). Off saves a little drawing over slow links.
+Throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars. Off leaves only the embers (=ui.vis_particles=) and saves a little drawing over slow links.
 
 #+begin_src yaml
 ui:
   vis_sparks: false
+#+end_src
+
+*** ui.vis_particles
+- Type :: =int=
+- Default :: =100=
+- Values :: an integer
+- Since :: 0.2.3
+
+How many embers, bursts and stars, in percent (0: none, 300: lots). Embers rise from loud bars all the time, a burst rings out from the centre on a strong kick in pop, stars twinkle in the background and flare on beats; all are braille dots (2x4 per cell) with trails. 0 turns them off; beat sparks follow =ui.vis_sparks=.
+
+#+begin_src yaml
+ui:
+  vis_particles: 200
 #+end_src
 
 *** ui.vis_flash

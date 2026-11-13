@@ -45,7 +45,8 @@ keys() {
 	ks.push(k("ui.theme", "str", "catppuccin-mocha", "theme name (a file name in a themes directory, without .yaml)"));
 	ks.push(k("ui.visualizer", "str", "pop", "visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer"));
 	ks.push(k("ui.vis_peaks", "bool", "true", "draw falling peak caps above the bars (pop, bars, mirror)"));
-	ks.push(k("ui.vis_sparks", "bool", "true", "throw sparks off the bars on a beat (pop)"));
+	ks.push(k("ui.vis_sparks", "bool", "true", "throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars"));
+	ks.push(k("ui.vis_particles", "int", "100", "how many embers, bursts and stars, in percent (0: none, 300: lots)"));
 	ks.push(k("ui.vis_flash", "bool", "true", "brighten and shift the colours on a beat (pop, bars, mirror)"));
 	ks.push(k("ui.vis_gain", "int", "100", "visualizer gain in percent, before the automatic level (25-400)"));
 	ks.push(k("ui.vis_rows", "size", "25%", "height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half"));

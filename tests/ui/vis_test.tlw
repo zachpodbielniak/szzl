@@ -13,6 +13,17 @@ fn bands(k: f64) -> own [f64] {
 	return out;
 }
 
+/* how many particles of a kind are alive */
+fn count(fx: VIS.Fx, kind: i64) -> i64 {
+	var n = 0;
+	for p in fx.particles {
+		if p.kind == kind {
+			n += 1;
+		}
+	}
+	return n;
+}
+
 /* run the Fx through `frames` more frames of 1/60 s with the same bands */
 fn run(fx: own VIS.Fx, b: [f64], n: i64, frames: i64) -> own VIS.Fx {
 	var t0 = fx.last_us;
@@ -65,7 +76,7 @@ test "silence settles everything back to rest" {
 	for l in fx.levels {
 		assert(l < 0.002);
 	}
-	assert(fx.sparks.len() == 0);
+	assert(fx.particles.len() == 0);
 }
 
 test "a kick after quiet is a beat: flash, colour shift and sparks" {
@@ -76,12 +87,14 @@ test "a kick after quiet is a beat: flash, colour shift and sparks" {
 	assert(fx.beat > 0.3);
 	assert(fx.hue > hue);
 	fx = run(fx, bands(0.95), 20, 3);
-	assert(fx.sparks.len() > 0);
-	/* without sparks asked for, none are made */
+	assert(count(fx, VIS.SPARK) > 0);
+	/* a strong kick in pop also bursts from the centre */
+	assert(count(fx, VIS.BURST) >= 14);
+	/* without sparks asked for, neither is made */
 	var calm = run(VIS.new(), bands(0.15), 20, 60);
 	calm.show_sparks = false;
 	calm = run(calm, bands(0.95), 20, 4);
-	assert(calm.sparks.len() == 0);
+	assert(count(calm, VIS.SPARK) == 0 && count(calm, VIS.BURST) == 0);
 }
 
 test "the step is a pure function of its inputs" {
@@ -91,7 +104,7 @@ test "the step is a pure function of its inputs" {
 	for i, l in a.levels {
 		assert(l == b.levels[i]);
 	}
-	assert(a.sparks.len() == b.sparks.len());
+	assert(a.particles.len() == b.particles.len());
 }
 
 test "every mode draws; pop puts the bass in the middle" {
@@ -122,4 +135,41 @@ test "every mode draws; pop puts the bass in the middle" {
 	var off = SC.blank(40, 6, true, -1, -1);
 	off = VIS.draw(off, th, "none", fx, 0, 0, 40, 6, -1);
 	assert(SC.dump(off).trim().len() == 0);
+}
+
+test "embers rise from loud bars and stop with the density at 0" {
+	var fx = run(VIS.new(), bands(0.8), 30, 120);
+	assert(count(fx, VIS.EMBER) > 0);
+	/* they float up from where they were born */
+	var risen = false;
+	for p in fx.particles {
+		if p.kind == VIS.EMBER && p.vy > 0.0 && p.y > 0.3 {
+			risen = true;
+		}
+	}
+	assert(risen);
+	var bare = VIS.new();
+	bare.density = 0.0;
+	bare = run(bare, bands(0.8), 30, 120);
+	assert(count(bare, VIS.EMBER) == 0);
+}
+
+test "particles draw as braille dots where no bar is, and ASCII without Unicode" {
+	let th = TH.builtin();
+	var fx = run(VIS.new(), bands(0.15), VIS.slots("pop", 80), 60);
+	fx = run(fx, bands(0.95), VIS.slots("pop", 80), 12);
+	var f = SC.blank(80, 16, true, -1, -1);
+	f = VIS.draw(f, th, "pop", fx, 0, 0, 80, 16, -1);
+	var dots = 0;
+	for c in f.ch {
+		if c.len() == 3 && c.starts_with("⠀"[0..2]) {
+			dots += 1;
+		}
+	}
+	assert(dots > 0);
+	var g = SC.blank(80, 16, false, -1, -1);
+	g = VIS.draw(g, th, "pop", fx, 0, 0, 80, 16, -1);
+	for c in g.ch {
+		assert(c.len() == 1);
+	}
 }

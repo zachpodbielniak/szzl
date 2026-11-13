@@ -14,7 +14,7 @@ While szzl follows MPD ([[file:mpd.org::*The visualizer for MPD][MPD]]), the ban
 * Modes
 | Mode | Looks like |
 |------+------------|
-| =pop= | the default: bars growing out from the centre with the bass in the middle and the treble at the edges, peak caps (▔) that are flung up when a bar slams into them and fall back with gravity, a flash and a colour shift on every beat, and sparks (✦ • ·) thrown off the bars on the kick |
+| =pop= | the default: bars growing out from the centre with the bass in the middle and the treble at the edges, peak caps (▔) that are flung up when a bar slams into them and fall back with gravity, a flash and a colour shift on every beat, sparks (✦ • ·) thrown off the bars on the kick and a firework ring from the centre on strong ones |
 | =bars= | bars from the floor in eighth-blocks (▁▂▃▄▅▆▇█) with peak caps, coloured along the theme's spectrum gradient by height |
 | =mirror= | bars growing up from the middle with a reflection below that fades into the background |
 | =wave= | a line (━) through the levels, joined by vertical strokes |
@@ -29,9 +29,19 @@ The built-in modes do not draw the raw bands: an =Fx= value kept in the App carr
 - Peak caps :: a cap rides on top of its bar and is thrown upward by the bar's speed when the bar pushes it, then falls with gravity until it lands on the bar again (=ui.vis_peaks=).
 - Automatic level :: levels are divided by the loudest recent one (falling slowly, never below 0.35), so quiet recordings fill the space as loud ones do; =ui.vis_gain= scales the bands before that. A slight curve (power 1.25) widens the gap between loud and quiet.
 - Beats :: when the bass energy (the lowest six bands) jumps well above its running average, at most about seven times a second, it is a beat: the lowest bars get a kick upward, the colours brighten toward white and the gradient shifts along (=ui.vis_flash=), and =pop= throws sparks off the tallest bars (=ui.vis_sparks=). The flash fades in about a sixth of a second.
+- Particles :: four kinds fly over the bars ([[*Particles][below]]).
 - Settling :: after the music stops the bars fall, the caps drop and the sparks fade before the visualizer goes blank; frames are drawn until everything is at rest.
 
 The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung above the bars, beats, sparks, settling, purity).
+
+* Particles
+| Kind | Born | Moves | Looks |
+|------+------+-------+-------|
+| spark | on a beat, off the tallest bars (=ui.vis_sparks=) | thrown up, falls with gravity | a bright glyph (✦, then •, then ·) with a braille trail |
+| ember | all the time, from loud bars: more and faster from louder ones | floats up, sways, slows | braille dots cooling from white-hot to the gradient's warm end |
+| burst | on a strong kick, in =pop= (=ui.vis_sparks=) | a ring flung out from the centre, round whatever the area's shape, slowing and dropping | braille dots in the gradient, shifted with each beat |
+| star | always, at fixed places (=ui.vis_sparks=) | twinkles, flares on beats | single faint braille dots |
+Braille gives each cell 2x4 dots, so particles move smoothly between rows and columns; a particle's trail runs a few frames behind it, so fast ones streak. They draw only in empty cells, never inside a bar or in the gaps between bars, and the spark heads sit in front. =ui.vis_particles= (100%) scales embers, bursts and stars (0 turns them off, 300 is a lot); at most 420 are alive at once. Without Unicode (=ui.unicode: false=) they are dots (=.=). In =mirror= they fly over the upper half.
 
 * Size and zen
 The visualizer takes =ui.vis_rows= of the screen: =25%= of the terminal's height by default (a number of rows works too), at most half, so it grows with the window.

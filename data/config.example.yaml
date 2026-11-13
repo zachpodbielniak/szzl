@@ -37,8 +37,10 @@ ui:
   visualizer: "pop"
   # draw falling peak caps above the bars (pop, bars, mirror) (bool)
   vis_peaks: true
-  # throw sparks off the bars on a beat (pop) (bool)
+  # throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars (bool)
   vis_sparks: true
+  # how many embers, bursts and stars, in percent (0: none, 300: lots) (int)
+  vis_particles: 100
   # brighten and shift the colours on a beat (pop, bars, mirror) (bool)
   vis_flash: true
   # visualizer gain in percent, before the automatic level (25-400) (int)
