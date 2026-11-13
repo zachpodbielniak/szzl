@@ -60,7 +60,7 @@ $(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR) | check-tallow
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
 
-$(OUTDIR)/szzl: $(OUTDIR)/szzl.c
+$(OUTDIR)/szzl: $(OUTDIR)/szzl.c $(C_HELPERS)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
@@ -73,7 +73,7 @@ $(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGL
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render --test $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
 
-$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c
+$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 

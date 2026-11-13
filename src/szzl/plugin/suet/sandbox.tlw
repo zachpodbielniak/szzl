@@ -19,7 +19,8 @@
  * The paths header is approved with the file (the trust hash covers it);
  * "~" is the home directory. Every call also has limits
  * (plugins.tallow.max_steps, plugins.tallow.max_memory) and a GIR
- * allowlist (plugins.tallow.gir, empty: no GIR at all).
+ * allowlist (plugins.tallow.gir, empty: no GIR at all; libtallow-suet's
+ * restrict-gir, tallow 0.25.1).
  */
 module szzl.plugin.suet.sandbox;
 
@@ -83,11 +84,9 @@ caps(perms, dir, data_dir, extra) {
 }
 
 /*
- * the GIR allowlist entries (plugins.tallow.gir).
- *
- * WORKAROUND (docs/development/tallow-gaps.org, "No no-GIR allowlist"):
- * an empty allowlist means every namespace to libtallow-suet 0.23, so
- * "none" is spelled as an entry no function name matches.
+ * the GIR allowlist entries (plugins.tallow.gir), trimmed, blanks
+ * dropped. An empty list allows no GIR call: the VM has restrict-gir set
+ * (tallow 0.25.1, src/c/szzl-suet.h).
  */
 pure gir :: [str] -> own [str]
 gir(entries) {
@@ -97,11 +96,5 @@ gir(entries) {
 			out.push(e.trim());
 		}
 	}
-	if out.len() == 0 {
-		out.push(NO_GIR.dup());
-	}
 	return out;
 }
-
-/* the allowlist entry that admits nothing: has a dot (so not a namespace) and no function is named so */
-let NO_GIR = "szzl.no-gir";

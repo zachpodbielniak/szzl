@@ -29,7 +29,7 @@ fn app_with(trust: bool) -> own A.App {
 	let cfg = C.defaults();
 	C.set(cfg, "plugins.dirs", fixtures());
 	C.set(cfg, "plugins.require_trust", "${trust}");
-	C.set(cfg, "plugins.disabled", "tlw_broken");
+	C.set(cfg, "plugins.disabled", "tlw_broken,tlw_badsig");
 	C.set(cfg, "plugins.tallow.max_steps", "200000");
 	let a = A.new(cfg);
 	A.set_instance(a);
@@ -55,12 +55,48 @@ test "headers, sandbox and the GIR allowlist are pure" {
 	assert(io[3] == "env");
 	let all = SSB.caps(["io".dup(), "exec".dup(), "net".dup()], "/p", "/d", []);
 	assert(all.len() == 5);
-	assert(SSB.gir([]).len() == 1);
-	assert(SSB.gir([])[0] == "szzl.no-gir");
+	/* empty is empty: restrict-gir makes it "no GIR at all" (tallow 0.25.1) */
+	assert(SSB.gir([]).len() == 0);
+	assert(SSB.gir([" ".dup()]).len() == 0);
 	assert(SSB.gir(["GLib.*".dup()])[0] == "GLib.*");
 	assert(RG.too_many(5, 5));
 	assert(!RG.too_many(4, 5));
 	assert(!RG.too_many(100, 0));
+}
+
+test "entry point signatures are checked against what szzl calls" {
+	assert(SH.signature_problem("manifest", "", ["Manifest".dup(), "Info".dup()]) == "");
+	assert(SH.signature_problem("init", "State", ["State".dup(), "Info".dup()]) == "");
+	assert(SH.signature_problem("init", "State", ["()".dup(), "Info".dup()]).len() > 0);
+	assert(SH.signature_problem("on_event", "State", ["State".dup(), "State".dup(), "Event".dup()]) == "");
+	assert(SH.signature_problem("on_event", "", ["()".dup(), "Event".dup()]) == "");
+	let p = SH.signature_problem("on_event", "State", ["State".dup(), "State".dup(), "str".dup()]);
+	assert(p == "on_event must be `fn on_event(s: own State, ev: szzl.Event) -> own State`, not `on_event(State, str) -> State`");
+	assert(SH.signature_problem("on_command", "S", ["(S, str)".dup(), "S".dup(), "str".dup(), "[str]".dup()]) == "");
+	assert(SH.signature_problem("on_command", "S", ["str".dup(), "S".dup(), "str".dup(), "[str]".dup()]).contains("-> own (S, str)"));
+	assert(SH.signature_problem("on_command", "", ["str".dup(), "str".dup(), "[str]".dup()]) == "");
+	assert(SH.signature_problem("visualize", "", ["[str]".dup(), "str".dup(), "i64".dup(), "i64".dup(), "[f64]".dup()]) == "");
+	assert(SH.signature_problem("visualize", "S", ["[str]".dup(), "str".dup(), "i64".dup(), "i64".dup(), "[f64]".dup()]).len() > 0);
+	assert(SH.signature_problem("search", "S", ["[Item]".dup(), "S".dup(), "str".dup(), "str".dup()]) == "");
+	assert(SH.signature_problem("search", "", []).contains("not `no search`"));
+}
+
+test "a plugin with a wrong entry point signature does not load, and says why" {
+	let a = app();
+	C.set(a.cfg, "plugins.disabled", "tlw_broken");
+	PH.load_all(a);
+	assert(PH.find(a, "tlw_badsig") == none);
+	assert(!CM.has(a.reg, "badsig.count"));
+	/* the others still load */
+	assert(PH.find(a, "tlw_ok") != none);
+}
+
+test "a stateful command keeps a State with no GVariant form (a function value)" {
+	let a = app();
+	PH.load_all(a);
+	assert(PH.find(a, "tlw_closure") != none);
+	assert(A.run_line(a, "closure.bump") == "n=2");
+	assert(A.run_line(a, "closure.bump") == "n=4");
 }
 
 test "the codec writes GVariant text and reads JSON" {

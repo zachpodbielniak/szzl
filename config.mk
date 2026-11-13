@@ -8,7 +8,7 @@
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
 VERSION_MINOR := 2
-VERSION_MICRO := 1
+VERSION_MICRO := 2
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the plugin contract (Lua and Tallow plugins alike); bumped only by an
 # incompatible plugin API change
@@ -50,36 +50,39 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.25: take/replace of fields, assignable
+# szzl needs tallow >= TALLOW_MIN (0.25.1: restrict-gir, the -uninstalled.pc
+# files, taking suet values apart, entry point signatures, @changes on a
+# `::` signature; 0.25: take/replace of fields, assignable
 # own params, @changes and a pure Buf; 0.24: the deferred sandbox; 0.23:
 # libtallow-suet host bindings for Tallow plugins; 0.22: pure fn types, own
 # params in pure code, the borrow checker, capabilities, `build -g`; 0.16:
 # tallow.lua). An installed tallow
 # is used when present; otherwise the source tree at TALLOW_DIR (built with
 # `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.25.0
+TALLOW_MIN := 0.25.1
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
 
-# the runtime and libtallow-suet (the VM Tallow plugins run on):
-# pkg-config when both are installed, the source tree otherwise. The
-# build tree's tallow-suet-1.0.pc names the install prefix, not the tree,
-# so an uninstalled tallow is used by path: headers from its sources, the
-# shared libraries from build/release, found at run time through an rpath
-# (szzl, its tests and the smoke runs work from the tree without
-# LD_LIBRARY_PATH). Both link the shared libtallow-rt, so one copy of the
-# runtime is in the process.
-TALLOW_LIBDIR := $(abspath $(TALLOW_DIR)/build/release)
+# the runtime and libtallow-suet (the VM Tallow plugins run on), both
+# through pkg-config: the installed packages when both exist, otherwise
+# the source tree's tallow-rt-1.0-uninstalled.pc and
+# tallow-suet-1.0-uninstalled.pc (tallow 0.25.1) in its build/release,
+# which pkg-config prefers on PKG_CONFIG_PATH. They give the tree's
+# headers, the shared libraries and an rpath to them (szzl, its tests and
+# the smoke runs work from the tree without LD_LIBRARY_PATH).
+# tallow-suet-1.0 Requires tallow-rt-1.0, so the shared libtallow-rt is
+# linked and the process holds one copy of the runtime.
+TALLOW_PC_DIR := $(abspath $(TALLOW_DIR)/build/release)
 ifeq ($(shell pkg-config --exists tallow-rt-1.0 tallow-suet-1.0 && echo yes),yes)
 TALLOW_INSTALLED := yes
-TALLOW_RT_CFLAGS := $(shell pkg-config --cflags tallow-rt-1.0 tallow-suet-1.0)
-TALLOW_RT_LIBS   := $(shell pkg-config --libs tallow-rt-1.0 tallow-suet-1.0)
+TALLOW_PKG_CONFIG := pkg-config
 else
 TALLOW_INSTALLED := no
-TALLOW_RT_CFLAGS := -I$(TALLOW_DIR)/src/runtime -I$(TALLOW_DIR)/src/libtallow-suet
-TALLOW_RT_LIBS   := -L$(TALLOW_LIBDIR) -ltallow-suet-1.0 -ltallow-rt-1.0 -Wl,-rpath,$(TALLOW_LIBDIR) -lm
+TALLOW_PKG_CONFIG := PKG_CONFIG_PATH=$(TALLOW_PC_DIR)$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH} pkg-config
 endif
+TALLOW_RT_CFLAGS := $(shell $(TALLOW_PKG_CONFIG) --cflags tallow-rt-1.0 tallow-suet-1.0 2>/dev/null)
+TALLOW_RT_LIBS   := $(shell $(TALLOW_PKG_CONFIG) --libs tallow-rt-1.0 tallow-suet-1.0 2>/dev/null)
 
 # yaml-glib ships no GIR, so build/gir/YamlGlib-1.0.gir is generated from
 # the deps/yaml-glib submodule; the program links the system library.
@@ -125,6 +128,8 @@ LDLIBS  := $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) -lm
 # ── Sources ──────────────────────────────────────────────────────────
 TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/build_info.tlw \
 	$(GENDIR)/szzl/plugin/suet/api_source.tlw
+# the C helpers the generated C includes (a change rebuilds the binaries)
+C_HELPERS   := $(wildcard src/c/*.h)
 TEST_SRCS   := $(shell find tests -name '*.tlw' -not -path 'tests/live/*' -not -path 'tests/fixtures/*' 2>/dev/null)
 LIVE_SRCS   := $(shell find tests/live -name '*.tlw' 2>/dev/null)
 TEST_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(TEST_SRCS))

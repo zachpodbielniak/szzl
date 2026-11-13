@@ -1,11 +1,12 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
- * szzl-suet.h - one Tallow plugin on libtallow-suet (tallow 0.23).
+ * szzl-suet.h - one Tallow plugin on libtallow-suet (tallow 0.23, 0.25.1).
  *
  * A SzzlSuet is a plugin's virtual machine (a TallowSuet with the
  * plugin's program loaded), the state szzl keeps for it between calls
- * (a GValue: a TallowSuetValue, or a GVariant after a command split a
- * (State, str) result) and two Tallow closures:
+ * (a GValue holding a TallowSuetValue: the state never leaves the VM,
+ * a command's (State, str) result is taken apart with
+ * tallow_suet_value_get_child, tallow 0.25.1) and two Tallow closures:
  *
  *   host    fn(str symbol, str args_json) -> own str
  *           every host function of the `szzl` module lands here; the
@@ -211,6 +212,8 @@ szzl_suet_new(
 	s->output = tlw_closure_ref(output);
 	s->next_id = 1;
 	tallow_suet_set_sandbox(s->vm, TRUE);
+	/* no GIR calls but those plugins.tallow.gir lists (tallow 0.25.1) */
+	tallow_suet_set_restrict_gir(s->vm, TRUE);
 	g_signal_connect(s->vm, "output", G_CALLBACK(szzl_suet_on_output), s);
 	return s;
 }
@@ -280,9 +283,9 @@ szzl_suet_arg_from(
  * @args_text: its arguments as a GVariant tuple in text form, without
  *   the state ("()" for none)
  * @mode: SZZL_SUET_STATE (the result replaces the state; "" back),
- *   SZZL_SUET_JSON (the result as JSON), SZZL_SUET_SPLIT (a (State, T)
- *   result: the first half replaces the state, the second comes back as
- *   JSON)
+ *   SZZL_SUET_JSON (the result as JSON), SZZL_SUET_SPLIT (a (State, str)
+ *   result: the first half replaces the state without leaving the VM,
+ *   the second comes back as JSON)
  *
  * The state goes first when the plugin is stateful.
  *
@@ -374,35 +377,77 @@ szzl_suet_call(
 			g_value_unset(&result);
 		return out;
 	}
-	/* SPLIT: (State, T) through its GVariant form */
+	/* SPLIT: a (State, str) pair taken apart in the VM (tallow 0.25.1):
+	 * the state's half stays a TallowSuetValue, only the text crosses */
 	{
 		TallowSuetValue *tv = G_IS_VALUE(&result) ? g_value_get_boxed(&result) : NULL;
-		GVariant *v = tv != NULL ? tallow_suet_value_to_variant(tv, &error) : NULL;
+		TallowSuetValue *st = NULL;
+		TallowSuetValue *rest = NULL;
+		GVariant *v = NULL;
 
-		if (v == NULL) {
-			out = g_strdup_printf("-szzl: %s must return (State, str) with a State that has a GVariant form: %s", fn,
-				error != NULL ? error->message : "no result");
-			g_clear_error(&error);
-		} else if (!g_variant_is_of_type(v, G_VARIANT_TYPE_TUPLE) || g_variant_n_children(v) != 2) {
-			out = g_strdup_printf("-szzl: %s must return a (State, str) pair", fn);
-		} else {
-			GVariant *st = g_variant_get_child_value(v, 0);
-			GVariant *rest = g_variant_get_child_value(v, 1);
-			gchar *json = json_gvariant_serialize_data(rest, NULL);
+		if (tv == NULL)
+			out = g_strdup_printf("-szzl: %s returned nothing, not a (State, str) pair", fn);
+		else if (tallow_suet_value_get_length(tv, NULL) != 2
+			|| (st = tallow_suet_value_get_child(tv, "0", &error)) == NULL
+			|| (rest = tallow_suet_value_get_child(tv, "1", &error)) == NULL
+			|| (v = tallow_suet_value_to_variant(rest, &error)) == NULL)
+			out = g_strdup_printf("-szzl: %s must return a (State, str) pair%s%s", fn,
+				error != NULL ? ": " : "", error != NULL ? error->message : "");
+		else {
+			gchar *json = json_gvariant_serialize_data(v, NULL);
 
 			if (G_IS_VALUE(&s->state))
 				g_value_unset(&s->state);
-			g_value_init(&s->state, G_TYPE_VARIANT);
-			g_value_take_variant(&s->state, st);
+			g_value_init(&s->state, TALLOW_TYPE_SUET_VALUE);
+			g_value_take_boxed(&s->state, st);
+			st = NULL;
 			out = g_strconcat("+", json, NULL);
 			g_free(json);
-			g_variant_unref(rest);
 		}
+		g_clear_error(&error);
 		if (v != NULL)
 			g_variant_unref(v);
-		g_value_unset(&result);
+		if (st != NULL)
+			tallow_suet_value_unref(st);
+		if (rest != NULL)
+			tallow_suet_value_unref(rest);
+		if (G_IS_VALUE(&result))
+			g_value_unset(&result);
 		return out;
 	}
+}
+
+/*
+ * szzl_suet_signature:
+ * @s: the plugin
+ * @fn: a function of the loaded program
+ *
+ * The function's signature as tallow_suet_get_function_signature() gives
+ * it (tallow 0.25.1): its result type first, then its parameter types,
+ * spelled as tallow_suet_value_get_type_name() spells them ("State",
+ * "[str]", "(State, str)", "()" for no result). Whether it fits is
+ * decided in Tallow (szzl.plugin.suet.sandbox.signature_problem).
+ *
+ * Returns: (transfer full): the types, NULL-terminated; empty when the
+ *   program has no such function
+ */
+static gchar **
+szzl_suet_signature(
+	SzzlSuet    *s,
+	const gchar *fn
+){
+	g_auto(GStrv) types = NULL;
+	g_autofree gchar *result = NULL;
+	GPtrArray *out = g_ptr_array_new();
+	guint i;
+
+	if (tallow_suet_get_function_signature(s->vm, fn, NULL, &types, &result, NULL, NULL)) {
+		g_ptr_array_add(out, g_steal_pointer(&result));
+		for (i = 0; types[i] != NULL; i++)
+			g_ptr_array_add(out, g_strdup(types[i]));
+	}
+	g_ptr_array_add(out, NULL);
+	return (gchar **)g_ptr_array_free(out, FALSE);
 }
 
 /* szzl_suet_has: does the loaded plugin define @fn */

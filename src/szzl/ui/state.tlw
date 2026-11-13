@@ -63,6 +63,14 @@ new() = UiState { view = "queue".dup(), pos = {}, overlay = "none".dup(), input 
 	browse_dir = "".dup(), browse_entries = [], source_name = "".dup(), source_items = [], side_pane = true, zen = false,
 	list_rows = 10 }
 
+/*
+ * the placeholder that holds app.ui while the state is moved out to be
+ * stepped (`replace(app.ui, US.vacant())`); never read. A struct has no
+ * empty value for `take` (tallow E0623), so it is named here once.
+ */
+pure vacant :: () -> own UiState
+vacant() = new()
+
 /* a copy of the state, to change as an own value (pure transitions start here) */
 pure copy :: UiState -> own UiState
 copy(u) {
@@ -124,11 +132,11 @@ scroll(u, view) = match u.pos[view] {
 /*
  * set a view's cursor, clamped to n items. The in-place transitions below
  * are pure with @changes(u) (tallow 0.25): they change only the state
- * they are given, so pure code may call them on a state it owns. They
- * use `pure fn` because @changes does not attach to a `::` signature.
+ * they are given, so pure code may call them on a state it owns.
  */
 @changes(u)
-pure fn set_cursor(u: UiState, view: str, c: i64, n: i64) {
+pure set_cursor :: UiState -> str -> i64 -> i64 -> ()
+set_cursor(u, view, c, n) {
 	var x = c;
 	if x >= n {
 		x = n - 1;
@@ -158,7 +166,8 @@ scroll_for(cursor, scroll, rows) {
 
 /* keep the cursor visible in `rows` rows */
 @changes(u)
-pure fn fit_scroll(u: UiState, view: str, rows: i64) {
+pure fit_scroll :: UiState -> str -> i64 -> ()
+fit_scroll(u, view, rows) {
 	if !u.pos.has(view) {
 		return;
 	}
@@ -168,7 +177,8 @@ pure fn fit_scroll(u: UiState, view: str, rows: i64) {
 
 /* open an overlay with a fresh input */
 @changes(u)
-pure fn open(u: UiState, what: str) {
+pure open :: UiState -> str -> ()
+open(u, what) {
 	u.overlay = what.dup();
 	u.input = "".dup();
 	u.item_cursor = 0;
@@ -177,7 +187,8 @@ pure fn open(u: UiState, what: str) {
 
 /* close the overlay (input and items cleared) */
 @changes(u)
-pure fn close(u: UiState) {
+pure close :: UiState -> ()
+close(u) {
 	u.overlay = "none".dup();
 	u.input = "".dup();
 	u.items = [];

@@ -29,7 +29,7 @@ fn show(a: CT.Action) -> own str = match a {
 /* apply only the UI half of a key, as the shell does */
 fn type_(app: A.App, keys: [str]) {
 	for k in keys {
-		let before = replace(app.ui, US.new());
+		let before = replace(app.ui, US.vacant());
 		app.ui = CT.next_ui(before, app.reg, k);
 	}
 }

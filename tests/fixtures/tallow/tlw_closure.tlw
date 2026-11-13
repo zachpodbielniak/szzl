@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * tlw_closure: a stateful Tallow plugin with a command whose State holds
+ * a function value, which has no GVariant form. szzl takes the command's
+ * (State, str) result apart in the VM (tallow 0.25.1), so the State is
+ * never converted (tests/plugin/suet_test.tlw).
+ */
+import szzl;
+
+struct State {
+	n: i64,
+	step: fn(i64) -> i64,
+}
+
+pure fn manifest(info: szzl.Info) -> own szzl.Manifest {
+	return szzl.command(szzl.manifest(), "closure.bump", "apply the state's step", "");
+}
+
+fn init(info: szzl.Info) -> own State {
+	return State { n = 0, step = \(x) { return x + 2; } };
+}
+
+fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
+	var st = s;
+	let f = st.step;
+	let next = f(st.n);
+	st.n = next;
+	let text = "n=${st.n}";
+	return (st, text);
+}
