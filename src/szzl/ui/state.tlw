@@ -17,6 +17,7 @@
  *   themes   the theme picker (previews as the cursor moves)
  *   eq       the equalizer preset picker with the curve
  *   info     details of the selected or playing track
+ *   mpd      the MPD panel: MPD's song, modes and queue (szzl.mpd)
  */
 module szzl.ui.state;
 

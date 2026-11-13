@@ -1,0 +1,323 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.mpd.protocol - the MPD protocol as pure functions over text.
+ *
+ * MPD (Music Player Daemon) speaks lines over TCP or a Unix socket: the
+ * server greets with "OK MPD <version>", a client sends one command line
+ * ("status", "play 3", "add \"a b.flac\""), and the server answers with
+ * "key: value" lines ending in "OK", or one "ACK [code@index] {cmd} text"
+ * line on failure. This module quotes arguments, splits answers into
+ * pairs and turns pairs into songs and a status; szzl.mpd.client does
+ * the talking. Reference: https://mpd.readthedocs.io/en/latest/protocol.html
+ */
+module szzl.mpd.protocol;
+
+/* where MPD listens, and the password to send after connecting ("" none) */
+struct Target {
+	/* a host name, or a Unix socket path when `socket` */
+	host: own str,
+	port: i64,
+	socket: bool,
+	password: own str,
+}
+
+/* one answer: its pairs in order, or the ACK text */
+struct Reply {
+	ok: bool,
+	error: own str,
+	keys: own [str],
+	values: own [str],
+}
+
+/* one queue entry (playlistinfo, currentsong) */
+struct Song {
+	pos: i64,
+	id: i64,
+	file: own str,
+	title: own str,
+	artist: own str,
+	album: own str,
+	/* 0 when MPD does not know (streams) */
+	duration_ms: i64,
+}
+
+/* the port MPD listens on unless told otherwise */
+let DEFAULT_PORT = 6600;
+
+/* ---- commands ---- */
+
+/* an argument as MPD reads it: in double quotes, with " and \ escaped */
+pure quote :: str -> own str
+quote(s) {
+	let b = buf_new();
+	b.push("\"");
+	for i in 0..s.len() {
+		let c = s[i..i + 1];
+		if c == "\"" || c == "\\" {
+			b.push("\\");
+		}
+		b.push(c);
+	}
+	b.push("\"");
+	return b.take();
+}
+
+/* a command line: the name and its quoted arguments, newline-terminated */
+pure command_line :: str -> [str] -> own str
+command_line(name, args) {
+	let b = buf_new();
+	b.push(name);
+	for a in args {
+		b.push(" ");
+		b.push(quote(a));
+	}
+	b.push("\n");
+	return b.take();
+}
+
+/* ---- answers ---- */
+
+/* does the line end an answer ("OK" or an ACK) */
+pure is_end :: str -> bool
+is_end(line) = line == "OK" || line.starts_with("ACK ")
+
+/* the greeting's version ("OK MPD 0.24.0" -> "0.24.0"; "" when it is not a greeting) */
+pure greeting_version :: str -> own str
+greeting_version(line) {
+	if !line.starts_with("OK MPD ") {
+		return "".dup();
+	}
+	return line[7..].trim();
+}
+
+/* "ACK [50@0] {play} No such song" -> "No such song (play)" */
+pure ack_text :: str -> own str
+ack_text(line) {
+	var rest = line.dup();
+	match line.find("} ") {
+		some i => {
+			rest = line[i + 2..].dup();
+			match line.find("{") {
+				some j => {
+					if j + 1 < i {
+						return "${rest} (${line[j + 1..i]})";
+					}
+				}
+				none => {}
+			}
+		}
+		none => {
+			if line.starts_with("ACK ") {
+				rest = line[4..].dup();
+			}
+		}
+	}
+	return rest;
+}
+
+/* the reply for the lines of one answer, its final OK/ACK line included */
+pure parse_reply :: [str] -> own Reply
+parse_reply(lines) {
+	var r = Reply { ok = true, error = "".dup(), keys = [], values = [] };
+	for l in lines {
+		if l == "OK" {
+			break;
+		}
+		if l.starts_with("ACK ") {
+			r.ok = false;
+			r.error = ack_text(l);
+			break;
+		}
+		match l.find(": ") {
+			some i => {
+				r.keys.push(l[0..i]);
+				r.values.push(l[i + 2..]);
+			}
+			none => {}
+		}
+	}
+	return r;
+}
+
+/* the pairs as a map (a later key replaces an earlier one) */
+pure fields :: Reply -> own {str: str}
+fields(r) {
+	var m: {str: str} = {};
+	for i, k in r.keys {
+		m[k] = r.values[i].dup();
+	}
+	return m;
+}
+
+/* seconds with a fraction ("123.456") as milliseconds */
+pure seconds_ms :: str -> i64
+seconds_ms(s) = ((s.parse_f64() ?? 0.0) * 1000.0 + 0.5) as i64
+
+pure fn empty_song() -> own Song = Song { pos = -1, id = -1, file = "".dup(), title = "".dup(), artist = "".dup(),
+	album = "".dup(), duration_ms = 0 }
+
+/* fill one field of a song from a pair */
+@changes(s)
+pure fn song_field(s: Song, k: str, v: str) {
+	if k == "Pos" {
+		s.pos = v.parse_i64() ?? -1;
+	} else if k == "Id" {
+		s.id = v.parse_i64() ?? -1;
+	} else if k == "Title" {
+		s.title = v.dup();
+	} else if k == "Artist" && s.artist.len() == 0 {
+		s.artist = v.dup();
+	} else if k == "Album" {
+		s.album = v.dup();
+	} else if k == "duration" {
+		s.duration_ms = seconds_ms(v);
+	} else if k == "Time" && s.duration_ms == 0 {
+		s.duration_ms = (v.parse_i64() ?? 0) * 1000;
+	}
+}
+
+/* the songs of a playlistinfo (or currentsong) answer: each starts at a "file" key */
+pure songs :: Reply -> own [Song]
+songs(r) {
+	var out: [Song] = [];
+	var cur = empty_song();
+	var have = false;
+	for i, k in r.keys {
+		let v = r.values[i];
+		if k == "file" {
+			if have {
+				out.push(replace(cur, empty_song()));
+			}
+			cur.file = v.dup();
+			have = true;
+		} else if have {
+			song_field(cur, k, v);
+		}
+	}
+	if have {
+		out.push(cur);
+	}
+	return out;
+}
+
+/* a song as one line: "Artist - Title", the title, or the file's name */
+pure song_line :: Song -> own str
+song_line(s) {
+	if s.title.len() > 0 && s.artist.len() > 0 {
+		return "${s.artist} - ${s.title}";
+	}
+	if s.title.len() > 0 {
+		return s.title.dup();
+	}
+	if s.file.contains("://") {
+		return s.file.dup();
+	}
+	return s.file.basename();
+}
+
+/* ---- the status ---- */
+
+/* play, pause or stop ("" when not known) */
+pure state :: {str: str} -> own str
+state(st) = (st["state"] ?? "").dup()
+
+/* the volume 0..100, -1 when MPD has no mixer */
+pure volume :: {str: str} -> i64
+volume(st) = (st["volume"] ?? "-1").parse_i64() ?? -1
+
+/* a 0/1 flag of the status (random, repeat, single, consume) */
+pure flag :: {str: str} -> str -> bool
+flag(st, k) {
+	let v = st[k] ?? "0";
+	return v == "1" || v == "oneshot";
+}
+
+/* the position in the song and its length in ms (0 when not known) */
+pure elapsed_ms :: {str: str} -> i64
+elapsed_ms(st) = seconds_ms(st["elapsed"] ?? "0")
+
+pure duration_ms :: {str: str} -> i64
+duration_ms(st) = seconds_ms(st["duration"] ?? "0")
+
+/* the queue position of the current song, -1 when none */
+pure song_pos :: {str: str} -> i64
+song_pos(st) = (st["song"] ?? "-1").parse_i64() ?? -1
+
+/*
+ * the volume after an argument: "+5" and "-5" move from cur, "40" sets;
+ * the result is clamped to 0..100 (-1 when the argument is not a number)
+ */
+pure volume_after :: i64 -> str -> i64
+volume_after(cur, arg) {
+	var v = -1;
+	if arg.starts_with("+") {
+		v = cur + (arg[1..].parse_i64() ?? 0);
+	} else if arg.starts_with("-") {
+		v = cur - (arg[1..].parse_i64() ?? 0);
+	} else {
+		match arg.parse_i64() {
+			some n => {
+				v = n;
+			}
+			none => return -1,
+		}
+	}
+	if v < 0 {
+		v = 0;
+	}
+	if v > 100 {
+		v = 100;
+	}
+	return v;
+}
+
+/* ---- where MPD is ---- */
+
+/*
+ * target: where to connect, from the config (host, port, password; empty
+ * or 0 for "not set") and the environment's MPD_HOST and MPD_PORT, as
+ * mpc reads them: MPD_HOST may be "password@host", and a host that
+ * starts with "/" or "~" is a Unix socket (`home` expands "~").
+ */
+pure target :: str -> i64 -> str -> str -> str -> str -> own Target
+target(cfg_host, cfg_port, cfg_password, env_host, env_port, home) {
+	var host = cfg_host.dup();
+	var password = cfg_password.dup();
+	if host.len() == 0 {
+		host = env_host.dup();
+		/* "password@host" (but not "@abstract-socket") */
+		match host.rfind("@") {
+			some i => {
+				if i > 0 && password.len() == 0 {
+					password = host[0..i].dup();
+				}
+				if i > 0 {
+					host = host[i + 1..].dup();
+				}
+			}
+			none => {}
+		}
+	}
+	if host.len() == 0 {
+		host = "localhost".dup();
+	}
+	if host.starts_with("~") {
+		host = "${home}${host[1..]}";
+	}
+	var port = cfg_port;
+	if port <= 0 {
+		port = env_port.parse_i64() ?? DEFAULT_PORT;
+	}
+	if port <= 0 || port > 65535 {
+		port = DEFAULT_PORT;
+	}
+	let sock = host.starts_with("/");
+	return Target { host = host, port = port, socket = sock, password = password };
+}
+
+/* the target for messages: "localhost:6600" or the socket path */
+pure describe :: Target -> own str
+describe(t) = match t.socket {
+	true => t.host.dup(),
+	false => "${t.host}:${t.port}",
+}

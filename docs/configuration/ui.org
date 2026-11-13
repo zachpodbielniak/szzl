@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs configuration ui
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -13,9 +13,14 @@ The =ui.*= keys shape the terminal interface; the =playback.*= keys decide how s
 #+begin_src yaml
 ui:
   theme: catppuccin-mocha      # any file in a themes directory, without .yaml
-  visualizer: bars             # bars, mirror, wave, dots, none, or a plugin's
-  vis_rows: 6                  # at most a third of the height
+  visualizer: pop              # pop, bars, mirror, wave, dots, none, or a plugin's
+  vis_rows: 25%                # rows (8) or a share of the height; at most half
+  vis_peaks: true              # falling peak caps over the bars
+  vis_sparks: true             # sparks off the bars on a beat (pop)
+  vis_flash: true              # flash and shift the colours on a beat
+  vis_gain: 100                # percent, before the automatic level
   unicode: true                # false: ASCII only (also --ascii)
+  mouse: true                  # the full-screen button and the wheel
   title: szzl                  # text at the left of the title bar
 #+end_src
 Themes: [[file:../themes/00_index.org][themes]]. Visualizers: [[file:../usage/visualizer.org][visualizer]].
@@ -31,7 +36,7 @@ ui:
 Size tiers ([[file:../architecture/tui-rendering.org][rendering]]): full layout from 60x16; below that, the compact tier drops the title bar, visualizer and side pane; below 20x6 only the now-playing line, seek bar and status line remain. The side pane also needs 70 columns.
 
 * Frame rate
-=ui.fps= (1-120, default 30) is how often the frame timer runs: it polls the position, reads terminal signals and redraws when something changed. While music plays with a visualizer on, every frame redraws, but only changed cells are written to the terminal. Keys redraw at once, independent of the frame rate.
+=ui.fps= (1-120, default 60) is how often the frame timer runs: it polls the position, reads terminal signals and redraws when something changed. While music plays with a visualizer on, every frame redraws, but only changed cells are written to the terminal. Keys redraw at once, independent of the frame rate. The visualizer's springs and caps move by the clock, not by frames, so a lower rate looks coarser but not slower.
 
 * Playback start-up
 #+begin_src yaml

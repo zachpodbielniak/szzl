@@ -37,17 +37,19 @@ szzl ctl queue.add ~/Music/Album    # files, dirs, playlists, URLs; queue.play_u
 szzl ctl radio.search "groove salad"   # also radio.tag jazz, radio.country DE, radio.top
 szzl ctl view.radio && szzl ctl cursor.select   # play the first result
 szzl ctl radio.favorite             # star the playing station
-szzl ctl theme.set nord             # eq.set rock, vis.set mirror, playback.shuffle on, playback.repeat all
+szzl ctl theme.set nord             # eq.set rock, vis.set pop, playback.shuffle on, playback.repeat all
 szzl ctl queue.save night.m3u
 szzl commands                       # every built-in command with arguments and help
 szzl subscribe track.change track.title   # JSON event lines until the player exits
+szzl ctl mpd.toggle                 # MPD remote control: mpd.next/prev/stop/volume +5/seek +10/random/add URI
+szzl ctl mpd.status                 # MPD's status and song as JSON (mpd.host/port or $MPD_HOST)
 ```
 Replies are `{"ok": true, "result": "..."}` or `{"ok": false, "error": "..."}`. Raw protocol: one JSON object per line on `$XDG_RUNTIME_DIR/szzl.sock` (`{"cmd": NAME, "args": [...]}`, `{"status": true}`, `{"commands": true}`, `{"subscribe": [...]}`). Media keys and `playerctl` work through MPRIS (`org.mpris.MediaPlayer2.szzl`).
 
 ### 3. Configure it
 
 - `szzl config defaults` prints every key with its default; `szzl config keys` lists them; `szzl config check` validates the file.
-- Sections: `audio`, `playback`, `ui`, `library`, `radio`, `plugins`, `ipc`, `mpris`, `log`, plus `keys:` (key -> command line, `none` unbinds) and `plugins.settings.<plugin>.<name>`.
+- Sections: `audio`, `playback`, `ui`, `library`, `radio`, `mpd`, `plugins`, `ipc`, `mpris`, `sandbox`, `log`, plus `keys:` (key -> command line, `none` unbinds) and `plugins.settings.<plugin>.<name>`.
 - One run only: `szzl --set ui.fps=60 -t gruvbox-dark --volume 30 ...`. Live: `szzl ctl config.set ui.theme nord`, `szzl ctl config.reload`.
 - Reference: `docs/configuration/reference.org` in the source tree.
 

@@ -26,7 +26,7 @@ defaults() = [
 	("+", "volume.up"), ("=", "volume.up"), ("-", "volume.down"), ("m", "volume.mute"),
 	("z", "playback.shuffle"), ("r", "playback.repeat"),
 	("e", "eq.next"), ("E", "ui.eq"), ("v", "vis.next"), ("V", "ui.zen"), ("t", "ui.themes"),
-	("j", "cursor.down"), ("down", "cursor.down"), ("k", "cursor.up"), ("up", "cursor.up"),
+	("j", "cursor.down"), ("down", "cursor.down"), ("wheel-down", "cursor.down"), ("wheel-up", "cursor.up"), ("k", "cursor.up"), ("up", "cursor.up"),
 	("g", "cursor.top"), ("home", "cursor.top"), ("G", "cursor.bottom"), ("end", "cursor.bottom"),
 	("C-d", "cursor.page_down"), ("pgdn", "cursor.page_down"), ("C-u", "cursor.page_up"), ("pgup", "cursor.page_up"),
 	("enter", "cursor.select"), ("l", "cursor.select"), ("h", "browse.up"), ("backspace", "browse.up"),
@@ -35,7 +35,7 @@ defaults() = [
 	("1", "view.queue"), ("2", "view.radio"), ("3", "view.browse"), ("tab", "view.next"), ("S-tab", "view.prev"),
 	("R", "ui.prompt radio.search Radio search"), ("T", "ui.prompt radio.tag Radio tag"), ("f", "radio.favorite"),
 	("F", "radio.favorites"), ("o", "ui.prompt queue.add Add path or URL"), ("w", "ui.prompt queue.save Save queue as"),
-	("i", "ui.info"), ("b", "ui.side_pane"),
+	("i", "ui.info"), ("b", "ui.side_pane"), ("M", "ui.mpd"),
 	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
 	("C-l", "ui.redraw"), ("q", "app.quit"), ("C-c", "app.quit")
 ]

@@ -33,11 +33,12 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.25.1: `restrict-gir`, the `-unin
 - `src/main.tlw` — command line, config load, run the TUI / daemon / a subcommand
 - `src/szzl/core/` — `app` (the App object and shared operations), `commands` (registry), `builtin` (every built-in command), `events`, `run` (startup and main loop), `sandbox` (the pure sandbox decision and its status), `json` (pure JSON), `uri` (pure percent-encoding, file URIs), `paths`, `log`, `build_info.tlw.in`
 - `src/szzl/config/` — `schema` (every key: type, default, doc), `config` (layers and typed getters), `yaml` (YamlGlib GIR, flattening)
-- `src/szzl/player/` — `engine` (playbin3 + EQ + spectrum), `eq` (presets), `tags` (bus messages)
+- `src/szzl/player/` — `engine` (playbin3 + EQ + spectrum), `eq` (presets), `tags` (bus messages), `tap` (a spectrum of MPD's fifo output)
 - `src/szzl/library/`, `src/szzl/playlist/` — tracks, queue rules, directory scan; M3U, PLS, YAML playlists
 - `src/szzl/radio/` — Radio Browser client and stations/favourites
-- `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/`
+- `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/` (the visualizers and their pure motion, `VIS.step` over `app.visfx`)
 - `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions); `suet/` (Tallow plugins on libtallow-suet: `host`, pure `sandbox` and `codec`, `bindings`: the host functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
+- `src/szzl/mpd/` — MPD remote control: pure `protocol`, `client` (GIO connection, requests, refresh), `mpd` (the App's side, following MPD on the main screen); the panel is the `mpd` overlay (`M`, docs/usage/mpd.org)
 - `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use, and `szzl-text.h` (cells and widths, `pure extern fn`), `szzl-suet.h` (a Tallow plugin's VM and the host-function trampoline)
 - `data/themes/*.yaml`, `data/config.example.yaml`, `data/plugin-api/szzl.tlw` (the module Tallow plugins import), `plugins/examples/*.lua`, `*.tlw`
 - `tests/**/*.tlw` (Tallow `test` blocks), `tests/fixtures/`, `tests/live/`, `tests/support/check-docs.sh`

@@ -30,6 +30,9 @@ import szzl.ui.state as US;
 import szzl.ui.views as VW;
 import szzl.ui.vis.vis as VIS;
 import szzl.ipc.server as IPC;
+import szzl.mpd.client as MPDC;
+import szzl.mpd.mpd as MPD;
+import szzl.mpd.protocol as MP;
 
 fn add(app: A.App, name: str, args: str, help: str, run: own fn(A.App, [str]) -> own str) {
 	CM.add(app.reg, name, args, help, "builtin", run);
@@ -60,7 +63,7 @@ pure fn switch_arg(args: [str], cur: bool) -> bool {
 
 /* move the cursor of the current view (or of the open list overlay) */
 fn move_cursor(app: A.App, delta: i64, absolute: bool) -> own str {
-	if app.ui.overlay == "themes" || app.ui.overlay == "eq" || app.ui.overlay == "help" || app.ui.overlay == "palette" {
+	if app.ui.overlay == "themes" || app.ui.overlay == "eq" || app.ui.overlay == "help" || app.ui.overlay == "palette" || app.ui.overlay == "mpd" {
 		var c = app.ui.item_cursor + delta;
 		if absolute {
 			c = delta;
@@ -498,6 +501,86 @@ register(app) {
 		return a.vis.dup();
 	});
 
+	/* ---- MPD (szzl.mpd; the panel is ui.mpd) ---- */
+	add(app, "mpd.connect", "", "connect to MPD again (mpd.host, mpd.port) and read its state", \(a, args) {
+		MPDC.close(a.mpd);
+		a.mpd.retry_at = 0;
+		let res = MPD.fresh(a);
+		if res.len() == 0 {
+			A.notify(a, "mpd: ${a.mpd.where_} (MPD ${a.mpd.version})");
+		}
+		return res;
+	});
+	add(app, "mpd.disconnect", "", "close the connection to MPD", \(a, args) {
+		MPDC.close(a.mpd);
+		return "".dup();
+	});
+	add(app, "mpd.toggle", "", "MPD: play or pause", \(a, args) {
+		let st = MP.state(a.mpd.status);
+		if st == "play" {
+			return MPD.send(a, "pause", ["1".dup()]);
+		}
+		if st == "pause" {
+			return MPD.send(a, "pause", ["0".dup()]);
+		}
+		return MPD.send(a, "play", []);
+	});
+	add(app, "mpd.play", "[position]", "MPD: play (a queue position, or the panel's selection)", \(a, args) {
+		let pos = MPD.position(a, args);
+		if pos >= 0 {
+			return MPD.send(a, "play", ["${pos}"]);
+		}
+		return MPD.send(a, "play", []);
+	});
+	add(app, "mpd.pause", "", "MPD: pause", \(a, args) -> MPD.send(a, "pause", ["1".dup()]));
+	add(app, "mpd.stop", "", "MPD: stop", \(a, args) -> MPD.send(a, "stop", []));
+	add(app, "mpd.next", "", "MPD: next song", \(a, args) -> MPD.send(a, "next", []));
+	add(app, "mpd.prev", "", "MPD: previous song", \(a, args) -> MPD.send(a, "previous", []));
+	add(app, "mpd.volume", "<+n|-n|n>", "MPD: change or set the volume (0-100)", \(a, args) {
+		let cur = MP.volume(a.mpd.status);
+		let v = MP.volume_after(match cur < 0 { true => 0, false => cur }, arg0(args, "+${C.get_int(a.cfg, "mpd.volume_step")}"));
+		if v < 0 {
+			return "error: mpd.volume needs +n, -n or a number from 0 to 100".dup();
+		}
+		let res = MPD.send(a, "setvol", ["${v}"]);
+		if res.len() > 0 {
+			return res;
+		}
+		return "${v}";
+	});
+	add(app, "mpd.seek", "<+s|-s|s>", "MPD: move by seconds, or jump to a second, in the song", \(a, args) {
+		if args.len() == 0 {
+			return "error: mpd.seek needs seconds (+10, -10, 90)".dup();
+		}
+		return MPD.send(a, "seekcur", [args[0].dup()]);
+	});
+	add(app, "mpd.random", "[on|off]", "MPD: random on, off or toggle", \(a, args) -> MPD.send(a, "random", [match switch_arg(args, MP.flag(a.mpd.status, "random")) { true => "1".dup(), false => "0".dup() }]));
+	add(app, "mpd.repeat", "[on|off]", "MPD: repeat on, off or toggle", \(a, args) -> MPD.send(a, "repeat", [match switch_arg(args, MP.flag(a.mpd.status, "repeat")) { true => "1".dup(), false => "0".dup() }]));
+	add(app, "mpd.single", "[on|off]", "MPD: single (stop after the song) on, off or toggle", \(a, args) -> MPD.send(a, "single", [match switch_arg(args, MP.flag(a.mpd.status, "single")) { true => "1".dup(), false => "0".dup() }]));
+	add(app, "mpd.consume", "[on|off]", "MPD: consume (remove songs once played) on, off or toggle", \(a, args) -> MPD.send(a, "consume", [match switch_arg(args, MP.flag(a.mpd.status, "consume")) { true => "1".dup(), false => "0".dup() }]));
+	add(app, "mpd.delete", "[position]", "MPD: remove a song from MPD's queue (or the panel's selection)", \(a, args) {
+		let pos = MPD.position(a, args);
+		if pos < 0 {
+			return "error: mpd.delete needs a queue position".dup();
+		}
+		return MPD.send(a, "delete", ["${pos}"]);
+	});
+	add(app, "mpd.clear", "", "MPD: empty MPD's queue", \(a, args) -> MPD.send(a, "clear", []));
+	add(app, "mpd.add", "<uri>", "MPD: add a song or directory of MPD's library (or a URL) to its queue", \(a, args) {
+		if args.len() == 0 {
+			return "error: mpd.add needs a URI".dup();
+		}
+		return MPD.send(a, "add", [rest(args)]);
+	});
+	add(app, "mpd.update", "", "MPD: rescan the music directory", \(a, args) -> MPD.send(a, "update", []));
+	add(app, "mpd.status", "", "MPD's status and current song as JSON", \(a, args) {
+		let res = MPD.fresh(a);
+		if res.len() > 0 {
+			return res;
+		}
+		return MPD.status_json(a);
+	});
+
 	/* ---- the interface ---- */
 	add(app, "ui.palette", "", "the command line (tab completes)", \(a, args) {
 		US.open(a.ui, "palette");
@@ -546,6 +629,19 @@ register(app) {
 			if n == a.eq_preset {
 				a.ui.item_cursor = i;
 			}
+		}
+		return "".dup();
+	});
+	add(app, "ui.mpd", "", "the MPD panel: MPD's song, queue and controls", \(a, args) {
+		if a.ui.overlay == "mpd" {
+			US.close(a.ui);
+			return "".dup();
+		}
+		US.open(a.ui, "mpd");
+		MPD.poll(a);
+		let pos = MP.song_pos(a.mpd.status);
+		if pos >= 0 {
+			a.ui.item_cursor = pos;
 		}
 		return "".dup();
 	});

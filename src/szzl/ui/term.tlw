@@ -26,10 +26,12 @@ is_tty() = inline c () -> bool {
  * enter: raw mode, the alternate screen, hidden cursor and bracketed
  * paste, with the restore installed. False when stdin is not a terminal.
  */
-enter :: () -> bool
-enter() = inline c () -> bool {
+enter :: bool -> bool
+enter(mouse) = inline c (mouse) -> bool {
 	struct termios raw;
 	static const char seq[] = "\033[?1049h\033[?25l\033[?2004h\033[2J\033[H";
+	/* button presses and the wheel, in SGR form (no motion reports) */
+	static const char mouse_on[] = "\033[?1000h\033[?1006h";
 	ssize_t n;
 
 	if (!isatty(STDIN_FILENO))
@@ -49,6 +51,8 @@ enter() = inline c () -> bool {
 	atexit(szzl_term_restore);
 	szzl_term_install_signals();
 	n = write(STDOUT_FILENO, seq, sizeof seq - 1);
+	if (mouse)
+		n = write(STDOUT_FILENO, mouse_on, sizeof mouse_on - 1);
 	(void)n;
 	return TRUE;
 }

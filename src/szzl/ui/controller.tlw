@@ -6,8 +6,9 @@
  * enter runs or accepts, esc cancels, tab completes a command name,
  * backspace and C-u edit, C-w deletes a word. A list overlay (help,
  * themes, eq, info) moves with j/k and the arrows, enter picks, esc or q
- * closes. Otherwise the key is looked up in the keymap and its command
- * line runs.
+ * closes. The MPD panel moves its cursor the same way and turns the
+ * other keys into mpd.* command lines (mpd_action). Otherwise the key is
+ * looked up in the keymap and its command line runs.
  *
  * Functional core, imperative shell: for a key, two pure functions say
  * what happens. next_ui() takes the UI state before the key as an owned
@@ -22,8 +23,10 @@
 module szzl.ui.controller;
 
 import szzl.core.app as A;
+import szzl.config.config as C;
 import szzl.core.commands as CM;
 import szzl.ui.input as IN;
+import szzl.ui.render as R;
 import szzl.ui.state as US;
 import szzl.ui.text as TX;
 
@@ -95,6 +98,12 @@ step_of(key) {
 	}
 	if key == "k" || key == "up" || key == "C-p" {
 		return -1;
+	}
+	if key == "wheel-down" {
+		return 3;
+	}
+	if key == "wheel-up" {
+		return -3;
 	}
 	if key == "C-d" || key == "pgdn" {
 		return 10;
@@ -244,6 +253,69 @@ pure fn list_action(app: A.App, key: str) -> own Action {
 	return Nothing;
 }
 
+/* ---- the MPD panel ---- */
+
+/* is the key "close the MPD panel" */
+pure fn closes_mpd(key: str) -> bool = closes(key) || key == "M"
+
+/* the UI after a key in the MPD panel: the cursor moves over MPD's queue */
+pure fn mpd_ui(u: own US.UiState, key: str) -> own US.UiState {
+	if closes_mpd(key) {
+		return US.closed(u);
+	}
+	let delta = step_of(key);
+	if delta != 0 {
+		u.item_cursor = moved(u.item_cursor, delta, u.items.len());
+	}
+	return u;
+}
+
+/*
+ * the command line a key runs in the MPD panel ("" none): the keys
+ * mirror szzl's own (space, n/p, s, +/-, arrows, z/r) with y single,
+ * c consume, x delete and R reconnect
+ */
+pure mpd_key_line :: str -> i64 -> i64 -> own str
+mpd_key_line(key, vol_step, seek_step) {
+	return match key {
+		"space" => "mpd.toggle".dup(),
+		"enter" => "mpd.play".dup(),
+		"l" => "mpd.play".dup(),
+		"n" => "mpd.next".dup(),
+		">" => "mpd.next".dup(),
+		"p" => "mpd.prev".dup(),
+		"<" => "mpd.prev".dup(),
+		"s" => "mpd.stop".dup(),
+		"+" => "mpd.volume +${vol_step}",
+		"=" => "mpd.volume +${vol_step}",
+		"-" => "mpd.volume -${vol_step}",
+		"right" => "mpd.seek +${seek_step}",
+		"left" => "mpd.seek -${seek_step}",
+		"S-right" => "mpd.seek +${seek_step * 6}",
+		"S-left" => "mpd.seek -${seek_step * 6}",
+		"z" => "mpd.random".dup(),
+		"r" => "mpd.repeat".dup(),
+		"y" => "mpd.single".dup(),
+		"c" => "mpd.consume".dup(),
+		"x" => "mpd.delete".dup(),
+		"delete" => "mpd.delete".dup(),
+		"R" => "mpd.connect".dup(),
+		_ => "".dup(),
+	};
+}
+
+/* what a key in the MPD panel does */
+pure fn mpd_action(app: A.App, key: str) -> own Action {
+	if closes_mpd(key) {
+		return Nothing;
+	}
+	let line = mpd_key_line(key, C.get_int(app.cfg, "mpd.volume_step"), C.get_int(app.cfg, "audio.seek_step"));
+	if line.len() == 0 {
+		return Nothing;
+	}
+	return Run { line = line, say = false };
+}
+
 /* ---- every key ---- */
 
 /* the UI state after key k: the state before it moves in and comes back changed (reg completes command names) */
@@ -251,6 +323,9 @@ pure next_ui :: own US.UiState -> CM.Registry -> str -> own US.UiState
 next_ui(u, reg, k) {
 	if US.typing(u) {
 		return typing_ui(u, reg, k);
+	}
+	if u.overlay == "mpd" {
+		return mpd_ui(u, k);
 	}
 	if u.overlay != "none" {
 		return list_ui(u, k);
@@ -267,6 +342,9 @@ action(app, k) {
 	if US.typing(app.ui) {
 		return typing_action(app, k);
 	}
+	if app.ui.overlay == "mpd" {
+		return mpd_action(app, k);
+	}
 	if app.ui.overlay != "none" {
 		return list_action(app, k);
 	}
@@ -275,6 +353,21 @@ action(app, k) {
 			true => Repaint,
 			false => Nothing,
 		};
+	}
+	if k.starts_with("mouse-left:") {
+		/* a click on the full-screen button; other clicks do nothing yet */
+		match IN.mouse_at(k) {
+			(mx, my) => {
+				match R.zen_button(app, R.layout(app, app.screen.w, app.screen.h)) {
+					(bx, by, bw) => {
+						if bw > 0 && my == by && mx >= bx && mx < bx + bw {
+							return Run { line = "ui.zen".dup(), say = false };
+						}
+					}
+				}
+			}
+		}
+		return Nothing;
 	}
 	if k.starts_with("paste:") {
 		/* pasted text outside a prompt: treat it as locations to add */

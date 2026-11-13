@@ -3,14 +3,14 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs getting-started
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * The screen
 #+begin_example
  ♫ szzl  Sound-Zone Zen Loader                     2 queued  ·  Catppuccin Mocha
  ▶ Miles Davis - So What                                          2:02 / 9:22
- ▁▃▅▇█▇▅▃▂▁  visualizer (ui.vis_rows rows)
+ ▁▃▅▇█▇▅▃▂▁  visualizer (ui.vis_rows: 25% of the height; ⤢ or V for full screen)
  ━━━━━━━━━━━━━━━━●──────────────────────────────── seek bar
   queue  radio  browse                        12  │signal chain
  Queue · queue                                    │SRC  local
@@ -22,7 +22,8 @@
 #+end_example
 - Title bar :: name, queue size, shuffle/repeat/mute flags, theme.
 - Now playing :: state (▶ ⏸ ■), "Artist - Title" (or "Station | song" for radio), time played and length, or =live= for streams.
-- Visualizer :: the spectrum (=v= cycles bars, mirror, wave, dots, none and plugin visualizers; =V= fills the screen).
+- Visualizer :: the spectrum (=v= cycles pop, bars, mirror, wave, dots, none and plugin visualizers; =V= fills the screen).
+- MPD :: =M= opens the MPD panel to control a Music Player Daemon ([[file:../usage/mpd.org][MPD]]).
 - Seek bar :: progress; a calm line with "● live · codec · kb/s" for streams.
 - Left pane :: the current view with tabs; =▶= marks the playing row, a number the play-next order, =★= a favourite station.
 - Signal chain :: source, volume, EQ curve, shuffle, repeat, visualizer, theme, plugins, then details of the track.

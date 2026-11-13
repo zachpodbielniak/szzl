@@ -1,0 +1,83 @@
+#+title: MPD
+#+description: Controlling a Music Player Daemon from szzl: the MPD panel, the mpd.* commands, where szzl finds MPD and how the connection works
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage mpd
+#+created: 2026-11-13T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
+#+version: 0.2.3
+
+* Overview
+szzl can drive a [[https://www.musicpd.org/][Music Player Daemon]] next to its own player. MPD plays on its own (its outputs, its library, its queue); szzl is a remote control for it: =M= opens the MPD panel with MPD's current song, progress, volume, modes and queue, and the =mpd.*= commands do the same from the palette, =szzl ctl=, the socket, plugins and your own keys. szzl's player and MPD are independent: =space= in szzl's main screen pauses szzl, =space= in the MPD panel pauses MPD.
+
+No library or extra package is needed: szzl speaks MPD's text protocol itself over GIO (=src/szzl/mpd/=).
+
+* The panel
+=M= (=ui.mpd=) opens it, on the main screen or over the full-screen visualizer; =M=, =esc= or =q= closes it. While it is open szzl reads MPD's state every =mpd.refresh_ms= (500 ms), so changes made by other MPD clients (mpc, ncmpcpp, a phone app) show up too.
+#+begin_example
+╭ MPD · localhost:6600 · 0.24.0 ─────────────────────────────╮
+│▶ Rush - Tom Sawyer                                          │
+│  Moving Pictures                                            │
+│━━━━━━━━━━━━━━━━━━●─────────────────────────────  1:42 / 4:36│
+│vol 80%   ○ random   ● repeat   ○ single   ○ consume   70 q… │
+│─────────────────────────────────────────────────────────────│
+│▶ Rush - Tom Sawyer                                      4:36│
+│  Rush - Red Barchetta                                   6:10│
+╰ space play/pause · enter play · n/p next/prev · s stop · … ─╯
+#+end_example
+The keys are listed in [[file:keybindings.org::*In the MPD panel][keybindings]]: =space= play/pause, =enter= play the selection, =n=/=p= next/previous, =s= stop, =+=/=-= volume, arrows seek, =z= =r= =y= =c= the modes, =x= delete from MPD's queue, =R= reconnect. When MPD cannot be reached the panel says why and how to fix it.
+
+* Commands
+Every panel key is an =mpd.*= command ([[file:commands.org::*MPD][commands]]), so the same works without the panel:
+#+begin_src sh
+szzl ctl mpd.toggle
+szzl ctl mpd.volume -10
+szzl ctl mpd.add "Rush/Moving Pictures"
+szzl ctl mpd.status          # MPD's status and song as JSON
+#+end_src
+Bind them to keys of the main screen like any command:
+#+begin_src yaml
+keys:
+  "C-space": mpd.toggle
+  "C-n": mpd.next
+  "C-p": mpd.prev
+#+end_src
+
+* Where szzl finds MPD
+As =mpc= does: =mpd.host= and =mpd.port= when set, otherwise =$MPD_HOST= and =$MPD_PORT=, otherwise =localhost:6600=.
+- =MPD_HOST= may carry a password: =secret@music.lan=.
+- A host that starts with =/= or =~= is a Unix socket: =mpd.host: ~/.config/mpd/socket= or =$XDG_RUNTIME_DIR/mpd/socket=. Abstract sockets (=@name=) are not supported.
+- =mpd.password= is sent with MPD's =password= command after connecting.
+#+begin_src yaml
+mpd:
+  host: /run/user/1000/mpd/socket
+  refresh_ms: 250
+#+end_src
+
+* The connection
+szzl connects on first use (opening the panel or running an =mpd.*= command) and keeps one connection open. Requests are synchronous with a timeout of =mpd.timeout= seconds; a local MPD answers in well under a millisecond, so the interface does not wait. MPD closes idle clients after its =connection_timeout= (60 s by default): a request that finds the connection closed connects again and repeats itself once. When MPD cannot be reached, szzl does not try again for three seconds, so a server that is down never stalls every frame. =mpd.connect= forces a new connection at once; =mpd.disconnect= closes it.
+
+The panel reads =status= and =currentsong= each refresh, and =playlistinfo= only when MPD's playlist version changes, so a large MPD queue costs nothing while it stays the same.
+
+* Following MPD on the main screen
+While szzl's own player is stopped and MPD plays (or is paused), the main screen follows MPD (=mpd.follow=, on by default): the now-playing line reads =MPD · Artist · Title= with MPD's state glyph, and the time and seek bar follow MPD's song, moved on by the clock between status reads. As soon as szzl plays something itself, the screen is szzl's again. szzl reads MPD's status every =mpd.refresh_ms= for this, also with the panel closed; while MPD cannot be reached it tries every 10 s.
+
+* The visualizer for MPD
+MPD plays through its own outputs, so szzl cannot hear it the way it hears its own player. MPD's =fifo= output writes the PCM it plays into a named pipe, the same one ncmpcpp's visualizer reads; while szzl follows MPD as it plays, it reads that pipe (=mpd.fifo=, =/tmp/mpd.fifo= by default) through its own analysis pipeline and the visualizer moves to MPD's music:
+#+begin_example
+fdsrc (the FIFO) ! rawaudioparse (mpd.fifo_format) ! audioconvert ! spectrum ! fakesink sync=false
+#+end_example
+Add the output to mpd.conf if it is not there (the format must match =mpd.fifo_format=):
+#+begin_src conf
+audio_output {
+    type    "fifo"
+    name    "szzl visualizer"
+    path    "/tmp/mpd.fifo"
+    format  "44100:16:2"
+}
+#+end_src
+szzl opens the pipe read-write, so it never waits for MPD to open it and never sees end-of-file when MPD closes its outputs; it closes the pipe again when MPD pauses or stops, when szzl plays itself, or with =vis.set none=. A pipe that is missing or is not a FIFO is reported once on the status line and tried again every 15 s (=src/szzl/player/tap.tlw=).
+
+* Limits
+- Browsing MPD's library from the panel is not there yet; add songs with =mpd.add <uri>= (paths relative to MPD's music directory) or another MPD client.
+
+Back to [[file:00_index.org][Usage]].

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development tallow
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -28,6 +28,7 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 | =player/tags.tlw= | message type, error text, state change, buffering, tag list fields, spectrum magnitudes | =GST_MESSAGE_TYPE= is a macro; tag lists and =GstValueList= need typed C getters |
 | =player/engine.tlw= | =g_object_set= of playbin =uri=/=volume=/=mute=/=audio-filter=/=audio-sink= and EQ =bandN=; =gst_bin_get_by_name=; making playbin with =ref_sink=; position/duration queries; seek | element-specific properties are not in the GIR; floating refs |
 | =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the result is a floating reference (=transfer floating=): tallow 0.22 takes it as borrowed (E0601) and =.ref()= would not sink it, so =gst_object_ref_sink= stays in C |
+| =player/tap.tlw= | =stat=/=S_ISFIFO=/=access= on MPD's fifo, =open(O_RDWR\vert{}O_NONBLOCK)= and =close= of its descriptor, =gst_parse_launch= with =ref_sink=, removing the bus watch and setting the pipeline's state | no file descriptors or FIFO checks in tallow; =gst_parse_launch= returns a floating reference (as =parse_bin=) |
 | =radio/browser.tlw= | calls =szzl_http_get= | see =szzl-http.h= |
 | =core/app.tlw= =slot= | the App instance slot (a static holding a reference) | no module-level mutable state in tallow; =@lua= functions take no App |
 | =core/log.tlw= | the log settings static and the =fopen=/=fprintf= append | no module state; no append in the prelude's =write_file= |

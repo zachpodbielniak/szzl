@@ -1,9 +1,9 @@
 #+title: Usage
-#+description: Using szzl day to day: keys, commands, playlists, the queue, radio, the visualizer and the equalizer
+#+description: Using szzl day to day: keys, commands, playlists, the queue, radio, the visualizer, the equalizer and MPD
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Pages
@@ -14,5 +14,6 @@
 - [[file:radio.org][Radio]] :: searching Radio Browser, favourites, stream titles.
 - [[file:visualizer.org][Visualizer]] :: the modes and the zen screen.
 - [[file:eq.org][Equalizer]] :: presets and bands.
+- [[file:mpd.org][MPD]] :: controlling a Music Player Daemon from szzl: the =M= panel and the =mpd.*= commands.
 
 Back to [[file:../00_index.org][the documentation index]].

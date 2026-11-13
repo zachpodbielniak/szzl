@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl configuration reference
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -197,33 +197,111 @@ ui:
 
 *** ui.visualizer
 - Type :: =str=
-- Default :: =bars=
+- Default :: =pop= (=bars= before 0.2.3)
 - Values :: any text
 - Since :: 0.1.0
 
-Visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer. Plugin visualizers registered with szzl.visualizer() are also valid names.
+Visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer. Plugin visualizers registered with szzl.visualizer() are also valid names ([[file:../usage/visualizer.org][visualizer]]).
 
 #+begin_src yaml
 ui:
   visualizer: mirror
 #+end_src
 
-*** ui.vis_rows
-- Type :: =int=
-- Default :: =6=
-- Values :: an integer
-- Since :: 0.1.0
+*** ui.vis_peaks
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
 
-Height of the visualizer in rows. Capped at a third of the terminal height. 0 hides the visualizer in the normal layout.
+Draw falling peak caps above the bars (pop, bars, mirror). A cap is flung up when its bar pushes it and falls back with gravity.
 
 #+begin_src yaml
 ui:
-  vis_rows: 12
+  vis_peaks: false
+#+end_src
+
+*** ui.vis_sparks
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars. Off leaves only the embers (=ui.vis_particles=) and saves a little drawing over slow links.
+
+#+begin_src yaml
+ui:
+  vis_sparks: false
+#+end_src
+
+*** ui.vis_particles
+- Type :: =int=
+- Default :: =100=
+- Values :: an integer
+- Since :: 0.2.3
+
+How many embers, bursts and stars, in percent (0: none, 300: lots). Embers rise from loud bars all the time, a burst rings out from the centre on a strong kick in pop, stars twinkle in the background and flare on beats; all are braille dots (2x4 per cell) with trails. 0 turns them off; beat sparks follow =ui.vis_sparks=.
+
+#+begin_src yaml
+ui:
+  vis_particles: 200
+#+end_src
+
+*** ui.vis_flash
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Brighten and shift the colours on a beat (pop, bars, mirror). Off keeps the theme's spectrum gradient by height only.
+
+#+begin_src yaml
+ui:
+  vis_flash: false
+#+end_src
+
+*** ui.vis_gain
+- Type :: =int=
+- Default :: =100=
+- Values :: an integer
+- Since :: 0.2.3
+
+Visualizer gain in percent, applied to the bands before the automatic level; clamped to 25..400. Raise it when quiet passages barely move the bars, lower it when everything sits at the top.
+
+#+begin_src yaml
+ui:
+  vis_gain: 150
+#+end_src
+
+*** ui.vis_rows
+- Type :: =size=
+- Default :: =25%= (=6= rows before 0.2.3)
+- Values :: a number of rows (=8=) or a percentage of the terminal's height (=25%=)
+- Since :: 0.1.0 (percentages since 0.2.3)
+
+Height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half. 0 hides the visualizer in the normal layout. A percentage follows the terminal as it is resized: 25% is 6 rows in a 24-row terminal and 12 in a 48-row one. Below 16 rows the compact layout drops the visualizer whatever this says; =V= still gives it the whole screen.
+
+#+begin_src yaml
+ui:
+  vis_rows: 40%
+#+end_src
+
+*** ui.mouse
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+Read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals). szzl turns on the terminal's SGR mouse reporting (button presses and the wheel, no motion) while it runs and turns it off when it leaves. False leaves the mouse to the terminal: text selects without shift, and the button still shows which key (=V=) does the same.
+
+#+begin_src yaml
+ui:
+  mouse: false
 #+end_src
 
 *** ui.fps
 - Type :: =int=
-- Default :: =30=
+- Default :: =60= (=30= before 0.2.3)
 - Values :: an integer
 - Since :: 0.1.0
 
@@ -231,7 +309,7 @@ Frames per second while playing (redraws are skipped when nothing changed). Clam
 
 #+begin_src yaml
 ui:
-  fps: 60
+  fps: 30
 #+end_src
 
 *** ui.side_pane
@@ -450,6 +528,130 @@ User-Agent sent to Radio Browser. Set on the shared libsoup session, so plugin h
 #+begin_src yaml
 radio:
   user_agent: "szzl/0.1"
+#+end_src
+
+* mpd: Music Player Daemon
+:PROPERTIES:
+:CUSTOM_ID: mpd
+:END:
+Where szzl finds MPD and how the MPD panel follows it ([[file:../usage/mpd.org][MPD]]).
+
+*** mpd.host
+- Type :: =str=
+- Default :: empty
+- Values :: any text
+- Since :: 0.2.3
+
+MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; "password@host" in $MPD_HOST works). A value starting with =/= or =~= is a Unix socket.
+
+#+begin_src yaml
+mpd:
+  host: ~/.config/mpd/socket
+#+end_src
+
+*** mpd.port
+- Type :: =int=
+- Default :: =0=
+- Values :: an integer
+- Since :: 0.2.3
+
+MPD TCP port (0: $MPD_PORT, then 6600). Ignored for a Unix socket.
+
+#+begin_src yaml
+mpd:
+  host: music.lan
+  port: 6601
+#+end_src
+
+*** mpd.password
+- Type :: =str=
+- Default :: empty
+- Values :: any text
+- Since :: 0.2.3
+
+MPD password (empty: none, or the one in $MPD_HOST), sent with MPD's =password= command after connecting.
+
+#+begin_src yaml
+mpd:
+  password: hunter2
+#+end_src
+
+*** mpd.timeout
+- Type :: =int=
+- Default :: =2=
+- Values :: an integer
+- Since :: 0.2.3
+
+Seconds to wait for MPD to connect or answer (at least 1). After a failed connect szzl waits three seconds before trying again.
+
+#+begin_src yaml
+mpd:
+  timeout: 5
+#+end_src
+
+*** mpd.refresh_ms
+- Type :: =int=
+- Default :: =500=
+- Values :: an integer
+- Since :: 0.2.3
+
+How often the MPD panel reads MPD's status while it is open, in milliseconds (at least 50). Nothing is read while the panel is closed.
+
+#+begin_src yaml
+mpd:
+  refresh_ms: 250
+#+end_src
+
+*** mpd.follow
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.3
+
+While szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer). szzl then reads MPD's status every =mpd.refresh_ms= in the background (every 10 s while MPD cannot be reached). False keeps the main screen to szzl's own player; the MPD panel works either way.
+
+#+begin_src yaml
+mpd:
+  follow: false
+#+end_src
+
+*** mpd.fifo
+- Type :: =str=
+- Default :: =/tmp/mpd.fifo=
+- Values :: any text
+- Since :: 0.2.3
+
+The path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD). It must match the =path= of a =fifo= =audio_output= in mpd.conf, and MPD must run where szzl sees that path (a distrobox shares =/tmp= with the host).
+
+#+begin_src yaml
+mpd:
+  fifo: /run/user/1000/mpd.fifo
+#+end_src
+
+*** mpd.fifo_format
+- Type :: =str=
+- Default :: =44100:16:2=
+- Values :: any text
+- Since :: 0.2.3
+
+The format of that fifo output, as in mpd.conf (rate:bits:channels; bits 8, 16, 24, 32 or =f=). Set the same =format= on the fifo output in mpd.conf: a wrong format here draws noise, not music.
+
+#+begin_src yaml
+mpd:
+  fifo_format: "48000:16:2"
+#+end_src
+
+*** mpd.volume_step
+- Type :: =int=
+- Default :: =5=
+- Values :: an integer
+- Since :: 0.2.3
+
+How much the MPD panel's =+= and =-= (and =mpd.volume= without an argument) change MPD's volume.
+
+#+begin_src yaml
+mpd:
+  volume_step: 2
 #+end_src
 
 * plugins: Lua and Tallow plugins

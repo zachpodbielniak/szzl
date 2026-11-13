@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs architecture
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -42,6 +42,7 @@ src/szzl/
              yaml.tlw          YAML (YamlGlib GIR) flattening and writing helpers
   player/    engine.tlw        playbin3, filter bin, volume, seek, EQ
              tags.tlw          bus message decoding (inline C)
+             tap.tlw           a spectrum of a raw PCM FIFO (MPD's fifo output) for the visualizer
              eq.tlw            presets
   library/   track.tlw         tracks, URIs, titles (pure)
              queue.tlw         the tracks plus a Nav value: pure next/prev/shuffle rules, a thin shell
@@ -60,8 +61,8 @@ src/szzl/
              controller.tlw    what a key does
              render.tlw        layout of one frame
              widgets/          bars.tlw (title, now playing, seek, status, hints), list.tlw, sidepane.tlw
-             overlays/         overlays.tlw (help, themes, eq, info, palette completions)
-             vis/              vis.tlw (built-in visualizers)
+             overlays/         overlays.tlw (help, themes, eq, info, the MPD panel, palette completions)
+             vis/              vis.tlw (built-in visualizers and their motion: springs, peaks, beats, sparks)
   plugin/    host.tlw          language-neutral: discovery, loading, dispatch, registration
              registry.tlw      the plugin records and pure lookups
              permissions.tlw trust.tlw api.tlw   neutral permissions, trust, the API
@@ -69,6 +70,9 @@ src/szzl/
              lua/              host.tlw (prelude, state, entry points), sandbox.tlw, bindings.tlw (@lua)
   ipc/       protocol.tlw server.tlw
   mpris/     mpris.tlw
+  mpd/       protocol.tlw (pure: quoting, answers, songs, status, where MPD is)
+             client.tlw (the GIO connection, requests, refresh), mpd.tlw (the App's side: target, poll, send,
+             following MPD on the main screen, the tap on its fifo)
 src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h szzl-text.h
 #+end_example
 

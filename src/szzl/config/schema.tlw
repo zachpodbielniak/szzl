@@ -43,12 +43,18 @@ keys() {
 	ks.push(k("playback.resume_radio", "bool", "false", "play the last radio station at start when nothing else is given"));
 	/* ui */
 	ks.push(k("ui.theme", "str", "catppuccin-mocha", "theme name (a file name in a themes directory, without .yaml)"));
-	ks.push(k("ui.visualizer", "str", "bars", "visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer"));
-	ks.push(k("ui.vis_rows", "int", "6", "height of the visualizer in rows"));
-	ks.push(k("ui.fps", "int", "30", "frames per second while playing (redraws are skipped when nothing changed)"));
+	ks.push(k("ui.visualizer", "str", "pop", "visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer"));
+	ks.push(k("ui.vis_peaks", "bool", "true", "draw falling peak caps above the bars (pop, bars, mirror)"));
+	ks.push(k("ui.vis_sparks", "bool", "true", "throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars"));
+	ks.push(k("ui.vis_particles", "int", "100", "how many embers, bursts and stars, in percent (0: none, 300: lots)"));
+	ks.push(k("ui.vis_flash", "bool", "true", "brighten and shift the colours on a beat (pop, bars, mirror)"));
+	ks.push(k("ui.vis_gain", "int", "100", "visualizer gain in percent, before the automatic level (25-400)"));
+	ks.push(k("ui.vis_rows", "size", "25%", "height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half"));
+	ks.push(k("ui.fps", "int", "60", "frames per second while playing (redraws are skipped when nothing changed)"));
 	ks.push(k("ui.side_pane", "bool", "true", "show the signal-chain side pane"));
 	ks.push(k("ui.side_pane_width", "int", "28", "width of the side pane in columns"));
 	ks.push(k("ui.hints", "bool", "true", "show the key hint line at the bottom"));
+	ks.push(k("ui.mouse", "bool", "true", "read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals)"));
 	ks.push(k("ui.unicode", "bool", "true", "draw with Unicode blocks and symbols (false: ASCII only)"));
 	ks.push(k("ui.title", "str", "szzl", "text at the left of the title bar"));
 	ks.push(k("ui.time_remaining", "bool", "false", "show the time left instead of the time played"));
@@ -64,6 +70,16 @@ keys() {
 	ks.push(k("radio.order", "enum:votes|clickcount|name|bitrate", "votes", "order of search results"));
 	ks.push(k("radio.country", "str", "", "ISO 3166 country code that narrows every search (empty: worldwide)"));
 	ks.push(k("radio.user_agent", "str", "szzl", "User-Agent sent to Radio Browser"));
+	/* mpd */
+	ks.push(k("mpd.host", "str", "", "MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; \"password@host\" in $MPD_HOST works)"));
+	ks.push(k("mpd.port", "int", "0", "MPD TCP port (0: $MPD_PORT, then 6600)"));
+	ks.push(k("mpd.password", "str", "", "MPD password (empty: none, or the one in $MPD_HOST)"));
+	ks.push(k("mpd.timeout", "int", "2", "seconds to wait for MPD to connect or answer"));
+	ks.push(k("mpd.refresh_ms", "int", "500", "how often the MPD panel reads MPD's status while it is open"));
+	ks.push(k("mpd.follow", "bool", "true", "while szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer)"));
+	ks.push(k("mpd.fifo", "str", "/tmp/mpd.fifo", "the path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD)"));
+	ks.push(k("mpd.fifo_format", "str", "44100:16:2", "the format of that fifo output, as in mpd.conf (rate:bits:channels)"));
+	ks.push(k("mpd.volume_step", "int", "5", "how much the MPD panel's + and - change MPD's volume"));
 	/* plugins */
 	ks.push(k("plugins.enabled", "bool", "true", "load plugins (Lua and Tallow)"));
 	ks.push(k("plugins.dirs", "list", "", "extra plugin directories (the config directory's plugins/ is always searched)"));
@@ -106,6 +122,11 @@ check(key, value) {
 	if kind == "int" {
 		if value.parse_i64() == none {
 			return "${key.name}: \"${value}\" is not an integer";
+		}
+	} else if kind == "size" {
+		let num = match value.ends_with("%") { true => value.strip_suffix("%"), false => value.dup() };
+		if (num.parse_i64() ?? -1) < 0 {
+			return "${key.name}: \"${value}\" is not a number of rows (8) or a percentage (25%)";
 		}
 	} else if kind == "float" {
 		if value.parse_f64() == none {

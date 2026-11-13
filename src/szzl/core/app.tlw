@@ -39,6 +39,9 @@ import szzl.radio.station as RS;
 import szzl.plugin.host as PH;
 import szzl.plugin.registry as RG;
 import szzl.ipc.server as IPC;
+import szzl.mpd.client as MPDC;
+import szzl.player.tap as TAP;
+import szzl.ui.vis.vis as VIS;
 import szzl.mpris.mpris as MP;
 
 @gtype(final)
@@ -73,6 +76,14 @@ struct App {
 	/* equalizer preset and visualizer in use */
 	eq_preset: own str,
 	vis: own str,
+	/* the visualizer's motion between frames (szzl.ui.vis.vis) */
+	visfx: own VIS.Fx,
+	/* the MPD connection and what it last said, and when the panel reads it again (monotonic us) */
+	mpd: own MPDC.Client,
+	mpd_next_poll: i64,
+	/* the spectrum of MPD's fifo output while following MPD, and when to try opening it again (us) */
+	mpd_tap: own ?TAP.Tap,
+	mpd_tap_retry: i64,
 	/* position cache, refreshed each frame */
 	position_ms: i64,
 	duration_ms: i64,
@@ -132,7 +143,7 @@ new(cfg) {
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
 		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
-		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis,
+		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis, visfx = VIS.new(), mpd = MPDC.new(), mpd_next_poll = 0, mpd_tap = none, mpd_tap_retry = 0,
 		position_ms = -1, duration_ms = 0, sandbox = SB.off() };
 	for p in problems {
 		warn(app, p);
@@ -542,5 +553,10 @@ quit(app) {
 		none => {}
 	}
 	IPC.stop(app);
+	match app.mpd_tap {
+		some t => TAP.stop(t),
+		none => {}
+	}
+	app.mpd_tap = none;
 	app.loop_.quit();
 }

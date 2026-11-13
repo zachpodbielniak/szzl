@@ -33,18 +33,30 @@ playback:
 ui:
   # theme name (a file name in a themes directory, without .yaml) (str)
   theme: "catppuccin-mocha"
-  # visualizer at start: bars, mirror, wave, dots, none, or a plugin visualizer (str)
-  visualizer: "bars"
-  # height of the visualizer in rows (int)
-  vis_rows: 6
+  # visualizer at start: pop, bars, mirror, wave, dots, none, or a plugin visualizer (str)
+  visualizer: "pop"
+  # draw falling peak caps above the bars (pop, bars, mirror) (bool)
+  vis_peaks: true
+  # throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars (bool)
+  vis_sparks: true
+  # how many embers, bursts and stars, in percent (0: none, 300: lots) (int)
+  vis_particles: 100
+  # brighten and shift the colours on a beat (pop, bars, mirror) (bool)
+  vis_flash: true
+  # visualizer gain in percent, before the automatic level (25-400) (int)
+  vis_gain: 100
+  # height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half (size)
+  vis_rows: "25%"
   # frames per second while playing (redraws are skipped when nothing changed) (int)
-  fps: 30
+  fps: 60
   # show the signal-chain side pane (bool)
   side_pane: true
   # width of the side pane in columns (int)
   side_pane_width: 28
   # show the key hint line at the bottom (bool)
   hints: true
+  # read the mouse: the visualizer's full-screen button, the wheel moves the cursor (shift+drag still selects text in most terminals) (bool)
+  mouse: true
   # draw with Unicode blocks and symbols (false: ASCII only) (bool)
   unicode: true
   # text at the left of the title bar (str)
@@ -75,6 +87,26 @@ radio:
   country: ""
   # User-Agent sent to Radio Browser (str)
   user_agent: "szzl"
+
+mpd:
+  # MPD host name or Unix socket path (empty: $MPD_HOST, then localhost; "password@host" in $MPD_HOST works) (str)
+  host: ""
+  # MPD TCP port (0: $MPD_PORT, then 6600) (int)
+  port: 0
+  # MPD password (empty: none, or the one in $MPD_HOST) (str)
+  password: ""
+  # seconds to wait for MPD to connect or answer (int)
+  timeout: 2
+  # how often the MPD panel reads MPD's status while it is open (int)
+  refresh_ms: 500
+  # while szzl itself is stopped, show what MPD plays (now-playing line, seek bar, visualizer) (bool)
+  follow: true
+  # the path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD) (str)
+  fifo: "/tmp/mpd.fifo"
+  # the format of that fifo output, as in mpd.conf (rate:bits:channels) (str)
+  fifo_format: "44100:16:2"
+  # how much the MPD panel's + and - change MPD's volume (int)
+  volume_step: 5
 
 plugins:
   # load plugins (Lua and Tallow) (bool)

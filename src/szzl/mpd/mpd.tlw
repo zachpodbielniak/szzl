@@ -1,0 +1,284 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.mpd.mpd - MPD as the App sees it: where it is (mpd.* keys and
+ * $MPD_HOST / $MPD_PORT), sending it commands for the mpd.* commands
+ * (szzl.core.builtin) and keeping the MPD panel's copy of its state up
+ * to date (szzl.mpd.client.refresh). The panel itself is the "mpd"
+ * overlay (szzl.ui.overlays.overlays, `M`).
+ *
+ * Following (mpd.follow): while szzl's own player is stopped and MPD
+ * plays or is paused, the main screen shows MPD: the now-playing line,
+ * the seek bar and, from MPD's fifo output (mpd.fifo, a tap:
+ * szzl.player.tap), the visualizer. szzl then reads MPD's status every
+ * mpd.refresh_ms even with the panel closed (every 10 s while MPD
+ * cannot be reached).
+ */
+module szzl.mpd.mpd;
+
+import Gst from gir "Gst-1.0";
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.log as LOG;
+import szzl.ipc.protocol as PR;
+import szzl.player.engine as PE;
+import szzl.player.tags as TG;
+import szzl.player.tap as TAP;
+import szzl.mpd.client as MPDC;
+import szzl.mpd.protocol as MP;
+
+/* where MPD is, from the config and the environment */
+target :: A.App -> own MP.Target
+target(app) {
+	let home = getenv("HOME") ?? "";
+	return MP.target(C.get(app.cfg, "mpd.host"), C.get_int(app.cfg, "mpd.port"), C.get(app.cfg, "mpd.password"),
+		getenv("MPD_HOST") ?? "", getenv("MPD_PORT") ?? "", home);
+}
+
+/* read MPD's state for the panel now, and schedule the next read */
+poll :: A.App -> ()
+poll(app) {
+	let now = A.now_us();
+	MPDC.refresh(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), now);
+	var every = C.get_int(app.cfg, "mpd.refresh_ms");
+	if every < 50 {
+		every = 50;
+	}
+	if app.mpd.error.len() > 0 && app.ui.overlay != "mpd" {
+		/* following in the background: do not knock on a closed door every half second */
+		every = 10000;
+	}
+	app.mpd_next_poll = now + every * 1000;
+	app.dirty = true;
+}
+
+/* should szzl read MPD now and then: the panel is open, or it may follow MPD */
+pure wants_poll :: A.App -> bool
+wants_poll(app) {
+	if app.ui.overlay == "mpd" {
+		return true;
+	}
+	return app.tui && C.get_bool(app.cfg, "mpd.follow") && A.state(app) == "stopped";
+}
+
+/*
+ * does the main screen show MPD: following is on, szzl is stopped, MPD
+ * plays or is paused (refresh empties the status when MPD goes away)
+ */
+pure following :: A.App -> bool
+following(app) {
+	if !C.get_bool(app.cfg, "mpd.follow") || A.state(app) != "stopped" {
+		return false;
+	}
+	let st = MP.state(app.mpd.status);
+	return st == "play" || st == "pause";
+}
+
+/* MPD's state in szzl's words: playing, paused or stopped */
+pure state :: A.App -> own str
+state(app) {
+	let st = MP.state(app.mpd.status);
+	if st == "play" {
+		return "playing".dup();
+	}
+	if st == "pause" {
+		return "paused".dup();
+	}
+	return "stopped".dup();
+}
+
+/* the now-playing text while following: "MPD · Artist · Title" (or the song line MPD has) */
+pure now_title :: A.App -> own str
+now_title(app) {
+	let s = app.mpd.current;
+	if s.pos < 0 {
+		return "MPD".dup();
+	}
+	if s.artist.len() > 0 && s.title.len() > 0 {
+		return "MPD · ${s.artist} · ${s.title}";
+	}
+	return "MPD · ${MP.song_line(s)}";
+}
+
+/* MPD's song length in ms (0 for streams) */
+pure duration_ms :: A.App -> i64
+duration_ms(app) {
+	let d = MP.duration_ms(app.mpd.status);
+	if d > 0 {
+		return d;
+	}
+	return app.mpd.current.duration_ms;
+}
+
+/* the spectrum of MPD's audio ([] when there is none) */
+pure bands :: A.App -> own [f64]
+bands(app) {
+	var out: [f64] = [];
+	if MP.state(app.mpd.status) != "play" {
+		return out;
+	}
+	match app.mpd_tap {
+		some t => {
+			for v in t.spectrum {
+				out.push(v);
+			}
+		}
+		none => {}
+	}
+	return out;
+}
+
+/* close the tap on MPD's fifo, if open */
+stop_tap :: A.App -> ()
+stop_tap(app) {
+	match app.mpd_tap {
+		some t => TAP.stop(t),
+		none => {}
+	}
+	app.mpd_tap = none;
+}
+
+/* one message of the tap's bus: keep spectrum frames; an error closes the tap */
+fn on_tap_bus(app: A.App, m: Gst.Message) -> bool {
+	let k = TG.kind(m);
+	if k == "element" {
+		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64);
+		if sp.len() > 0 {
+			match app.mpd_tap {
+				some t => {
+					t.spectrum = sp;
+				}
+				none => {}
+			}
+		}
+		return true;
+	}
+	if k == "error" {
+		LOG.warning("mpd fifo: ${TG.error_text(m)}");
+		app.mpd_tap_retry = A.now_us() + 15000000;
+		stop_tap(app);
+		return false;
+	}
+	return true;
+}
+
+/*
+ * sync_tap: open the tap on MPD's fifo while following MPD as it plays
+ * (and a visualizer is shown), close it otherwise. A fifo that cannot be
+ * opened is reported once and tried again after 15 s.
+ */
+sync_tap :: A.App -> i64 -> ()
+sync_tap(app, now) {
+	let path = C.get(app.cfg, "mpd.fifo");
+	let want = app.tui && following(app) && MP.state(app.mpd.status) == "play" && path.len() > 0 && app.vis != "none";
+	var open_path = "".dup();
+	match app.mpd_tap {
+		some t => {
+			open_path = t.path.dup();
+		}
+		none => {}
+	}
+	if open_path.len() > 0 {
+		if !want || open_path != path {
+			stop_tap(app);
+		}
+		return;
+	}
+	if !want || now < app.mpd_tap_retry {
+		return;
+	}
+	match TAP.start(path, C.get(app.cfg, "mpd.fifo_format"), PE.SPECTRUM_BANDS, PE.SPECTRUM_THRESHOLD) {
+		ok t => {
+			match TAP.bus(t) {
+				some b => {
+					b.add_watch(0, \[a = app.ref()](bus, m) {
+						return on_tap_bus(a, m);
+					});
+				}
+				none => {}
+			}
+			app.mpd_tap = some t;
+			LOG.info("mpd fifo: reading ${path} for the visualizer");
+		}
+		err e => {
+			app.mpd_tap_retry = now + 15000000;
+			A.warn(app, "mpd visualizer: ${e.message} (set mpd.fifo, or add a fifo audio_output to mpd.conf)");
+		}
+	}
+}
+
+/* a frame tick while following: move the shown position on and keep frames coming while MPD plays */
+follow_tick :: A.App -> i64 -> ()
+follow_tick(app, now) {
+	if !following(app) {
+		return;
+	}
+	let pos = MPDC.position_at(app.mpd, now);
+	if pos / 1000 != app.mpd.shown_ms / 1000 {
+		app.dirty = true;
+	}
+	app.mpd.shown_ms = pos;
+}
+
+/*
+ * send: run one MPD command (name and unquoted arguments) and read the
+ * state again. Returns "" or "error: ..." as commands do.
+ */
+send :: A.App -> str -> [str] -> own str
+send(app, name, args) {
+	match MPDC.request(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), A.now_us(), name, args) {
+		ok r => {
+			if !r.ok {
+				return "error: mpd: ${r.error}";
+			}
+		}
+		err e => return "error: mpd: ${e.message}",
+	}
+	poll(app);
+	return "".dup();
+}
+
+/* the status, read fresh (an error when MPD cannot be reached) */
+fresh :: A.App -> own str
+fresh(app) {
+	poll(app);
+	if app.mpd.error.len() > 0 {
+		return "error: mpd: ${app.mpd.error}";
+	}
+	return "".dup();
+}
+
+/* MPD's state as a JSON object (`mpd.status`) */
+pure status_json :: A.App -> own str
+status_json(app) {
+	var m: {str: str} = {};
+	m["server"] = app.mpd.where_.dup();
+	m["version"] = app.mpd.version.dup();
+	m["connected"] = "${MPDC.connected(app.mpd)}";
+	for k in app.mpd.status.keys() {
+		m[k] = (app.mpd.status[k] ?? "").dup();
+	}
+	let s = app.mpd.current;
+	if s.pos >= 0 {
+		m["song.file"] = s.file.dup();
+		m["song.title"] = s.title.dup();
+		m["song.artist"] = s.artist.dup();
+		m["song.album"] = s.album.dup();
+		m["song.pos"] = "${s.pos}";
+	}
+	if app.mpd.error.len() > 0 {
+		m["error"] = app.mpd.error.dup();
+	}
+	return PR.map_json(m);
+}
+
+/* the queue position a command acts on: its argument, or the panel's cursor */
+pure position :: A.App -> [str] -> i64
+position(app, args) {
+	if args.len() > 0 {
+		return args[0].parse_i64() ?? -1;
+	}
+	if app.ui.overlay == "mpd" && app.ui.item_cursor < app.mpd.queue.len() {
+		return app.ui.item_cursor;
+	}
+	return -1;
+}

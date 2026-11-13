@@ -1,0 +1,274 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.mpd.client - a connection to an MPD server and what szzl last
+ * heard from it.
+ *
+ * One connection (TCP or a Unix socket, through GIO) stays open while
+ * szzl talks to MPD; a request writes one command line and reads the
+ * answer up to its OK or ACK (szzl.mpd.protocol). MPD drops idle clients
+ * (connection_timeout, 60 s by default), so a request that finds the
+ * connection gone connects once more and repeats itself. The calls are
+ * synchronous with a short timeout (mpd.timeout): MPD answers status
+ * requests in well under a millisecond, and a server that is down is
+ * not asked again before a few seconds have passed, so the interface
+ * never stalls more than once per retry.
+ *
+ * refresh() keeps a copy of the status, the current song and the queue
+ * for the MPD panel (szzl.ui.overlays.mpd) and `mpd.status`; the queue
+ * is fetched again only when MPD's playlist version changes.
+ */
+module szzl.mpd.client;
+
+import Gio from gir "Gio-2.0";
+import szzl.mpd.protocol as MP;
+
+/* how long after a failed connect before trying again (us) */
+let RETRY_US = 3000000;
+
+struct Client {
+	conn: own ?Gio.SocketConnection,
+	inp: own ?Gio.DataInputStream,
+	/* where the connection goes ("localhost:6600") and the server's version */
+	where_: own str,
+	version: own str,
+	/* the last status and current song, and the queue */
+	status: own {str: str},
+	current: own MP.Song,
+	queue: own [MP.Song],
+	/* MPD's playlist version the queue was read at */
+	queue_version: own str,
+	/* the last failure ("" none) */
+	error: own str,
+	/* no connect attempts before this (monotonic us) */
+	retry_at: i64,
+	/* when the status was read (monotonic us), and the position the screen shows, moved on since then */
+	polled_us: i64,
+	shown_ms: i64,
+}
+
+pure new :: () -> own Client
+new() = Client { conn = none, inp = none, where_ = "".dup(), version = "".dup(), status = {}, current = no_song(),
+	queue = [], queue_version = "".dup(), error = "".dup(), retry_at = 0,
+	polled_us = 0, shown_ms = 0 }
+
+/* a song that is not there (pos -1) */
+pure no_song :: () -> own MP.Song
+no_song() = MP.Song { pos = -1, id = -1, file = "".dup(), title = "".dup(), artist = "".dup(), album = "".dup(),
+	duration_ms = 0 }
+
+/* the song position at `now`: the elapsed time MPD reported, moved on by the clock while it plays */
+pure position_at :: Client -> i64 -> i64
+position_at(c, now) {
+	var ms = MP.elapsed_ms(c.status);
+	if MP.state(c.status) == "play" && c.polled_us > 0 && now > c.polled_us {
+		ms += (now - c.polled_us) / 1000;
+	}
+	let d = MP.duration_ms(c.status);
+	if d > 0 && ms > d {
+		ms = d;
+	}
+	return ms;
+}
+
+/* is a connection open */
+pure connected :: Client -> bool
+connected(c) = c.conn != none
+
+/* forget the connection (and close it) */
+close :: Client -> ()
+close(c) {
+	match c.conn {
+		some conn => {
+			match conn.close(none) {
+				ok _ => {}
+				err _ => {}
+			}
+		}
+		none => {}
+	}
+	c.conn = none;
+	c.inp = none;
+}
+
+/* one line from the server; failing when it hung up */
+fn read_line(inp: Gio.DataInputStream) -> own str ! GError {
+	match inp.read_line_utf8(none)? {
+		some s => return s.dup(),
+		none => fail("MPD closed the connection"),
+	}
+}
+
+/* send one command line and read its answer */
+fn exchange(c: Client, line: str) -> own MP.Reply ! GError {
+	match c.conn {
+		some conn => {
+			let out = conn.get_output_stream();
+			out.write_all(line.bytes(), none)?;
+		}
+		none => fail("not connected"),
+	}
+	var lines: [str] = [];
+	match c.inp {
+		some inp => {
+			while true {
+				let l = read_line(inp)?;
+				let done = MP.is_end(l);
+				lines.push(l);
+				if done {
+					break;
+				}
+			}
+		}
+		none => fail("not connected"),
+	}
+	return MP.parse_reply(lines);
+}
+
+/* connect to t, read the greeting and send the password */
+fn open(c: Client, t: MP.Target, timeout_s: i64) -> () ! GError {
+	close(c);
+	let client = Gio.SocketClient.new();
+	var secs = timeout_s;
+	if secs < 1 {
+		secs = 1;
+	}
+	client.timeout = secs as u32;
+	var conn: ?Gio.SocketConnection = none;
+	if t.socket {
+		let addr = Gio.UnixSocketAddress.new(t.host);
+		conn = some client.connect(addr, none)?;
+	} else {
+		conn = some client.connect_to_host(t.host, t.port as u16, none)?;
+	}
+	match conn {
+		some cn => {
+			c.inp = some Gio.DataInputStream.new(cn.get_input_stream());
+		}
+		none => {}
+	}
+	c.conn = conn;
+	c.where_ = MP.describe(t);
+	var hello = "".dup();
+	match c.inp {
+		some inp => {
+			hello = read_line(inp)?;
+		}
+		none => {}
+	}
+	c.version = MP.greeting_version(hello);
+	if c.version.len() == 0 {
+		close(c);
+		fail("${MP.describe(t)} is not an MPD server (it said \"${hello}\")");
+	}
+	if t.password.len() > 0 {
+		let r = exchange(c, MP.command_line("password", [t.password.dup()]))?;
+		if !r.ok {
+			close(c);
+			fail("MPD refused the password: ${r.error}");
+		}
+	}
+	c.error = "".dup();
+}
+
+/* connect unless connected; a failure is remembered and not retried for a few seconds */
+ensure :: Client -> MP.Target -> i64 -> i64 -> () ! GError
+ensure(c, t, timeout_s, now) {
+	if connected(c) {
+		return;
+	}
+	if now < c.retry_at && c.error.len() > 0 {
+		fail(c.error);
+	}
+	match open(c, t, timeout_s) {
+		ok _ => {}
+		err e => {
+			c.error = "${MP.describe(t)}: ${e.message}";
+			c.retry_at = now + RETRY_US;
+			fail(c.error);
+		}
+	}
+}
+
+/*
+ * request: run one command (name and unquoted arguments). A connection
+ * MPD closed meanwhile is opened again and the command repeated once.
+ * An ACK comes back as a Reply with ok false; only a connection that
+ * cannot be made fails.
+ */
+request :: Client -> MP.Target -> i64 -> i64 -> str -> [str] -> own MP.Reply ! GError
+request(c, t, timeout_s, now, name, args) {
+	let line = MP.command_line(name, args);
+	let was_open = connected(c);
+	ensure(c, t, timeout_s, now)?;
+	match exchange(c, line) {
+		ok r => return r,
+		err e => {
+			close(c);
+			if !was_open {
+				c.error = "${MP.describe(t)}: ${e.message}";
+				fail(c.error);
+			}
+		}
+	}
+	/* the old connection had gone stale: once more on a fresh one */
+	ensure(c, t, timeout_s, now)?;
+	match exchange(c, line) {
+		ok r => return r,
+		err e => {
+			close(c);
+			c.error = "${MP.describe(t)}: ${e.message}";
+			fail(c.error);
+		}
+	}
+}
+
+/*
+ * refresh: read the status and the current song, and the queue when its
+ * version changed. A failure is kept in c.error (the panel shows it).
+ */
+refresh :: Client -> MP.Target -> i64 -> i64 -> ()
+refresh(c, t, timeout_s, now) {
+	match request(c, t, timeout_s, now, "status", []) {
+		ok r => {
+			if !r.ok {
+				c.error = r.error.dup();
+				return;
+			}
+			c.status = MP.fields(r);
+			c.polled_us = now;
+			c.shown_ms = MP.elapsed_ms(c.status);
+		}
+		err e => {
+			c.status = {};
+			c.queue = [];
+			c.queue_version = "".dup();
+			c.current = no_song();
+			return;
+		}
+	}
+	match request(c, t, timeout_s, now, "currentsong", []) {
+		ok r => {
+			let ss = MP.songs(r);
+			if ss.len() > 0 {
+				c.current = MP.Song { pos = ss[0].pos, id = ss[0].id, file = ss[0].file.dup(), title = ss[0].title.dup(),
+					artist = ss[0].artist.dup(), album = ss[0].album.dup(), duration_ms = ss[0].duration_ms };
+			} else {
+				c.current = no_song();
+			}
+		}
+		err _ => return,
+	}
+	let ver = (c.status["playlist"] ?? "").dup();
+	if ver != c.queue_version {
+		match request(c, t, timeout_s, now, "playlistinfo", []) {
+			ok r => {
+				if r.ok {
+					c.queue = MP.songs(r);
+					c.queue_version = ver;
+				}
+			}
+			err _ => return,
+		}
+	}
+	c.error = "".dup();
+}

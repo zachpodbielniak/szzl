@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage commands
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -122,6 +122,29 @@ queue.add ~/Music/a.flac "https://example.com/live stream"
 |---------+-----------+------|
 | =vis.next= |  | the next visualizer |
 | =vis.set= | =<name>= | a visualizer by name |
+** MPD
+Commands for a Music Player Daemon szzl talks to ([[file:mpd.org][MPD]]); without an argument, =mpd.play= and =mpd.delete= act on the MPD panel's selection.
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =mpd.connect= |  | connect to MPD again (mpd.host, mpd.port) and read its state |
+| =mpd.disconnect= |  | close the connection to MPD |
+| =mpd.toggle= |  | MPD: play or pause |
+| =mpd.play= | =[position]= | MPD: play (a queue position, or the panel's selection) |
+| =mpd.pause= |  | MPD: pause |
+| =mpd.stop= |  | MPD: stop |
+| =mpd.next= |  | MPD: next song |
+| =mpd.prev= |  | MPD: previous song |
+| =mpd.volume= | =<+n\vert{}-n\vert{}n>= | MPD: change or set the volume (0-100); no argument raises it by =mpd.volume_step= |
+| =mpd.seek= | =<+s\vert{}-s\vert{}s>= | MPD: move by seconds, or jump to a second, in the song |
+| =mpd.random= | =[on\vert{}off]= | MPD: random on, off or toggle |
+| =mpd.repeat= | =[on\vert{}off]= | MPD: repeat on, off or toggle |
+| =mpd.single= | =[on\vert{}off]= | MPD: single (stop after the song) on, off or toggle |
+| =mpd.consume= | =[on\vert{}off]= | MPD: consume (remove songs once played) on, off or toggle |
+| =mpd.delete= | =[position]= | MPD: remove a song from MPD's queue (or the panel's selection) |
+| =mpd.clear= |  | MPD: empty MPD's queue |
+| =mpd.add= | =<uri>= | MPD: add a song or directory of MPD's library (or a URL) to its queue |
+| =mpd.update= |  | MPD: rescan the music directory |
+| =mpd.status= |  | MPD's status and current song as JSON |
 ** Interface
 | Command | Arguments | Does |
 |---------+-----------+------|
@@ -132,6 +155,7 @@ queue.add ~/Music/a.flac "https://example.com/live stream"
 | =ui.themes= |  | pick a theme (previews as you move) |
 | =ui.eq= |  | pick an equalizer preset |
 | =ui.info= |  | details of the selected or playing track |
+| =ui.mpd= |  | the MPD panel: MPD's song, queue and controls ([[file:mpd.org][MPD]]) |
 | =ui.zen= |  | the full-screen visualizer |
 | =ui.side_pane= | =[on\vert{}off]= | show or hide the side pane |
 | =ui.redraw= |  | repaint the whole screen |

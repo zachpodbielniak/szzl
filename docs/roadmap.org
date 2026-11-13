@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs roadmap
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T00:00:00-0500
 #+version: 0.2.0
 
 * Milestones
@@ -41,7 +41,7 @@ cliamp (Go) inspired szzl; this table tracks where szzl stands.
 | Speed control | yes | no |
 | Gapless | yes | planned (0.3.0) |
 | 10-band EQ with presets | yes (16 presets) | yes (12 + custom) |
-| Visualizers | 35 modes | 4 + Lua and Tallow plugins |
+| Visualizers | 35 modes | 5 (pop with springs, peak caps, beats and sparks) + Lua and Tallow plugins |
 | Themes | 22, TOML | 9, YAML, live preview |
 | Internet radio (Radio Browser) | yes | yes |
 | ICY stream titles | yes | yes |
@@ -50,6 +50,7 @@ cliamp (Go) inspired szzl; this table tracks where szzl stands.
 | Podcasts | yes | planned (0.4.0) |
 | Lyrics | yes | planned (0.4.0) |
 | MPRIS | yes | yes |
+| MPD control | no | yes (=M= panel and =mpd.*= commands, 0.2.3) |
 | IPC / remote control | JSON socket | JSON lines socket, =szzl ctl=, subscribe |
 | Daemon mode | yes | yes |
 | Lua plugins | Lua 5.1, hooks and visualizers, SHA-256 trust | LuaJIT, events, commands, keys, sources, visualizers, http, SHA-256 trust, permissions; also Tallow plugins on a sandboxed VM (0.2.0) |

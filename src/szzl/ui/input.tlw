@@ -13,6 +13,10 @@
  *   S-left S-right S-up S-down  C-left ...   modified arrows (CSI 1;N)
  *   S-tab                     back tab
  *   paste:TEXT                bracketed paste, delivered as one event
+ *   mouse-left:X:Y  mouse-middle:X:Y  mouse-right:X:Y
+ *                             a button pressed at column X, row Y (from 0;
+ *                             SGR mouse reporting, ui.mouse)
+ *   wheel-up  wheel-down      the mouse wheel
  *
  * decode() is pure (bytes in, names out) so it is tested directly.
  */
@@ -116,6 +120,46 @@ pure fn utf8_len(b: u8) -> i64 {
 }
 
 /*
+ * the key of an SGR mouse report's fields (button code, column and row
+ * from 1, pressed or released): presses and the wheel, "" for the rest
+ * (releases, motion)
+ */
+pure mouse_name :: i64 -> i64 -> i64 -> bool -> own str
+mouse_name(code, x, y, press) {
+	if !press || code & 32 != 0 {
+		return "".dup();
+	}
+	if code & 64 != 0 {
+		return match code & 1 { 0 => "wheel-up".dup(), _ => "wheel-down".dup() };
+	}
+	let b = code & 3;
+	var name = "".dup();
+	if b == 0 {
+		name = "mouse-left".dup();
+	} else if b == 1 {
+		name = "mouse-middle".dup();
+	} else if b == 2 {
+		name = "mouse-right".dup();
+	} else {
+		return "".dup();
+	}
+	return "${name}:${x - 1}:${y - 1}";
+}
+
+/* where a mouse key was pressed: (column, row) from 0, or (-1, -1) for other keys */
+pure mouse_at :: str -> (i64, i64)
+mouse_at(key) {
+	if !key.starts_with("mouse-") {
+		return (-1, -1);
+	}
+	let parts = key.split(":");
+	if parts.len() != 3 {
+		return (-1, -1);
+	}
+	return (parts[1].parse_i64() ?? -1, parts[2].parse_i64() ?? -1);
+}
+
+/*
  * decode: the keys in a chunk of input. A lone ESC is "esc"; ESC
  * followed by a key is that key with "M-". Unknown sequences are
  * dropped rather than typed into prompts.
@@ -133,6 +177,26 @@ decode(s) {
 			let end = rest.find("\x1b[201~") ?? rest.len();
 			out.push("paste:${rest[0..end]}");
 			i += 6 + end + 6;
+			continue;
+		}
+		/* SGR mouse: ESC [ < code ; x ; y M (press) or m (release) */
+		if s[i..].starts_with("\x1b[<") {
+			var j = i + 3;
+			while j < n && ((s[j] >= '0' && s[j] <= '9') || s[j] == ';') {
+				j += 1;
+			}
+			if j >= n {
+				i = n;
+				continue;
+			}
+			let ps = s[i + 3..j].split(";");
+			if ps.len() == 3 {
+				let name = mouse_name(ps[0].parse_i64() ?? 3, ps[1].parse_i64() ?? 0, ps[2].parse_i64() ?? 0, s[j] == 'M');
+				if name.len() > 0 {
+					out.push(name);
+				}
+			}
+			i = j + 1;
 			continue;
 		}
 		if b == 27 {

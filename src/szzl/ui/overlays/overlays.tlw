@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /*
  * szzl.ui.overlays.overlays - boxes drawn over the main screen: help
- * (keys and commands), the theme and EQ pickers, track info, and the
- * palette's completions above the status line.
+ * (keys and commands), the theme and EQ pickers, track info, the MPD
+ * panel, and the palette's completions above the status line.
  */
 module szzl.ui.overlays.overlays;
 
@@ -11,8 +11,10 @@ import szzl.core.app as A;
 import szzl.core.commands as CM;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
+import szzl.mpd.protocol as MP;
 import szzl.player.eq as EQ;
 import szzl.ui.screen as SC;
+import szzl.ui.state as US;
 import szzl.ui.text as TX;
 import szzl.ui.views as VW;
 import szzl.ui.widgets.bars as B;
@@ -41,7 +43,35 @@ pure fn frame(f: own SC.Frame, app: A.App, x: i64, y: i64, w: i64, h: i64, title
 	return f;
 }
 
-/* a scrolling list in a box; the cursor row highlighted */
+/* the height of a list box that wants h rows in a frame fh high */
+pure fn box_h(h: i64, fh: i64) -> i64 = match h > fh - 4 { true => fh - 4, false => h }
+
+/*
+ * the list rows the open overlay shows in a fw x fh frame (0 when it
+ * has no list): prepare() keeps the cursor inside them with item_scroll
+ */
+pure list_rows :: A.App -> i64 -> i64 -> i64
+list_rows(app, fw, fh) {
+	let ov = app.ui.overlay;
+	if ov == "help" {
+		return box_h(fh - 4, fh) - 2;
+	}
+	if ov == "themes" || ov == "eq" {
+		return box_h(app.ui.items.len() + 2, fh) - 2;
+	}
+	if ov == "mpd" {
+		match mpd_rect(fw, fh) {
+			(x, y, bw, bh) => return bh - 7,
+		}
+	}
+	return 0;
+}
+
+/*
+ * a scrolling list in a box; the cursor row highlighted. The window
+ * starts at `scroll` (the UI state's item_scroll), moved only as far as
+ * the cursor needs, so moving up walks the cursor up the window first.
+ */
 pure fn list_box(f: own SC.Frame, app: A.App, title: str, lines: [str], cursor: i64, w: i64, h: i64, footer: str) -> own SC.Frame {
 	var bw = w;
 	var bh = h;
@@ -59,8 +89,8 @@ pure fn list_box(f: own SC.Frame, app: A.App, title: str, lines: [str], cursor: 
 	f = frame(f, app, x, y, bw, bh, title);
 	let rows = bh - 2;
 	var scroll = 0;
-	if cursor >= rows {
-		scroll = cursor - rows + 1;
+	if cursor >= 0 {
+		scroll = US.scroll_for(cursor, app.ui.item_scroll, rows);
 	}
 	let bg = B.col(app, "mantle");
 	for i in 0..rows {
@@ -144,6 +174,180 @@ pure fn info_lines(app: A.App) -> own [str] {
 	return out;
 }
 
+/* the MPD queue as the panel lists it (also its items: the cursor moves over them) */
+pure mpd_lines :: A.App -> own [str]
+mpd_lines(app) {
+	var out: [str] = [];
+	for s in app.mpd.queue {
+		var d = "".dup();
+		if s.duration_ms > 0 {
+			d = TR.format_ms(s.duration_ms);
+		}
+		out.push("${MP.song_line(s)}\t${d}");
+	}
+	return out;
+}
+
+/* "● random" when on, "○ random" when off */
+pure fn mode(uni: bool, on: bool, name: str) -> own str {
+	if uni {
+		return "${match on { true => "●", false => "○" }} ${name}";
+	}
+	return "${match on { true => "[x]", false => "[ ]" }} ${name}";
+}
+
+/* where the MPD panel sits in a fw x fh frame: (x, y, width, height) */
+pure mpd_rect :: i64 -> i64 -> (i64, i64, i64, i64)
+mpd_rect(fw, fh) {
+	var bw = 96;
+	var bh = fh - 2;
+	if bw > fw - 2 {
+		bw = fw - 2;
+	}
+	if bh > 34 {
+		bh = 34;
+	}
+	return ((fw - bw) / 2, (fh - bh) / 2, bw, bh);
+}
+
+/*
+ * the MPD panel: the song and its progress, MPD's volume and modes, then
+ * its queue with the cursor; the keys are in the footer (szzl.ui.controller
+ * mpd_action maps them to mpd.* commands).
+ */
+pure fn mpd_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
+	let fw = f.w;
+	let fh = f.h;
+	var x = 0;
+	var y = 0;
+	var bw = 0;
+	var bh = 0;
+	match mpd_rect(fw, fh) {
+		(rx, ry, rw, rh) => {
+			x = rx;
+			y = ry;
+			bw = rw;
+			bh = rh;
+		}
+	}
+	if bw < 30 || bh < 8 {
+		return f;
+	}
+	let c = app.mpd;
+	let uni = f.unicode;
+	var title = "MPD".dup();
+	if c.where_.len() > 0 {
+		title = "MPD · ${c.where_} · ${c.version}";
+	}
+	f = frame(f, app, x, y, bw, bh, title);
+	let bg = B.col(app, "mantle");
+	let iw = bw - 4;
+	let ix = x + 2;
+	/* refresh empties the status when MPD cannot be reached */
+	if c.error.len() > 0 || c.status.len() == 0 {
+		var msg = c.error.dup();
+		if msg.len() == 0 {
+			msg = "not connected".dup();
+		}
+		f = SC.text(f, ix, y + 2, iw, msg, B.col(app, "error"), bg, SC.BOLD);
+		f = SC.text(f, ix, y + 4, iw, "Is MPD running? Set mpd.host / mpd.port (or $MPD_HOST), then R to reconnect.", B.col(app, "subtext0"), bg, 0);
+		f = SC.text(f, ix, y + bh - 1, iw, " R reconnect · esc close ", B.col(app, "overlay1"), bg, 0);
+		return f;
+	}
+	let st = MP.state(c.status);
+	/* the song */
+	var glyph = match uni { true => "■", false => "#" };
+	var gcol = B.col(app, "overlay1");
+	if st == "play" {
+		glyph = match uni { true => "▶", false => ">" };
+		gcol = B.col(app, "success");
+	} else if st == "pause" {
+		glyph = match uni { true => "⏸", false => "=" };
+		gcol = B.col(app, "warning");
+	}
+	f = SC.text(f, ix, y + 1, 2, glyph, gcol, bg, SC.BOLD);
+	var song = "nothing playing".dup();
+	if c.current.pos >= 0 {
+		song = MP.song_line(c.current);
+	}
+	f = SC.text(f, ix + 2, y + 1, iw - 2, song, B.col(app, "text"), bg, SC.BOLD);
+	if c.current.album.len() > 0 {
+		f = SC.text(f, ix + 2, y + 2, iw - 2, c.current.album, B.col(app, "subtext0"), bg, SC.ITALIC);
+	}
+	/* progress */
+	let el = MP.elapsed_ms(c.status);
+	var dur = MP.duration_ms(c.status);
+	if dur <= 0 {
+		dur = c.current.duration_ms;
+	}
+	var tt = "".dup();
+	if st != "stop" && st.len() > 0 {
+		tt = match dur > 0 { true => "${TR.format_ms(el)} / ${TR.format_ms(dur)}", false => TR.format_ms(el) };
+	}
+	let barw = iw - TX.width(tt) - 1;
+	var done = 0;
+	if dur > 0 && barw > 0 {
+		done = el * barw / dur;
+	}
+	for i in 0..barw {
+		var ch = match uni { true => "─", false => "-" };
+		var col = B.col(app, "surface1");
+		if i < done {
+			ch = match uni { true => "━", false => "=" };
+			col = B.col(app, "accent");
+		} else if i == done && dur > 0 {
+			ch = match uni { true => "●", false => "o" };
+			col = B.col(app, "accent");
+		}
+		f = SC.put(f, ix + i, y + 3, ch, col, bg, 0);
+	}
+	f = SC.text(f, ix + barw + 1, y + 3, TX.width(tt), tt, B.col(app, "subtext0"), bg, 0);
+	/* volume and modes */
+	let vol = MP.volume(c.status);
+	var line = match vol < 0 { true => "vol n/a".dup(), false => "vol ${vol}%" };
+	line = "${line}   ${mode(uni, MP.flag(c.status, "random"), "random")}   ${mode(uni, MP.flag(c.status, "repeat"), "repeat")}   ${mode(uni, MP.flag(c.status, "single"), "single")}   ${mode(uni, MP.flag(c.status, "consume"), "consume")}   ${c.queue.len()} queued";
+	f = SC.text(f, ix, y + 4, iw, line, B.col(app, "subtext0"), bg, 0);
+	for i in 1..bw - 1 {
+		f = SC.put(f, x + i, y + 5, match uni { true => "─", false => "-" }, B.col(app, "surface1"), bg, 0);
+	}
+	/* the queue */
+	let lines = app.ui.items;
+	let top = y + 6;
+	let rows = bh - 7;
+	let scroll = US.scroll_for(app.ui.item_cursor, app.ui.item_scroll, rows);
+	let cur = MP.song_pos(c.status);
+	for r in 0..rows {
+		let k = scroll + r;
+		if k >= lines.len() {
+			break;
+		}
+		var rbg = bg;
+		var attr = 0;
+		if k == app.ui.item_cursor {
+			rbg = B.col(app, "surface0");
+			attr = SC.BOLD;
+			f = SC.fill(f, x + 1, top + r, bw - 2, 1, " ", B.col(app, "text"), rbg);
+		}
+		let parts = lines[k].split("\t");
+		var fg = B.col(app, "text");
+		var mark = "  ".dup();
+		if k == cur {
+			mark = match uni { true => "▶ ".dup(), false => "> ".dup() };
+			fg = B.col(app, "accent");
+			attr = SC.BOLD;
+		}
+		let d = match parts.len() > 1 { true => parts[1].dup(), false => "".dup() };
+		let dw = TX.width(d);
+		f = SC.text(f, ix, top + r, iw - dw - 1, "${mark}${parts[0]}", fg, rbg, attr);
+		f = SC.text(f, ix + iw - dw, top + r, dw, d, B.col(app, "overlay1"), rbg, 0);
+	}
+	if lines.len() == 0 {
+		f = SC.text(f, ix, top, iw, "MPD's queue is empty (mpd.add <uri>, or your MPD client)", B.col(app, "overlay1"), bg, SC.ITALIC);
+	}
+	f = SC.text(f, ix, y + bh - 1, iw, " space play/pause · enter play · n/p next/prev · s stop · +/- vol · ←/→ seek · z/r/y/c modes · x delete · esc ", B.col(app, "overlay1"), bg, 0);
+	return f;
+}
+
 /* draw whatever overlay is open */
 pure draw :: own SC.Frame -> A.App -> own SC.Frame
 draw(f, app) {
@@ -176,6 +380,8 @@ draw(f, app) {
 			lines.push("${TX.pad(n, 12, true)} ${bars.join(" ")}");
 		}
 		f = list_box(f, app, "equalizer · ${EQ.BANDS}", lines, app.ui.item_cursor, 60, lines.len() + 2, "enter apply · esc close");
+	} else if ov == "mpd" {
+		f = mpd_panel(f, app);
 	} else if ov == "info" {
 		let lines = info_lines(app);
 		f = list_box(f, app, "info", lines, -1, 80, lines.len() + 2, "esc close");
