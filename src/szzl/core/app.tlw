@@ -159,7 +159,7 @@ notify :: App -> str -> ()
 notify(app, msg) {
 	app.status = msg.dup();
 	app.status_error = false;
-	app.status_until = now_us() + us_of_s(4<s>);
+	app.status_until = now_us() + 4<s>.to<us>();
 	app.dirty = true;
 	LOG.info(msg);
 	if !app.tui {
@@ -172,7 +172,7 @@ warn :: App -> str -> ()
 warn(app, msg) {
 	app.status = msg.dup();
 	app.status_error = true;
-	app.status_until = now_us() + us_of_s(8<s>);
+	app.status_until = now_us() + 8<s>.to<us>();
 	app.dirty = true;
 	LOG.warning(msg);
 	if !app.tui {
@@ -269,7 +269,7 @@ next(app, auto) {
 /* the previous track, or the start of this one after 3 seconds */
 prev :: App -> ()
 prev(app) {
-	if app.position_ms > ms_of_s(3<s>) {
+	if app.position_ms > 3<s>.to<ms>() {
 		seek_to(app, 0<ms>);
 		return;
 	}
@@ -468,7 +468,7 @@ on_bus(app, m) {
 		if pct < 100 {
 			app.status = "buffering ${pct}%";
 			app.status_error = false;
-			app.status_until = now_us() + us_of_s(1<s>);
+			app.status_until = now_us() + 1<s>.to<us>();
 			app.dirty = true;
 		}
 	}

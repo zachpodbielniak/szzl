@@ -229,7 +229,7 @@ seek_ms(p, to) {
 		at = 0<ms>;
 	}
 	let bin = p.bin;
-	let t = ns_of_ms(at) as i64;
+	let t = at.to<ns>() as i64;
 	return inline c (bin, t) -> bool {
 		return gst_element_seek_simple(bin, GST_FORMAT_TIME, (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), (gint64)t);
 	};

@@ -8,7 +8,7 @@
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
 VERSION_MINOR := 2
-VERSION_MICRO := 6
+VERSION_MICRO := 7
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the plugin contract (Lua and Tallow plugins alike); bumped only by an
 # incompatible plugin API change
@@ -50,7 +50,10 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.33.1: == between optionals, contract
+# szzl needs tallow >= TALLOW_MIN (0.35.0: scaled units (ms, us, ns of s)
+# with .to<U>(), unit-generic functions; 0.34.0: old() and quantifiers in
+# contracts, sized and UTF-8 generation in tallow fuzz, --c-include for
+# tallow dap; 0.33.1: == between optionals, contract
 # clauses calling contracted functions, --c-include for `tallow fuzz FILE`;
 # 0.32.1: units of measure on time and gains,
 # szzl.core.units, and contracts for `tallow fuzz` / `tallow verify`, `make fuzz`;
@@ -63,7 +66,7 @@ endif
 # tallow.lua). An installed tallow
 # is used when present; otherwise the source tree at TALLOW_DIR (built with
 # `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.33.1
+TALLOW_MIN := 0.35.0
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
@@ -150,12 +153,16 @@ LIVE_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(LIVE_SRCS))
 FUZZ_SEED   ?= 20261113
 FUZZ_RUNS   ?= 200
 FUZZ_PROPS  := $(filter-out tests/fuzz/fuzz_support.tlw,$(wildcard tests/fuzz/*.tlw))
-FUZZ_SRCS   := $(shell grep -lE '^[[:space:]]+(requires|ensures|invariant|decreases) ' $$(find src -name '*.tlw') 2>/dev/null) \
+# tallow 0.35's fuzz harness passes a plain i64 to a unit-carrying
+# parameter (E1102), so szzl.core.units's contracts are fuzzed through
+# tests/fuzz/units_fuzz.tlw and proved by make verify instead
+FUZZ_UNFUZZABLE := src/szzl/core/units.tlw
+FUZZ_SRCS   := $(filter-out $(FUZZ_UNFUZZABLE),$(shell grep -lE '^[[:space:]]+(requires|ensures|invariant|decreases) ' $$(find src -name '*.tlw') 2>/dev/null)) \
 	$(FUZZ_PROPS)
 FUZZ_LOGS   := $(patsubst %.tlw,$(OUTDIR)/fuzz/%.log,$(FUZZ_SRCS))
 # the functions `tallow verify` proves with an SMT solver (z3, else cvc5);
 # `make verify`, opt-in: a solver is not a build dependency
-VERIFY_SRCS := src/szzl/core/uri.tlw src/szzl/core/json.tlw src/szzl/library/queue.tlw src/szzl/ui/state.tlw \
+VERIFY_SRCS := src/szzl/core/units.tlw src/szzl/core/uri.tlw src/szzl/core/json.tlw src/szzl/library/queue.tlw src/szzl/ui/state.tlw \
 	src/szzl/ui/controller.tlw
 THEMES      := $(wildcard data/themes/*.yaml)
 EX_PLUGINS  := $(wildcard plugins/examples/*.lua plugins/examples/*.tlw)

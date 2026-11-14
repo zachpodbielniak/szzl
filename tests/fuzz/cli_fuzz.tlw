@@ -30,10 +30,10 @@ pure fn parsed_words(codes: [i64]) -> i64
 pure fn quote_word(w: str) -> own str = "\"${w.replace("\\", "\\\\").replace("\"", "\\\"")}\""
 
 /* any words, quoted and joined with spaces (and tabs), split back into themselves */
-pure fn split_round_trip(codes: [i64], tabs: bool) -> bool
+pure fn split_round_trip(codes: [i64], u: str, tabs: bool) -> bool
 	ensures result
 {
-	let words = FS.words_of(codes);
+	let words = FS.words_of(codes, u);
 	var quoted: [str] = [];
 	for w in words {
 		quoted.push(quote_word(w));

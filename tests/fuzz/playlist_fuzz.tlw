@@ -21,7 +21,7 @@ pure fn tracks_of(titles: [str], artists: [str], secs: [i64]) -> own [TR.Track] 
 			tr.artist = artists[i].dup();
 		}
 		if i < secs.len() && secs[i] > 0 && secs[i] < 1000000 {
-			tr.duration_ms = ms_of_s(secs[i] as i64<s>);
+			tr.duration_ms = (secs[i] as i64<s>).to<ms>();
 		}
 		out.push(tr);
 	}

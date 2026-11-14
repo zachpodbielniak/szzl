@@ -217,7 +217,8 @@ pure fn rnd(fx: Fx) -> f64 {
 	return (fx.seed as f64) / 2147483648.0;
 }
 
-pure fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+/* v within lo..hi, in any unit (plain numbers too) */
+pure fn clamp<unit u>(v: f64<u>, lo: f64<u>, hi: f64<u>) -> f64<u> {
 	if v < lo {
 		return lo;
 	}
@@ -379,7 +380,7 @@ pure fn move_slot(fx: Fx, i: i64, target: f64, dt: f64<s>) {
 	if l >= p {
 		p = l;
 		/* a short hop: at most 1.3 heights/s up, so a cap clears its bar by about a sixth */
-		let fling = clamp((v as f64) * 0.2, 0.0, 1.3) * 1.0<1/s>;
+		let fling = clamp(v * 0.2, 0.0<1/s>, 1.3<1/s>);
 		if fling > pv {
 			pv = fling;
 		}
@@ -410,9 +411,9 @@ pure step :: own Fx -> [f64] -> i64 -> i64<us> -> i64 -> bool -> own Fx
 step(fx, bands, n, now, gain_pct, centred) {
 	var dt = 1.0<s> / 60.0;
 	if fx.last_us > 0<us> && now > fx.last_us {
-		dt = fs_of_us(now - fx.last_us);
+		dt = ((now - fx.last_us) as f64<us>).to<s>();
 	}
-	dt = clamp(dt as f64, 0.001, 0.1) * 1.0<s>;
+	dt = clamp(dt, 0.001<s>, 0.1<s>);
 	fx.last_us = now;
 	if fx.levels.len() != n {
 		fx.levels = [];

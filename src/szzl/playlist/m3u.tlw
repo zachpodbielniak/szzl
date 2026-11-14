@@ -51,7 +51,7 @@ parse(text, base) {
 			}
 		}
 		if info_secs > 0 {
-			t.duration_ms = ms_of_s(info_secs as i64<s>);
+			t.duration_ms = (info_secs as i64<s>).to<ms>();
 		}
 		out.push(t);
 		info_secs = -1;

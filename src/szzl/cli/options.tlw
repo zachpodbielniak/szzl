@@ -69,11 +69,15 @@ pure fn known_action(a: str) -> bool = a == "run" || a == "help" || a == "versio
 /*
  * parse argv (without the program name). An error names its problem and
  * only an error does; every word lands in at most one place, so there
- * are never more locations and subcommand arguments than words.
+ * are never more locations and subcommand arguments than words; every
+ * location is one of the words, and a subcommand's arguments are the
+ * words after it, unchanged and in order.
  */
 pure parse :: [str] -> own Options
 	ensures known_action(result.action) && (result.action == "error") == (result.error.len() > 0) &&
 		result.locations.len() + result.sub_args.len() <= argv.len() && (result.sub.len() == 0 || is_sub(result.sub))
+	ensures forall l in result.locations: exists w in argv: w == l
+	ensures forall k, a in result.sub_args: a == argv[argv.len() - result.sub_args.len() + k]
 parse(argv) {
 	var o = Options { action = "run".dup(), config = "".dup(), sets = {}, locations = [], sub = "".dup(), sub_args = [], error = "".dup() };
 	var i = 0;

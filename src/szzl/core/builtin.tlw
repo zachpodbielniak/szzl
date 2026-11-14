@@ -148,19 +148,19 @@ register(app) {
 		return "${a.position_ms}";
 	});
 	add(app, "player.seek_forward", "", "forward audio.seek_step seconds", \(a, args) {
-		A.seek_by(a, ms_of_s(C.get_int(a.cfg, "audio.seek_step") as i64<s>));
+		A.seek_by(a, (C.get_int(a.cfg, "audio.seek_step") as i64<s>).to<ms>());
 		return "".dup();
 	});
 	add(app, "player.seek_back", "", "back audio.seek_step seconds", \(a, args) {
-		A.seek_by(a, -ms_of_s(C.get_int(a.cfg, "audio.seek_step") as i64<s>));
+		A.seek_by(a, -(C.get_int(a.cfg, "audio.seek_step") as i64<s>).to<ms>());
 		return "".dup();
 	});
 	add(app, "player.seek_forward_large", "", "forward audio.seek_step_large seconds", \(a, args) {
-		A.seek_by(a, ms_of_s(C.get_int(a.cfg, "audio.seek_step_large") as i64<s>));
+		A.seek_by(a, (C.get_int(a.cfg, "audio.seek_step_large") as i64<s>).to<ms>());
 		return "".dup();
 	});
 	add(app, "player.seek_back_large", "", "back audio.seek_step_large seconds", \(a, args) {
-		A.seek_by(a, -ms_of_s(C.get_int(a.cfg, "audio.seek_step_large") as i64<s>));
+		A.seek_by(a, -(C.get_int(a.cfg, "audio.seek_step_large") as i64<s>).to<ms>());
 		return "".dup();
 	});
 

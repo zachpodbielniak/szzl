@@ -59,7 +59,7 @@ or =source $(TALLOW_DIR)/src/gdb/tallow_gdb.py= in the session. They are read-on
 =tallow dap= speaks DAP on stdin/stdout over =gdb --interpreter=mi3=: =launch= checks the program, builds it with =tallow build -g= into a temporary directory and runs it under gdb, with breakpoints by =.tlw= line or Tallow function name (=szzl.core.commands.split_line=), stepping, and locals by Tallow name and type. szzl's build needs three things =tallow build= does not know on its own, so the adapter is started with them:
 - =-I src -I build/release/gen= :: the module path, including the generated =szzl.core.build_info= (run =make= once so it and the YamlGlib GIR exist);
 - =TALLOW_GIR_PATH=$PWD/build/gir= :: the generated YamlGlib GIR;
-- =CPATH=$PWD/src/c= :: gcc's include path for the =src/c= helper headers (=extern include "szzl-ipc.h"=). =tallow build=, =run=, =test= and =fuzz= take =--c-include src/c= for this since tallow 0.32.3, but =tallow dap= takes only =-I= and =--std=, so the adapter still gets it through the environment.
+- =--c-include src/c= :: gcc's include path for the =src/c= helper headers (=extern include "szzl-ipc.h"=), the same option =make fuzz= passes to =tallow fuzz=. =tallow dap= takes it since tallow 0.34 and hands it to the =tallow build -g= of every launch; a launch can add its own with the =include= key (=:include ["src/c"]= in dape), but on the adapter's command line it serves every launch. Before 0.34 the adapter got it through =CPATH= in its environment.
 The GIR imports, =uses pkg= and =uses lua= give =tallow build= every library, so nothing else is needed. =launch= takes =program= =src/main.tlw=, =args= (szzl's command line) and =cwd= (the source tree). The first launch takes a few seconds (the whole program is rendered and built at =-O0=).
 
 dape, in =init.el= or a project =.dir-locals.el=:
@@ -68,10 +68,9 @@ dape, in =init.el= or a project =.dir-locals.el=:
              `(szzl
                modes (tallow-mode)
                command "tallow"
-               command-args ("dap" "-I" "src" "-I" "build/release/gen")
+               command-args ("dap" "-I" "src" "-I" "build/release/gen" "--c-include" "src/c")
                command-cwd dape-cwd
-               command-env (:TALLOW_GIR_PATH ,(expand-file-name "build/gir" (dape-cwd))
-                            :CPATH ,(expand-file-name "src/c" (dape-cwd)))
+               command-env (:TALLOW_GIR_PATH ,(expand-file-name "build/gir" (dape-cwd)))
                :type "tallow"
                :request "launch"
                :cwd dape-cwd
