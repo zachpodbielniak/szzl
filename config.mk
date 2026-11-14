@@ -50,7 +50,8 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.25.1: restrict-gir, the -uninstalled.pc
+# szzl needs tallow >= TALLOW_MIN (0.32.1: contracts as `tallow fuzz` and
+# `tallow verify` read them, `make fuzz`; 0.25.1: restrict-gir, the -uninstalled.pc
 # files, taking suet values apart, entry point signatures, @changes on a
 # `::` signature; 0.25: take/replace of fields, assignable
 # own params, @changes and a pure Buf; 0.24: the deferred sandbox; 0.23:
@@ -59,7 +60,7 @@ endif
 # tallow.lua). An installed tallow
 # is used when present; otherwise the source tree at TALLOW_DIR (built with
 # `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.25.1
+TALLOW_MIN := 0.32.1
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
@@ -130,10 +131,29 @@ TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/b
 	$(GENDIR)/szzl/plugin/suet/api_source.tlw
 # the C helpers the generated C includes (a change rebuilds the binaries)
 C_HELPERS   := $(wildcard src/c/*.h)
-TEST_SRCS   := $(shell find tests -name '*.tlw' -not -path 'tests/live/*' -not -path 'tests/fixtures/*' 2>/dev/null)
+TEST_SRCS   := $(shell find tests -name '*.tlw' -not -path 'tests/live/*' -not -path 'tests/fixtures/*' \
+	-not -path 'tests/fuzz/*' 2>/dev/null)
 LIVE_SRCS   := $(shell find tests/live -name '*.tlw' 2>/dev/null)
 TEST_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(TEST_SRCS))
 LIVE_BINS   := $(patsubst tests/%.tlw,$(OUTDIR)/tests/%,$(LIVE_SRCS))
+# ── Contracts: tallow fuzz and tallow verify ─────────────────────────
+# every source with a contract (requires/ensures/invariant/decreases)
+# and every property in tests/fuzz is a `tallow fuzz` root: its
+# contracted functions get generated inputs (FUZZ_RUNS per function,
+# seed FUZZ_SEED, so a run is repeatable) and the run-time checks judge
+# them. `make fuzz` runs them all (one target per root, so make -j runs
+# them side by side); `make tests` runs it too. FUZZ_SEED=random for a
+# fresh seed, FUZZ_RUNS=2000 for a longer hunt.
+FUZZ_SEED   ?= 20261113
+FUZZ_RUNS   ?= 200
+FUZZ_PROPS  := $(filter-out tests/fuzz/fuzz_support.tlw,$(wildcard tests/fuzz/*.tlw))
+FUZZ_SRCS   := $(shell grep -lE '^[[:space:]]+(requires|ensures|invariant|decreases) ' $$(find src -name '*.tlw') 2>/dev/null) \
+	$(FUZZ_PROPS)
+FUZZ_LOGS   := $(patsubst %.tlw,$(OUTDIR)/fuzz/%.log,$(FUZZ_SRCS))
+# the functions `tallow verify` proves with an SMT solver (z3, else cvc5);
+# `make verify`, opt-in: a solver is not a build dependency
+VERIFY_SRCS := src/szzl/core/uri.tlw src/szzl/core/json.tlw src/szzl/library/queue.tlw src/szzl/ui/state.tlw \
+	src/szzl/ui/controller.tlw
 THEMES      := $(wildcard data/themes/*.yaml)
 EX_PLUGINS  := $(wildcard plugins/examples/*.lua plugins/examples/*.tlw)
 # the `szzl` module Tallow plugins import (registered with libtallow-suet)

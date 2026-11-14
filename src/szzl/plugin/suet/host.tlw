@@ -45,6 +45,8 @@ import szzl.plugin.suet.bindings as SBI;
 import szzl.plugin.suet.codec as CD;
 import szzl.plugin.suet.sandbox as SSB;
 
+/* libtallow-suet links through its package (tallow fuzz and tallow build FILE need it named) */
+uses pkg "tallow-suet-1.0";
 extern include "szzl-suet.h";
 
 /* a plugin's VM, its state and its queue (src/c/szzl-suet.h) */

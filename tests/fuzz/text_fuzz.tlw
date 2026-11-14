@@ -1,0 +1,144 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Fuzz properties of szzl's text codecs (`make fuzz`, tallow fuzz) on
+ * the strings the fuzzer does not draw by itself: fuzz_support.text_of
+ * builds them from control bytes, quotes, escapes, UTF-8 and wide
+ * characters. Most checks are the contracts of the functions called
+ * (TX.fit and pad, U.escape_except and file_uri, J.quote and write,
+ * PR.cmd_request, MP.command_line); the properties add what a single
+ * function cannot state, such as YAML's own parser reading Y.quote back.
+ */
+import fuzz_support as FS;
+import szzl.ui.text as TX;
+import szzl.core.uri as U;
+import szzl.core.json as J;
+import szzl.ipc.protocol as PR;
+import szzl.mpd.protocol as MP;
+import szzl.config.yaml as Y;
+
+/* fitting any text to n cells: pad, pad_left and center all give exactly n */
+pure fn fitted_width(codes: [i64], n: i64, unicode: bool) -> i64
+	requires n >= 1 && n <= 80
+	ensures result == n
+{
+	let s = FS.text_of(codes);
+	let a = TX.width(TX.pad(s, n, unicode));
+	let b = TX.width(TX.pad_left(s, n, unicode));
+	let c = TX.width(TX.center(s, n, unicode));
+	if a != b || b != c {
+		return -1;
+	}
+	return a;
+}
+
+/* a path's file:// URI reads back as the path (file_uri's contract), and it is one line of URI characters */
+pure fn file_uri_of(codes: [i64]) -> own str
+	ensures result.starts_with("file:///") && !result.contains(" ") && !result.contains("\n") && !result.contains("\r")
+{
+	return U.file_uri("/${FS.text_of(codes)}");
+}
+
+/* any text percent-encodes and decodes back, whatever else is allowed through (escape_except's contract) */
+pure fn escaped(codes: [i64], allowed: [i64]) -> own str
+	ensures !result.contains(" ")
+{
+	return U.escape_except(FS.text_of(codes), FS.text_of(allowed).replace("%", "").replace(" ", ""));
+}
+
+/* JSON strings and documents of any text round-trip (J.quote's and J.write's contracts) */
+pure fn json_text(codes: [i64], keys: [i64]) -> own str
+	ensures result.starts_with("{")
+{
+	let s = FS.text_of(codes);
+	var ks: [str] = [];
+	ks.push(FS.text_of(keys));
+	var vs: [J.Json] = [];
+	vs.push(J.Json.Str { s = s.dup() });
+	return "${J.write(J.Json.Obj { keys = ks, vals = vs })}${J.quote(s)}";
+}
+
+/* a control request of any words reads back as itself (cmd_request's contract) */
+pure fn request_of(name: [i64], args: [i64]) -> own str
+	ensures result.starts_with("{\"cmd\": ")
+{
+	return PR.cmd_request(FS.text_of(name), FS.words_of(args));
+}
+
+/*
+ * MPD's side of the protocol, as its tokenizer reads a command line:
+ * words split at spaces, "..." quoted with \ escaping the next byte;
+ * none when the line does not end in its newline or a quote is open
+ */
+pure fn mpd_words(line: str) -> own ?[str] {
+	if !line.ends_with("\n") {
+		return none;
+	}
+	let b = line.bytes();
+	var out: [str] = [];
+	var i = 0;
+	let end = b.len() - 1;
+	while i < end {
+		if b[i] == ' ' {
+			i += 1;
+			continue;
+		}
+		var cur: [u8] = [];
+		if b[i] == '"' {
+			i += 1;
+			while i < end && b[i] != '"' {
+				if b[i] == '\\' && i + 1 < end {
+					i += 1;
+				}
+				cur.push(b[i]);
+				i += 1;
+			}
+			if i >= end {
+				return none;
+			}
+			i += 1;
+		} else {
+			while i < end && b[i] != ' ' {
+				cur.push(b[i]);
+				i += 1;
+			}
+		}
+		out.push(bytes_slice(cur, 0, cur.len()));
+	}
+	return some out;
+}
+
+/*
+ * an MPD command of any arguments: MPD reads back the name and each
+ * argument (line breaks as spaces) and nothing else
+ */
+pure fn mpd_round_trip(args: [i64]) -> bool
+	ensures result
+{
+	let words = FS.words_of(args);
+	let line = MP.command_line("add", words);
+	match mpd_words(line) {
+		some got => {
+			if got.len() != words.len() + 1 || got[0] != "add" {
+				return false;
+			}
+			for i, w in words {
+				if got[i + 1] != w.replace("\r", " ").replace("\n", " ") {
+					return false;
+				}
+			}
+			return true;
+		}
+		none => return false,
+	}
+}
+
+/* a double-quoted YAML scalar from Y.quote reads back, through yaml-glib, as the text */
+fn yaml_round_trip(codes: [i64]) -> bool
+	ensures result
+{
+	let s = FS.text_of(codes);
+	match Y.flatten_text("k: ${Y.quote(s)}\n") {
+		ok m => return (m["k"] ?? "") == s,
+		err e => return false,
+	}
+}

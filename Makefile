@@ -6,6 +6,8 @@
 #   make ASAN=1 UBSAN=1  with sanitizers
 #   make tests           hermetic tests (tallow test blocks, the sandbox, docs checks)
 #   make test-live       tests that need the network (Radio Browser)
+#   make fuzz            tallow fuzz over every contract (part of make tests)
+#   make verify          tallow verify: prove the simple contracts (needs z3 or cvc5)
 #   make check-deps      what is missing, and the Fedora packages for it
 #   make show-config     the effective configuration
 #   make print-deps      Fedora packages to build and run szzl
@@ -14,7 +16,7 @@
 include config.mk
 
 .DEFAULT_GOAL := all
-.PHONY: all tests test test-live check-deps fmt-check help
+.PHONY: all tests test test-live fuzz verify check-deps fmt-check help
 
 all: $(OUTDIR)/szzl
 
@@ -31,6 +33,20 @@ test: $(TEST_BINS) $(OUTDIR)/szzl
 	$(Q)bash tests/support/check-docs.sh
 	@echo "  TEST    shellcheck"
 	$(Q)shellcheck tests/support/*.sh
+	$(Q)$(MAKE) --no-print-directory fuzz
+
+# tallow fuzz over every root with a contract (rules.mk); the report of
+# each is $(OUTDIR)/fuzz/<root>.log
+fuzz: $(FUZZ_LOGS)
+	@echo "  FUZZ    $(words $(FUZZ_LOGS)) roots passed (seed $(FUZZ_SEED), $(FUZZ_RUNS) runs per function)"
+
+verify: $(YAMLGLIB_GIR) | check-tallow
+	$(Q)if ! command -v z3 >/dev/null && ! command -v cvc5 >/dev/null && [ -z "$$TALLOW_SMT" ]; then \
+		echo "make verify needs an SMT solver: z3 (Fedora: z3) or cvc5 (Fedora: cvc5)" >&2; exit 1; fi
+	$(Q)for f in $(VERIFY_SRCS); do \
+		echo "  VERIFY  $$f"; \
+		$(TALLOW) verify $(TALLOW_FLAGS) -I $(GENDIR) $$f | grep -E '^(verify|[a-z_]+):|FAILED|unknown ' || exit 1; \
+	done
 
 test-live: $(LIVE_BINS)
 	$(Q)for t in $(LIVE_BINS); do $$t || exit 1; done
@@ -54,9 +70,9 @@ check-deps:
 		echo "Fedora packages: $(FEDORA_DEPS_TOOLS) $(FEDORA_DEPS_REQUIRED)"; exit 1; fi
 
 fmt-check:
-	$(Q)$(TALLOW) fmt --check $(filter-out $(GENDIR)/%,$(TLW_SRCS)) $(TEST_SRCS)
+	$(Q)$(TALLOW) fmt --check $(filter-out $(GENDIR)/%,$(TLW_SRCS)) $(TEST_SRCS) $(wildcard tests/fuzz/*.tlw)
 
 help:
-	@sed -n '2,13p' Makefile | sed 's/^# \{0,1\}//'
+	@sed -n '2,15p' Makefile | sed 's/^# \{0,1\}//'
 
 include rules.mk

@@ -3,11 +3,11 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development tallow
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T00:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.2.0
 
 * Overview
-szzl is Tallow except where Tallow (0.25.1, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+szzl is Tallow except where Tallow (0.32.1, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
 
 * C helper headers (src/c)
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
@@ -40,6 +40,13 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
 
 ** Still open
+Found while adding contracts and `tallow fuzz` (tallow 0.32.1):
+- A contract that calls its own function recurses without end :: =pure fn twice(s: str) -> own str ensures twice(s) == result { ... }= compiles, and the first call dies of a stack overflow (SIGSEGV, no message): the =ensures= calls the checked wrapper, which checks the =ensures= again. A clause could call =f__body=, or the checker could refuse the self-call. szzl's round trips call the uncontracted half instead (=J.rewrites_as= writes through =write_to=, not =write=).
+- An unused parameter warning in a contract's body function :: a parameter only the clauses read (=pure fn first(a: i64, n: i64) -> i64 ensures result <= n { return a; }=) gets =(void)n;= in a plain function, but with a contract the body moves to =first__body=, which lacks it, so =-Wextra= warns =unused parameter 'n'=. szzl's =Q.after_add= uses its count in the body instead (=n - 1= for the order's length, which =nav_ok= guarantees).
+- =tallow fuzz FILE= takes no C include directories or libraries :: as with =tallow build= below, only a =tallow.yaml= passes =include=, =uses= and =libs=, and the project mode fuzzes every source with a contract from one manifest (and spends seconds loading them all for each run). =rules.mk= gives gcc =src/c= through =CPATH= and =src/szzl/plugin/suet/host.tlw= names its package with =uses pkg "tallow-suet-1.0"=, so a harness that imports the plugin host links libtallow-suet. The =reproduce:= line of a project-mode failure is the FILE form, which lacks the manifest's flags.
+- Optionals of strings do not compare :: =unescape(result) == some s= is E0405 (="cannot compare `?str` with `?str`"=); the contracts write =(unescape(result) ?? "") == s= where "" cannot be a wrong answer.
+- A length is bounded only by =requires= :: tallow fuzz draws an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hangs or runs out of memory on 2^62 unless a =requires= bounds it. szzl bounds them by real limits (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and puts =reshuffled='s clauses on =with_shuffle=; a random =Nav= almost never passes =nav_ok=, so the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
+
 Found while adopting tallow 0.25.1:
 - Calling a function value held in a field :: =s.f(1)= and =(s.f)(1)= are E0308 (="type `S` has no method `f`"=) for =struct S { f: fn(i64) -> i64 }=; the parenthesized form is parsed as a method call too. Repro: =struct S { f: fn(i64) -> i64 }=, =fn main() { let s = S { f = \(x) { return x + 1; } }; print("${(s.f)(1)}"); }=. Workaround: bind it first (=let g = s.f; g(1)=), as =tests/fixtures/tallow/tlw_closure.tlw= does. Fix in tallow: call a field of function type when the type has no method of that name, or at least accept =(s.f)(x)=.
 
