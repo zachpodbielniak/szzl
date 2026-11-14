@@ -78,6 +78,24 @@ ms_of_fs(t) {
 	return (x + 0.5) as i64 as i64<ms>;
 }
 
+/*
+ * seconds written as text ("90", "-5", "1.5") as milliseconds, rounded;
+ * none when it is not a number or not a time (nan, inf, more than about
+ * 31 years either way)
+ */
+pure ms_of_text :: str -> ?i64<ms>
+ms_of_text(text) {
+	match text.parse_f64() {
+		some x => {
+			if x != x || x > 1000000000.0 || x < -1000000000.0 {
+				return none;
+			}
+			return some ms_of_fs(x as f64<s>);
+		}
+		none => return none,
+	}
+}
+
 /* microseconds as fractional seconds */
 pure fs_of_us :: i64<us> -> f64<s>
 fs_of_us(t) = ((t as f64) / 1000000.0) as f64<s>

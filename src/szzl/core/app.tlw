@@ -338,14 +338,14 @@ seek_to(app, to) {
 	}
 }
 
-/* move by delta seconds */
-seek_by :: App -> i64<s> -> ()
+/* move by delta (negative goes back) */
+seek_by :: App -> i64<ms> -> ()
 seek_by(app, delta) {
 	var from = app.position_ms;
 	if from < 0<ms> {
 		from = 0<ms>;
 	}
-	seek_to(app, from + ms_of_s(delta));
+	seek_to(app, from + delta);
 }
 
 set_volume :: App -> i64 -> ()

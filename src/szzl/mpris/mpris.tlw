@@ -75,6 +75,13 @@ status(app) {
 	return m;
 }
 
+/* an MPRIS time (microseconds as text) as the seconds, with their fraction, that seek commands read */
+pure seconds_text :: str -> own str
+seconds_text(arg) {
+	let t = fs_of_us((arg.parse_i64() ?? 0) as i64<us>) as f64;
+	return "${t:.6f}";
+}
+
 /* an MPRIS method or property write, as szzl commands */
 call :: A.App -> str -> str -> own str
 call(app, method, arg) {
@@ -86,8 +93,8 @@ call(app, method, arg) {
 		"PlayPause" => A.run(app, "player.toggle", []),
 		"Stop" => A.run(app, "player.stop", []),
 		"Quit" => A.run(app, "app.quit", []),
-		"Seek" => A.run(app, "player.seek", ["${s_of_us((arg.parse_i64() ?? 0) as i64<us>)}".dup()]),
-		"SetPosition" => A.run(app, "player.seek_to", ["${s_of_us((arg.parse_i64() ?? 0) as i64<us>)}".dup()]),
+		"Seek" => A.run(app, "player.seek", [seconds_text(arg)]),
+		"SetPosition" => A.run(app, "player.seek_to", [seconds_text(arg)]),
 		"OpenUri" => A.run(app, "queue.play_uri", [arg.dup()]),
 		"Set:Volume" => A.run(app, "volume.set", ["${((arg.parse_f64() ?? 0.0) * 100.0) as i64}".dup()]),
 		"Set:Shuffle" => A.run(app, "playback.shuffle", [match arg == "true" { true => "on".dup(), false => "off".dup() }]),

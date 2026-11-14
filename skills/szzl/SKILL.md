@@ -31,7 +31,7 @@ Not running: start it in a terminal (`szzl ~/Music`) or headless (`szzl --daemon
 
 ```bash
 szzl ctl player.toggle | player.next | player.prev | player.stop
-szzl ctl player.seek -10            # seconds; player.seek_to 50%
+szzl ctl player.seek -10            # seconds (2.5 too); player.seek_to 50%
 szzl ctl volume.set 40              # volume.up / volume.down / volume.mute
 szzl ctl queue.add ~/Music/Album    # files, dirs, playlists, URLs; queue.play_uri URL plays now
 szzl ctl radio.search "groove salad"   # also radio.tag jazz, radio.country DE, radio.top
