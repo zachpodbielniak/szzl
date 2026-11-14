@@ -54,8 +54,8 @@ struct Queue {
 /*
  * the most tracks the rules handle: a shuffle draws 23 bits from the LCG
  * per swap (seed >> 8), so beyond 2^23 tracks some could never be drawn.
- * Far beyond any library; it also keeps a fuzzer from asking for an
- * order of 2^62 tracks.
+ * Far beyond any library. (tallow fuzz no longer needs the bound, since
+ * 0.34 it keeps open counts within a million, but the rules do.)
  */
 let MAX_TRACKS = 8_388_608;
 
@@ -172,6 +172,15 @@ current(q) {
 	return some q.tracks[q.nav.pos];
 }
 
+/* the URI of track i, if there is one (the contracts of remove and move_by) */
+pure fn uri_at(q: Queue, i: i64) -> ?str = match i >= 0 && i < q.tracks.len() {
+	true => some q.tracks[i].uri,
+	false => none,
+}
+
+/* the current track's URI, if any */
+pure fn current_uri(q: Queue) -> ?str = uri_at(q, q.nav.pos)
+
 /* the next LCG state (glibc's constants, 31 bits: no i64 overflow) */
 pure fn lcg(seed: i64) -> i64
 	requires seed >= 0 && seed < 2147483648
@@ -180,8 +189,8 @@ pure fn lcg(seed: i64) -> i64
 
 /*
  * a fresh shuffled order of n tracks, the current track first. Its
- * contract is with_shuffle's: a count alone would let the fuzzer ask for
- * an order of 2^62 tracks.
+ * contract is its callers' (with_shuffle, after_remove, step_next):
+ * stating nav_ok here too would walk the order twice per call.
  */
 pure reshuffled :: own Nav -> i64 -> own Nav
 reshuffled(nav, n) {
@@ -220,6 +229,7 @@ reshuffled(nav, n) {
 pure with_shuffle :: own Nav -> i64 -> bool -> own Nav
 	requires nav_sane(x, n) && upnext_ok(x, n)
 	ensures nav_ok(result, n) && (!on || result.pos < 0 || result.order[0] == result.pos)
+	ensures result.pos == old(x.pos) && result.upnext.len() == old(x.upnext.len()) && result.shuffle == on
 with_shuffle(x, n, on) {
 	x.shuffle = on;
 	if on {
@@ -232,6 +242,8 @@ with_shuffle(x, n, on) {
 pure after_add :: own Nav -> i64 -> i64 -> own Nav
 	requires n >= 1 && i == n - 1 && nav_ok(x, n - 1)
 	ensures nav_ok(result, n)
+	ensures result.pos == old(x.pos) && result.order_pos == old(x.order_pos)
+	ensures !result.shuffle || exists k in result.order_pos + 1..result.order.len(): result.order[k] == i
 after_add(x, i, n) {
 	if !x.shuffle {
 		return x;
@@ -260,6 +272,7 @@ after_add(x, i, n) {
 pure after_remove :: own Nav -> i64 -> i64 -> own Nav
 	requires i >= 0 && i < n && nav_ok(x, n)
 	ensures nav_ok(result, n - 1)
+	ensures result.upnext.len() <= old(x.upnext.len()) && (old(x.pos) != i || result.pos == -1)
 after_remove(x, i, n) {
 	var up: [i64] = [];
 	for u in x.upnext {
@@ -309,6 +322,8 @@ pure fn swap_index(k: i64, i: i64, j: i64) -> i64
 pure jumped :: own Nav -> i64 -> i64 -> own Nav
 	requires nav_ok(x, n)
 	ensures nav_ok(result, n) && (i < 0 || i >= n || result.pos == i)
+	ensures i < 0 || i >= n || !result.shuffle || result.order[result.order_pos] == i
+	ensures result.upnext.len() == old(x.upnext.len())
 jumped(x, i, n) {
 	if i < 0 || i >= n {
 		return x;
@@ -328,6 +343,8 @@ jumped(x, i, n) {
 pure toggled_next :: own Nav -> i64 -> i64 -> own Nav
 	requires nav_ok(x, n)
 	ensures nav_ok(result, n)
+	ensures i < 0 || i >= n || is_next(result, i) != old(is_next(x, i))
+	ensures result.pos == old(x.pos)
 toggled_next(x, i, n) {
 	var kept: [i64] = [];
 	var found = false;
@@ -356,6 +373,12 @@ is_next(nav, i) {
 	return false;
 }
 
+/* the first play-next entry, or -1 when there is none */
+pure fn first_next(x: Nav) -> i64 = match x.upnext.len() > 0 {
+	true => x.upnext[0],
+	false => -1,
+}
+
 /*
  * step_next: after the current track of n, `chosen` is the index to play
  * or -1 at the end. `auto` is true when the track ended by itself, so
@@ -364,6 +387,8 @@ is_next(nav, i) {
 pure step_next :: own Nav -> i64 -> bool -> own Nav
 	requires nav_ok(x, n)
 	ensures nav_ok(result, n) && (result.chosen == -1 || result.chosen == result.pos)
+	ensures result.upnext.len() == old(x.upnext.len()) ||
+		(result.upnext.len() == old(x.upnext.len()) - 1 && result.chosen == old(first_next(x)))
 step_next(x, n, auto) {
 	x.chosen = -1;
 	if n == 0 {
@@ -416,6 +441,7 @@ step_next(x, n, auto) {
 pure step_prev :: own Nav -> i64 -> own Nav
 	requires nav_ok(x, n)
 	ensures nav_ok(result, n) && result.chosen == result.pos
+	ensures result.upnext.len() == old(x.upnext.len())
 step_prev(x, n) {
 	x.chosen = -1;
 	if n == 0 {
@@ -450,6 +476,8 @@ set_shuffle(q, on) {
 /* append a track; returns its index */
 @changes(q)
 pure add :: Queue -> own TR.Track -> i64
+	ensures q.tracks.len() == old(q.tracks.len()) + 1 && result == old(q.tracks.len())
+	ensures q.nav.pos == old(q.nav.pos)
 add(q, t) {
 	q.tracks.push(t);
 	let i = q.tracks.len() - 1;
@@ -468,6 +496,8 @@ toggle_next(q, i) {
 /* remove track i, keeping the cursor on the same track */
 @changes(q)
 pure remove :: Queue -> i64 -> ()
+	ensures q.tracks.len() == old(q.tracks.len()) - match i >= 0 && i < old(q.tracks.len()) { true => 1, false => 0 }
+	ensures q.nav.pos < 0 || q.tracks[q.nav.pos].uri == old(current_uri(q))
 remove(q, i) {
 	if i < 0 || i >= q.tracks.len() {
 		return;
@@ -480,6 +510,8 @@ remove(q, i) {
 /* empty the queue (repeat, shuffle and the seed stay) */
 @changes(q)
 pure clear :: Queue -> ()
+	ensures q.tracks.len() == 0 && q.nav.pos == -1 && q.nav.upnext.len() == 0
+	ensures q.nav.repeat == old(q.nav.repeat) && q.nav.shuffle == old(q.nav.shuffle) && q.nav.seed == old(q.nav.seed)
 clear(q) {
 	q.tracks = [];
 	var x = nav_new(q.nav.seed);
@@ -514,6 +546,8 @@ prev(q) {
 /* move track i up (delta -1) or down (+1); returns its new index */
 @changes(q)
 pure move_by :: Queue -> i64 -> i64 -> i64
+	ensures result == i || (q.tracks[result].uri == old(uri_at(q, i)) && q.tracks[i].uri == old(uri_at(q, i + delta)))
+	ensures q.tracks.len() == old(q.tracks.len()) && (q.nav.pos < 0 || q.tracks[q.nav.pos].uri == old(current_uri(q)))
 move_by(q, i, delta) {
 	let j = i + delta;
 	if i < 0 || i >= q.tracks.len() || j < 0 || j >= q.tracks.len() {

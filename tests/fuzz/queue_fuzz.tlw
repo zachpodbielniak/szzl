@@ -8,8 +8,13 @@
  * these properties build one from nav_new and drive it through a random
  * sequence of operations: every rule call checks its own contract on
  * the way, so any sequence that breaks the invariant fails here.
+ * queue_walk does the same through the Queue's own operations (add,
+ * remove, move_by, clear, ...), whose contracts relate the tracks
+ * before and after with old(): lengths, and the cursor staying on its
+ * track.
  */
 import szzl.library.queue as Q;
+import szzl.library.track as TR;
 
 /* k in 0..m (m > 0), for any k */
 pure fn wrap(k: i64, m: i64) -> i64 = ((k % m) + m) % m
@@ -93,4 +98,45 @@ pure fn shuffle_plays_each_once(n: i64, seed: i64) -> bool
 	}
 	x = Q.step_next(x, n, false);
 	return x.chosen == -1;
+}
+
+/*
+ * queue_walk: a Queue driven through its operations with tracks coming
+ * and going; each op picks one (op % 10) and its track (op / 10). Every
+ * track has its own URI, so the contracts' "same track" is exact.
+ * Returns the track count at the end.
+ */
+pure fn queue_walk(seed: i64, ops: [i64]) -> i64
+	ensures result >= 0
+{
+	var q = Q.new();
+	q.nav = Q.nav_new(seed);
+	var made = 0;
+	for op in ops {
+		let k = wrap(op, 10);
+		let i = wrap(op / 10, q.tracks.len() + 2) - 1;
+		if k == 0 || k == 1 {
+			Q.add(q, TR.radio("http://t${made}.example/", "t${made}"));
+			made += 1;
+		} else if k == 2 {
+			Q.remove(q, i);
+		} else if k == 3 {
+			Q.move_by(q, i, match op % 3 == 0 { true => -1, false => 1 });
+		} else if k == 4 {
+			Q.next(q, op % 2 == 0);
+		} else if k == 5 {
+			Q.prev(q);
+		} else if k == 6 {
+			Q.toggle_next(q, i);
+		} else if k == 7 {
+			Q.jump(q, i);
+		} else if k == 8 {
+			Q.set_shuffle(q, !q.nav.shuffle);
+		} else if op % 7 == 0 {
+			Q.clear(q);
+		} else {
+			q.nav.repeat = Q.repeat_cycle(q.nav.repeat);
+		}
+	}
+	return q.tracks.len();
 }
