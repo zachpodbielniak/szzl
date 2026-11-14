@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development tallow
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T00:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -40,6 +40,11 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
 
 ** Still open
+Found while adopting units of measure (tallow 0.30, =TALLOW_MIN= 0.32.1; none needs C):
+- =as= binds tighter than =*= and =/= :: =(t as i64) / 1000 as i64<ms>= is =(t as i64) / (1000 as i64<ms>)=, an =i64<1/ms>= (E1102 says so, so nothing wrong compiles). The pattern in tallow's docs/language/units.org, =(v as f64) * 0.514444 as f64<m/s>=, only works because multiplication commutes; copied for a division it gives the reciprocal unit. =szzl.core.units= parenthesizes: =((t as i64) / 1000) as i64<ms>=. Fix in tallow: parenthesize the docs' example, or hint at the precedence in E1102 when the expected unit is the inverse of the found one.
+- No unit-polymorphic helpers :: a generic =fn clamp(v: f64<u>, ...)= cannot be written yet (documented as not yet), so a time is clamped as a plain number and given its unit back: =clamp(dt as f64, 0.001, 0.1) * 1.0<s>= in =VIS.step=.
+- Optionals do not compare :: =ms_of_text("90") == some 90000<ms>= is E0405 (=?i64= with =?i64=, with or without units); tests write =(ms_of_text("90") ?? -1<ms>) == 90000<ms>=.
+
 Found while adopting tallow 0.25.1:
 - Calling a function value held in a field :: =s.f(1)= and =(s.f)(1)= are E0308 (="type `S` has no method `f`"=) for =struct S { f: fn(i64) -> i64 }=; the parenthesized form is parsed as a method call too. Repro: =struct S { f: fn(i64) -> i64 }=, =fn main() { let s = S { f = \(x) { return x + 1; } }; print("${(s.f)(1)}"); }=. Workaround: bind it first (=let g = s.f; g(1)=), as =tests/fixtures/tallow/tlw_closure.tlw= does. Fix in tallow: call a field of function type when the type has no method of that name, or at least accept =(s.f)(x)=.
 
