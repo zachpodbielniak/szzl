@@ -19,6 +19,8 @@
  */
 module szzl.core.json;
 
+import tallow.math as M;
+
 /* a JSON value */
 type Json = Null
 	| Bool { b: bool }
@@ -41,8 +43,9 @@ let MAX_DEPTH = 256;
 
 /* ---- writing ---- */
 
-/* a JSON string literal: quotes, backslash escapes, \u00XX for controls */
+/* a JSON string literal: quotes, backslash escapes, \u00XX for controls; parse reads s back */
 pure quote :: str -> own str
+	ensures reads_as_string(result, s)
 quote(s) {
 	let b = s.bytes();
 	let parts = buf_new();
@@ -92,10 +95,118 @@ array_of(xs) {
 	return "[${parts.join(", ")}]";
 }
 
+/*
+ * write: j as JSON text, the inverse of parse. Numbers are written with
+ * 17 significant digits (an f64 reads back exactly) and as null when
+ * they are NaN or infinite, which JSON cannot hold; an object writes as
+ * many members as it has both keys and values for. The contract is the
+ * round trip: the text parses, and the value it parses to writes as the
+ * same text.
+ */
+pure write :: Json -> own str
+	ensures rewrites_as(result)
+write(j) {
+	let b = buf_new();
+	write_to(b, j);
+	return b.take();
+}
+
+/* j's text appended to b */
+@changes(b)
+pure fn write_to(b: Buf, j: Json) {
+	match j {
+		Null => b.push("null"),
+		Bool { b: v } => b.push(match v { true => "true", false => "false" }),
+		Num { n } => {
+			if M.is_finite(n) {
+				b.push("${n:.17g}");
+			} else {
+				b.push("null");
+			}
+		}
+		Str { s } => b.push(quote(s)),
+		Arr { items } => {
+			b.push("[");
+			for i, x in items {
+				if i > 0 {
+					b.push(",");
+				}
+				write_to(b, x);
+			}
+			b.push("]");
+		}
+		Obj { keys, vals } => {
+			b.push("{");
+			var n = keys.len();
+			if vals.len() < n {
+				n = vals.len();
+			}
+			for i in 0..n {
+				if i > 0 {
+					b.push(",");
+				}
+				b.push(quote(keys[i]));
+				b.push(":");
+				write_to(b, vals[i]);
+			}
+			b.push("}");
+		}
+	}
+}
+
+/* ---- contracts ---- */
+
+/* does text parse to the JSON string s */
+pure fn reads_as_string(text: str, s: str) -> bool {
+	match parse(text) {
+		ok j => {
+			match j {
+				Str { s: t } => return t == s,
+				_ => return false,
+			}
+		}
+		err e => return false,
+	}
+}
+
+/*
+ * does text parse to a value that writes as text again (through write_to:
+ * calling write here would check this contract again, without end)
+ */
+pure fn rewrites_as(text: str) -> bool {
+	match parse(text) {
+		ok j => {
+			let b = buf_new();
+			write_to(b, j);
+			return b.take() == text;
+		}
+		err e => return false,
+	}
+}
+
+/* the UTF-8 length of a code point */
+pure fn utf8_len(cp: i64) -> i64
+	ensures result >= 1 && result <= 4
+{
+	if cp < 0x80 {
+		return 1;
+	}
+	if cp < 0x800 {
+		return 2;
+	}
+	if cp < 0x10000 {
+		return 3;
+	}
+	return 4;
+}
+
 /* ---- parsing ---- */
 
-/* the offset of the first non-whitespace byte at or after i */
-pure fn skip_ws(b: [u8], i: i64) -> i64 {
+/* the offset of the first non-whitespace byte at or after i (i itself when that is past the end) */
+pure fn skip_ws(b: [u8], i: i64) -> i64
+	requires i >= 0
+	ensures result >= i && (result == i || result <= b.len())
+{
 	var j = i;
 	while j < b.len() && (b[j] == ' ' || b[j] == '\n' || b[j] == '\r' || b[j] == '\t') {
 		j += 1;
@@ -104,7 +215,9 @@ pure fn skip_ws(b: [u8], i: i64) -> i64 {
 }
 
 /* the value of a hex digit, -1 for anything else */
-pure fn hex_digit(c: u8) -> i64 {
+pure fn hex_digit(c: u8) -> i64
+	ensures result >= -1 && result <= 15
+{
 	if c >= '0' && c <= '9' {
 		return (c - '0') as i64;
 	}
@@ -118,8 +231,12 @@ pure fn hex_digit(c: u8) -> i64 {
 }
 
 /* the four hex digits at i as a number, -1 when they are not four hex digits */
-pure fn hex4(b: [u8], i: i64) -> i64 {
-	if i + 4 > b.len() {
+pure fn hex4(b: [u8], i: i64) -> i64
+	requires i >= 0
+	ensures result >= -1 && result <= 0xffff
+{
+	/* b.len() - 4, not i + 4: no overflow for any i */
+	if i > b.len() - 4 {
 		return -1;
 	}
 	var v = 0;
@@ -133,8 +250,10 @@ pure fn hex4(b: [u8], i: i64) -> i64 {
 	return v;
 }
 
-/* a code point as UTF-8 */
+/* a code point as UTF-8 (U+0000 as "": a str holds no NUL) */
 pure utf8 :: i64 -> own str
+	requires cp >= 0 && cp <= 0x10ffff
+	ensures (cp == 0 && result.len() == 0) || result.len() == utf8_len(cp)
 utf8(cp) {
 	if cp < 0x80 {
 		return str_from_byte(cp as u8);

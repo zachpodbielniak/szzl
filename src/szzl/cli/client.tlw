@@ -29,8 +29,7 @@ fn ctl(cfg: C.Config, args: [str]) -> i64 ! GError {
 			rest.push(a.dup());
 		}
 	}
-	let req = "{\"cmd\": ${PR.str_json(args[0])}, \"args\": ${PR.list_json(rest)}}";
-	IPC.request(IPC.socket_path(cfg), req, 1)?;
+	IPC.request(IPC.socket_path(cfg), PR.cmd_request(args[0], rest), 1)?;
 	return 0;
 }
 
@@ -43,7 +42,7 @@ fn status(cfg: C.Config) -> i64 ! GError {
 
 /* `szzl subscribe [EVENT...]` */
 fn subscribe(cfg: C.Config, args: [str]) -> i64 ! GError {
-	IPC.request(IPC.socket_path(cfg), "{\"subscribe\": ${PR.list_json(args)}}", -1)?;
+	IPC.request(IPC.socket_path(cfg), PR.subscribe_request(args), -1)?;
 	return 0;
 }
 

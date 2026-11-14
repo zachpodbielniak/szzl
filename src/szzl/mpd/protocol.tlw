@@ -71,8 +71,10 @@ quote(s) {
 	return b.take();
 }
 
-/* a command line: the name and its quoted arguments, newline-terminated */
+/* a command line: the name and its quoted arguments, newline-terminated: always exactly one line */
 pure command_line :: str -> [str] -> own str
+	requires !name.contains("\n") && !name.contains("\r")
+	ensures result.ends_with("\n") && (result.find("\n") ?? -1) == result.len() - 1 && !result.contains("\r")
 command_line(name, args) {
 	let b = buf_new();
 	b.push(name);
@@ -281,6 +283,7 @@ pure fn clamp_step(n: i64) -> i64 {
  * overflows ("+9223372036854775807" is 100, not a wrapped 0).
  */
 pure volume_after :: i64 -> str -> i64
+	ensures result == -1 || (result >= 0 && result <= 100)
 volume_after(cur, arg) {
 	let c = clamp_volume(cur);
 	if arg.starts_with("+") {
@@ -304,6 +307,7 @@ volume_after(cur, arg) {
  * starts with "/" or "~" is a Unix socket (`home` expands "~").
  */
 pure target :: str -> i64 -> str -> str -> str -> str -> own Target
+	ensures result.port >= 1 && result.port <= 65535 && result.host.len() > 0 && result.socket == result.host.starts_with("/")
 target(cfg_host, cfg_port, cfg_password, env_host, env_port, home) {
 	var host = cfg_host.dup();
 	var password = cfg_password.dup();

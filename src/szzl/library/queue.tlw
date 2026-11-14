@@ -49,6 +49,59 @@ struct Queue {
 	name: own str,
 }
 
+/* ---- the Nav's invariant (the rules' contracts) ---- */
+
+/*
+ * the most tracks the rules handle: a shuffle draws 23 bits from the LCG
+ * per swap (seed >> 8), so beyond 2^23 tracks some could never be drawn.
+ * Far beyond any library; it also keeps a fuzzer from asking for an
+ * order of 2^62 tracks.
+ */
+let MAX_TRACKS = 8_388_608;
+
+/*
+ * the cheap part of a Nav's invariant for n tracks (at most MAX_TRACKS),
+ * O(1): the cursor is a track or -1, the shuffle position is inside its
+ * order (or -1) and the random state is a 31-bit LCG state
+ */
+pure fn nav_sane(x: Nav, n: i64) -> bool = n >= 0 && n <= MAX_TRACKS && x.pos >= -1 && x.pos < n &&
+	x.order_pos >= -1 && x.order_pos < x.order.len() && x.seed > 0 && x.seed < 2147483648
+
+/* is order a permutation of 0..n */
+pure fn is_permutation(order: [i64], n: i64) -> bool {
+	if order.len() != n {
+		return false;
+	}
+	var seen: [bool] = [];
+	for i in 0..n {
+		seen.push(false);
+	}
+	for o in order {
+		if o < 0 || o >= n || seen[o] {
+			return false;
+		}
+		seen[o] = true;
+	}
+	return true;
+}
+
+/*
+ * the whole invariant: nav_sane, every play-next entry is a track, and a
+ * shuffled order is a permutation of the tracks. It costs O(upnext) and,
+ * only while shuffle is on (when the rules walk the order anyway), O(n).
+ */
+pure fn nav_ok(x: Nav, n: i64) -> bool = nav_sane(x, n) && upnext_ok(x, n) && (!x.shuffle || is_permutation(x.order, n))
+
+/* is every play-next entry one of the n tracks */
+pure fn upnext_ok(x: Nav, n: i64) -> bool {
+	for u in x.upnext {
+		if u < 0 || u >= n {
+			return false;
+		}
+	}
+	return true;
+}
+
 /*
  * the placeholder that holds q.nav while the Nav is moved out through a
  * rule (`replace(q.nav, nav_vacant())`); never read
@@ -58,6 +111,7 @@ nav_vacant() = nav_new(0)
 
 /* a fresh navigation state; seed 0 means "the default seed" */
 pure nav_new :: i64 -> own Nav
+	ensures nav_ok(result, 0)
 nav_new(seed) {
 	var sd = seed % 2147483648;
 	if sd <= 0 {
@@ -119,9 +173,16 @@ current(q) {
 }
 
 /* the next LCG state (glibc's constants, 31 bits: no i64 overflow) */
-pure fn lcg(seed: i64) -> i64 = (seed * 1103515245 + 12345) % 2147483648
+pure fn lcg(seed: i64) -> i64
+	requires seed >= 0 && seed < 2147483648
+	ensures result >= 0 && result < 2147483648
+= (seed * 1103515245 + 12345) % 2147483648
 
-/* a fresh shuffled order of n tracks, the current track first */
+/*
+ * a fresh shuffled order of n tracks, the current track first. Its
+ * contract is with_shuffle's: a count alone would let the fuzzer ask for
+ * an order of 2^62 tracks.
+ */
 pure reshuffled :: own Nav -> i64 -> own Nav
 reshuffled(nav, n) {
 	var idx: [i64] = [];
@@ -157,6 +218,8 @@ reshuffled(nav, n) {
 
 /* shuffle on (a fresh order) or off, for n tracks */
 pure with_shuffle :: own Nav -> i64 -> bool -> own Nav
+	requires nav_sane(x, n) && upnext_ok(x, n)
+	ensures nav_ok(result, n) && (!on || result.pos < 0 || result.order[0] == result.pos)
 with_shuffle(x, n, on) {
 	x.shuffle = on;
 	if on {
@@ -167,12 +230,15 @@ with_shuffle(x, n, on) {
 
 /* track i was appended (n tracks now): it lands somewhere ahead in a shuffled order */
 pure after_add :: own Nav -> i64 -> i64 -> own Nav
+	requires n >= 1 && i == n - 1 && nav_ok(x, n - 1)
+	ensures nav_ok(result, n)
 after_add(x, i, n) {
 	if !x.shuffle {
 		return x;
 	}
-	let ahead = x.order.len() - (x.order_pos + 1);
-	var at = x.order.len();
+	/* the order holds the n - 1 tracks before this one (nav_ok) */
+	let ahead = (n - 1) - (x.order_pos + 1);
+	var at = n - 1;
 	if ahead > 0 {
 		x.seed = lcg(x.seed);
 		at = x.order_pos + 1 + (x.seed >> 8) % (ahead + 1);
@@ -184,7 +250,7 @@ after_add(x, i, n) {
 		}
 		order.push(o);
 	}
-	if at >= x.order.len() {
+	if at >= n - 1 {
 		order.push(i);
 	}
 	x.order = order;
@@ -193,6 +259,8 @@ after_add(x, i, n) {
 
 /* track i was removed (n tracks before): indices after it move down, the cursor stays on its track */
 pure after_remove :: own Nav -> i64 -> i64 -> own Nav
+	requires i >= 0 && i < n && nav_ok(x, n)
+	ensures nav_ok(result, n - 1)
 after_remove(x, i, n) {
 	var up: [i64] = [];
 	for u in x.upnext {
@@ -226,7 +294,9 @@ after_swap(x, i, j) {
 }
 
 /* k with i and j exchanged */
-pure fn swap_index(k: i64, i: i64, j: i64) -> i64 {
+pure fn swap_index(k: i64, i: i64, j: i64) -> i64
+	ensures (k == i && result == j) || (k == j && result == i) || (k != i && k != j && result == k)
+{
 	if k == i {
 		return j;
 	}
@@ -238,6 +308,8 @@ pure fn swap_index(k: i64, i: i64, j: i64) -> i64 {
 
 /* the cursor on track i of n (a direct pick) */
 pure jumped :: own Nav -> i64 -> i64 -> own Nav
+	requires nav_ok(x, n)
+	ensures nav_ok(result, n) && (i < 0 || i >= n || result.pos == i)
 jumped(x, i, n) {
 	if i < 0 || i >= n {
 		return x;
@@ -255,6 +327,8 @@ jumped(x, i, n) {
 
 /* track i added to or removed from the play-next list */
 pure toggled_next :: own Nav -> i64 -> i64 -> own Nav
+	requires nav_ok(x, n)
+	ensures nav_ok(result, n)
 toggled_next(x, i, n) {
 	var kept: [i64] = [];
 	var found = false;
@@ -289,6 +363,8 @@ is_next(nav, i) {
  * repeat-one replays it; a key press (auto false) always moves on.
  */
 pure step_next :: own Nav -> i64 -> bool -> own Nav
+	requires nav_ok(x, n)
+	ensures nav_ok(result, n) && (result.chosen == -1 || result.chosen == result.pos)
 step_next(x, n, auto) {
 	x.chosen = -1;
 	if n == 0 {
@@ -339,6 +415,8 @@ step_next(x, n, auto) {
 
 /* before the current track of n (wrapping when repeat is on); `chosen` is the index or -1 */
 pure step_prev :: own Nav -> i64 -> own Nav
+	requires nav_ok(x, n)
+	ensures nav_ok(result, n) && result.chosen == result.pos
 step_prev(x, n) {
 	x.chosen = -1;
 	if n == 0 {

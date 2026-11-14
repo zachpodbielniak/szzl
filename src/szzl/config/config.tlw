@@ -69,8 +69,23 @@ struct Verdict {
 	warning: own str,
 }
 
+/*
+ * does a verdict keep its promise: a value it refuses comes with a
+ * warning, and a value it stores for a schema key passes that key's check
+ */
+pure fn verdict_ok(ks: [S.Key], name: str, v: Verdict) -> bool {
+	if !v.store {
+		return v.warning.len() > 0 && v.value.len() == 0;
+	}
+	match key_of(ks, name) {
+		some key => return S.check(key, v.value).len() == 0,
+		none => return true,
+	}
+}
+
 /* the verdict on one key against the schema */
 pure verdict :: [S.Key] -> str -> str -> own Verdict
+	ensures verdict_ok(ks, name, result)
 verdict(ks, name, value) {
 	if !S.known(ks, name) {
 		return Verdict { store = true, value = value.dup(), warning = "unknown config key ${name} (kept for plugins)" };

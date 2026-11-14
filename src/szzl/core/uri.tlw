@@ -25,8 +25,15 @@ pure fn among(c: u8, allowed: [u8]) -> bool {
 	return false;
 }
 
-/* percent-encode every byte but the unreserved ones and those in `allowed` (as g_uri_escape_string, UTF-8 escaped) */
+/*
+ * percent-encode every byte but the unreserved ones and those in
+ * `allowed` (as g_uri_escape_string, UTF-8 escaped). `%` itself is never
+ * allowed through: it would read back as an escape. The contract states
+ * the inverse: unescape gives s back.
+ */
 pure escape_except :: str -> str -> own str
+	requires !allowed.contains("%")
+	ensures (unescape(result) ?? "") == s
 escape_except(s, allowed) {
 	let b = s.bytes();
 	let ok = allowed.bytes();
@@ -54,7 +61,9 @@ pure escape :: str -> own str
 escape(s) = escape_except(s, "")
 
 /* the value of a hex digit, -1 for anything else */
-pure fn hex(c: u8) -> i64 {
+pure fn hex(c: u8) -> i64
+	ensures result >= -1 && result <= 15
+{
 	if c >= '0' && c <= '9' {
 		return (c - '0') as i64;
 	}
@@ -67,8 +76,9 @@ pure fn hex(c: u8) -> i64 {
 	return -1;
 }
 
-/* decode %XX escapes; none for a malformed escape or %00 (as g_uri_unescape_string) */
+/* decode %XX escapes; none for a malformed escape or %00 (as g_uri_unescape_string); never longer than s */
 pure unescape :: str -> own ?str
+	ensures (result ?? "").len() <= s.len()
 unescape(s) {
 	let b = s.bytes();
 	let parts = buf_new();
@@ -100,8 +110,10 @@ unescape(s) {
 	return some parts.take();
 }
 
-/* the file:// URI of an absolute path (as g_filename_to_uri) */
+/* the file:// URI of an absolute path (as g_filename_to_uri); file_path reads it back */
 pure file_uri :: str -> own str
+	requires abs.starts_with("/")
+	ensures (file_path(result) ?? "") == abs
 file_uri(abs) = "file://${escape_except(abs, "!$&'()*+,;=:@/")}"
 
 /* the path of a file:// URI with an empty or localhost host; none for anything else */
@@ -125,8 +137,10 @@ file_path(uri) {
 	return unescape(rest[0..end]);
 }
 
-/* p made absolute against cwd (p unchanged when it is a URL or already absolute) */
+/* p made absolute against the absolute cwd (p unchanged when it is a URL or already absolute) */
 pure absolute :: str -> str -> own str
+	requires cwd.starts_with("/")
+	ensures result.starts_with("/") || result.contains("://")
 absolute(p, cwd) {
 	if p.contains("://") || p.starts_with("/") {
 		return p.dup();

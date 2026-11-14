@@ -23,8 +23,16 @@ pure extern fn cells(s: str) -> own [str] = "szzl_text_cells";
 /* the width of s in cells */
 pure extern fn width(s: str) -> i64 = "szzl_text_width";
 
+/*
+ * the widest a terminal gets: its size is an unsigned short (struct
+ * winsize). Padding is never asked for more; the bound keeps a fuzzer
+ * from asking for a string of 2^62 spaces.
+ */
+let MAX_CELLS = 65535;
+
 /* s cut to at most n cells, ending in "…" (or "~" when ascii) if cut */
 pure fit :: str -> i64 -> bool -> own str
+	ensures width(result) <= n || (n <= 0 && result.len() == 0)
 fit(s, n, unicode) {
 	if n <= 0 {
 		return "".dup();
@@ -59,6 +67,8 @@ fit(s, n, unicode) {
 
 /* s padded with spaces (or cut) to exactly n cells */
 pure pad :: str -> i64 -> bool -> own str
+	requires n <= MAX_CELLS
+	ensures width(result) == n || (n <= 0 && result.len() == 0)
 pad(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);
@@ -70,6 +80,8 @@ pad(s, n, unicode) {
 
 /* s right-aligned in n cells */
 pure pad_left :: str -> i64 -> bool -> own str
+	requires n <= MAX_CELLS
+	ensures width(result) == n || (n <= 0 && result.len() == 0)
 pad_left(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);
@@ -81,6 +93,8 @@ pad_left(s, n, unicode) {
 
 /* s centred in n cells */
 pure center :: str -> i64 -> bool -> own str
+	requires n <= MAX_CELLS
+	ensures width(result) == n || (n <= 0 && result.len() == 0)
 center(s, n, unicode) {
 	let f = fit(s, n, unicode);
 	let w = width(f);

@@ -62,8 +62,18 @@ pure fn flag_set(opt: str) -> own (str, str) = match opt {
 	_ => ("".dup(), "".dup()),
 }
 
-/* parse argv (without the program name) */
+/* the actions parse gives */
+pure fn known_action(a: str) -> bool = a == "run" || a == "help" || a == "version" || a == "license" || a == "daemon" ||
+	a == "error"
+
+/*
+ * parse argv (without the program name). An error names its problem and
+ * only an error does; every word lands in at most one place, so there
+ * are never more locations and subcommand arguments than words.
+ */
 pure parse :: [str] -> own Options
+	ensures known_action(result.action) && (result.action == "error") == (result.error.len() > 0) &&
+		result.locations.len() + result.sub_args.len() <= argv.len() && (result.sub.len() == 0 || is_sub(result.sub))
 parse(argv) {
 	var o = Options { action = "run".dup(), config = "".dup(), sets = {}, locations = [], sub = "".dup(), sub_args = [], error = "".dup() };
 	var i = 0;
