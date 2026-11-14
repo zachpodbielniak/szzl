@@ -40,7 +40,7 @@ test: $(TEST_BINS) $(OUTDIR)/szzl
 fuzz: $(FUZZ_LOGS)
 	@echo "  FUZZ    $(words $(FUZZ_LOGS)) roots passed (seed $(FUZZ_SEED), $(FUZZ_RUNS) runs per function)"
 
-verify: $(YAMLGLIB_GIR) | check-tallow
+verify: $(YAMLGLIB_GIR) $(filter $(GENDIR)/%,$(TLW_SRCS)) | check-tallow
 	$(Q)if ! command -v z3 >/dev/null && ! command -v cvc5 >/dev/null && [ -z "$$TALLOW_SMT" ]; then \
 		echo "make verify needs an SMT solver: z3 (Fedora: z3) or cvc5 (Fedora: cvc5)" >&2; exit 1; fi
 	$(Q)for f in $(VERIFY_SRCS); do \
