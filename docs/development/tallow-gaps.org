@@ -7,7 +7,7 @@
 #+version: 0.2.0
 
 * Overview
-szzl is Tallow except where Tallow (0.32.1, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+szzl is Tallow except where Tallow (0.33.1, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
 
 * C helper headers (src/c)
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.

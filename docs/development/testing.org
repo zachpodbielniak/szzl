@@ -95,12 +95,12 @@ Some rules cannot be fuzzed directly: tallow fuzz generates ints, floats, string
 | =text_fuzz.tlw= | fitting, URIs, JSON, control requests, MPD command lines (read back by a model of MPD's tokenizer) and YAML quoting (read back by yaml-glib) on text with control bytes, quotes, escapes, UTF-8 and wide characters (=fuzz_support.text_of=: the fuzzer itself draws printable ASCII only) |
 | =cli_fuzz.tlw= | =O.parse= on argv from a vocabulary of options; =CM.split_line= reads quoted words back; =C.verdict= on every schema key with values from a vocabulary |
 
-A =tallow fuzz FILE= has no =tallow.yaml=, so =rules.mk= hands gcc the C helpers' directory through =CPATH= and the uninstalled libtallow-suet through =PKG_CONFIG_PATH=; =src/szzl/plugin/suet/host.tlw= names its package with =uses pkg "tallow-suet-1.0"= so a harness that imports the plugin host links it ([[file:tallow-gaps.org][tallow gaps]]).
+A =tallow fuzz FILE= has no =tallow.yaml=, so =rules.mk= hands gcc the C helpers' directory with =--c-include src/c= (tallow 0.32.3); the libraries come from the modules' own =uses pkg= lines (=src/szzl/plugin/suet/host.tlw= names =tallow-suet-1.0=, =src/szzl/config/yaml.tlw= =yaml-glib-1.0=), and from an uninstalled tallow pkg-config finds libtallow-suet through =PKG_CONFIG_PATH= ([[file:building.org][building]]).
 
-To reproduce a failure by hand, use the command from the report with the same environment:
+To reproduce a failure by hand, use the =reproduce:= command from the report (it repeats =--c-include=) with the same environment:
 
 #+begin_src sh
-CPATH=$PWD/src/c TALLOW_GIR_PATH=$PWD/build/gir tallow fuzz src/szzl/core/json.tlw -f write --seed 20261113 -I src -I build/release/gen -I tests/fuzz
+TALLOW_GIR_PATH=$PWD/build/gir tallow fuzz --c-include src/c src/szzl/core/json.tlw -f write --seed 20261113 -I src -I build/release/gen -I tests/fuzz
 #+end_src
 
 ** What fuzzing found

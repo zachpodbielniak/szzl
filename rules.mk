@@ -79,13 +79,16 @@ $(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS)
 
 # ── Fuzzing ──────────────────────────────────────────────────────────
 # `tallow fuzz ROOT` builds a harness from ROOT and what it imports
-# through the `tallow run` cache. A FILE has no tallow.yaml, so the C
-# helpers' directory reaches gcc through CPATH and the uninstalled
-# libtallow-suet through PKG_CONFIG_PATH (src/szzl/plugin/suet/host.tlw
-# names its package with `uses pkg`). A failure prints the shrunk
-# counterexample and the command that reproduces it; the log is written
-# only when the root passed, so make runs a failed root again.
-FUZZ_ENV := CPATH=$(abspath src/c)$${CPATH:+:$$CPATH}
+# through the `tallow run` cache. The C helpers' directory reaches gcc
+# through --c-include (tallow 0.32.3); the packages come from the
+# modules' own `uses pkg` lines (src/szzl/plugin/suet/host.tlw,
+# src/szzl/config/yaml.tlw), and from tallow's source tree pkg-config
+# finds libtallow-suet through PKG_CONFIG_PATH. A failure prints the
+# shrunk counterexample and the command that reproduces it (with the
+# same --c-include); the log is written only when the root passed, so
+# make runs a failed root again.
+FUZZ_C_FLAGS := --c-include $(abspath src/c)
+FUZZ_ENV :=
 ifeq ($(TALLOW_INSTALLED),no)
 FUZZ_ENV += PKG_CONFIG_PATH=$(TALLOW_PC_DIR)$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH}
 endif
@@ -95,7 +98,7 @@ $(OUTDIR)/fuzz/%.log: %.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(wildcard te
 		$(YAMLGLIB_GIR) | check-tallow
 	@mkdir -p $(dir $@)
 	@echo "  FUZZ    $<"
-	$(Q)if $(FUZZ_ENV) $(TALLOW) fuzz $(FUZZ_SEED_FLAG) --runs $(FUZZ_RUNS) $(TALLOW_FLAGS) -I $(GENDIR) -I tests/fuzz \
+	$(Q)if $(FUZZ_ENV) $(TALLOW) fuzz $(FUZZ_SEED_FLAG) --runs $(FUZZ_RUNS) $(FUZZ_C_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) -I tests/fuzz \
 		$< > $@.out 2>&1; then mv $@.out $@; else cat $@.out; exit 1; fi
 
 # ── Install ──────────────────────────────────────────────────────────
