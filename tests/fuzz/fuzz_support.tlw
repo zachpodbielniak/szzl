@@ -2,18 +2,27 @@
 /*
  * fuzz_support - helpers of the fuzz properties in tests/fuzz.
  *
- * tallow fuzz draws strings of printable ASCII with the odd tab or
- * newline. The corners szzl's text code has to survive are elsewhere:
- * carriage returns, control bytes, quotes and backslashes, multi-byte
- * and wide UTF-8, a combining mark (U+0301 after an e). text_of builds a string from drawn
- * integers instead, each one picking a piece from pieces(), so a property
- * reaches them all.
+ * tallow fuzz draws UTF-8 text (tallow 0.34): mostly printable ASCII,
+ * and 2-byte letters, combining marks, wide CJK, emoji and control
+ * bytes. What it rarely puts side by side are the pieces szzl's codecs
+ * treat specially: carriage returns and line breaks, quotes and
+ * backslashes, "%" and half a percent escape, ":" and "=". text_of
+ * builds a string from drawn integers, each picking one of pieces() or,
+ * past them, the fuzzer's own text, so a property meets both the
+ * structure and any Unicode.
  */
 module fuzz_support;
 
 /* what text_of strings are made of */
 pure fn pieces() -> own [str] = ["a", "Z", "0", "7", " ", "\t", "\n", "\r", "\"", "'", "\\", "%", "%4", "%41", "#", "/", ":", "=", ",", "-",
-	" - ", "{", "}", "[", "]", "?", "~", "@", ".", "\x01", "\x1f", "\x7f", "é", "ß", "€", "日", "本", "語", "😀", "e\xcc\x81"];
+	" - ", "{", "}", "[", "]", "?", "~", "@", ".", "\x01", "\x1f", "\x7f"];
+
+/* the pieces, and the fuzzer's text s as one more */
+pure fn pieces_and(s: str) -> own [str] {
+	var ps = pieces();
+	ps.push(s.dup());
+	return ps;
+}
 
 /* k in 0..m (m > 0), for any k */
 pure fn wrap(k: i64, m: i64) -> i64 = ((k % m) + m) % m
@@ -21,9 +30,9 @@ pure fn wrap(k: i64, m: i64) -> i64 = ((k % m) + m) % m
 /* the piece of ps code k picks */
 pure fn piece(ps: [str], k: i64) -> own str = ps[wrap(k, ps.len())].dup()
 
-/* a string of the pieces codes pick */
-pure fn text_of(codes: [i64]) -> own str {
-	let ps = pieces();
+/* a string of the pieces codes pick, s among them */
+pure fn text_of(codes: [i64], s: str) -> own str {
+	let ps = pieces_and(s);
 	let b = buf_new();
 	for k in codes {
 		b.push(piece(ps, k));
@@ -44,5 +53,5 @@ pure fn words_from(ps: [str], codes: [i64]) -> own [str] {
 	return out;
 }
 
-/* words of text_of's pieces */
-pure fn words_of(codes: [i64]) -> own [str] = words_from(pieces(), codes)
+/* words of text_of's pieces, s among them */
+pure fn words_of(codes: [i64], s: str) -> own [str] = words_from(pieces_and(s), codes)

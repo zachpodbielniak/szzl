@@ -25,8 +25,7 @@ pure extern fn width(s: str) -> i64 = "szzl_text_width";
 
 /*
  * the widest a terminal gets: its size is an unsigned short (struct
- * winsize). Padding is never asked for more; the bound keeps a fuzzer
- * from asking for a string of 2^62 spaces.
+ * winsize). Padding is never asked for more.
  */
 let MAX_CELLS = 65535;
 

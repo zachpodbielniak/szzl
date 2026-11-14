@@ -43,9 +43,6 @@ Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Clo
 Found while adopting scaled units and contracts (tallow 0.34.0 and 0.35.0; none needs C):
 - =tallow fuzz= drops a parameter's unit :: the harness declares each drawn argument with the parameter's number type but not its unit, so a contracted function over =i64<ms>= does not build (E1102 in the generated harness): =unit ms; pure fn half(t: i64<ms>) -> i64<ms> ensures result <= t || t < 0<ms> = t / 2= fails with "argument =t= of =half=: expected =i64<ms>=, found =i64=". szzl leaves =src/szzl/core/units.tlw= out of =FUZZ_SRCS= (=FUZZ_UNFUZZABLE=), calls its truncating conversions from =tests/fuzz/units_fuzz.tlw= with =n as i64<ms>=, and =make verify= proves them.
 
-Found while adding contracts and `tallow fuzz` (tallow 0.32.1):
-- A length is bounded only by =requires= :: tallow fuzz draws an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hangs or runs out of memory on 2^62 unless a =requires= bounds it. szzl bounds them by real limits (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and puts =reshuffled='s clauses on =with_shuffle=; a random =Nav= almost never passes =nav_ok=, so the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
-
 Found while adding Tallow plugins (tallow 0.23, libtallow-suet's host bindings):
 - Re-entering a plugin is BUSY :: a host function cannot call into the =TallowSuet= running it (documented). Events a plugin causes during its own call are therefore queued by szzl and delivered after it (=szzl.plugin.suet.host.drain=); its own commands, visualizers and sources fail with an error then. Not a workaround of a bug: a design limit of libtallow-suet 0.23.
 - =tallow fmt= and two lambda arguments :: formatting =new_c(name, \[..](a, b) { .. }, \[..](c, d) { .. })= indents the second lambda's body one level deeper than the first's (=src/szzl/plugin/suet/host.tlw= is left as written; =make fmt-check= already lists older files).
@@ -59,7 +56,9 @@ Older:
 - GIR floating references :: see =parse_bin= above.
 
 ** Closed
-Closed by tallow 0.35.0 (szzl's workaround removed in this round):
+Closed by tallow 0.34.0 and 0.35.0 (szzl's workarounds removed in this round):
+- A length was bounded only by =requires= :: tallow fuzz drew an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hung or ran out of memory on 2^62 unless a =requires= bounded it. 0.34 grows inputs over a run and keeps an open count within =--max-int= (a million). szzl's bounds were real limits all along (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and stay; their comments no longer give the fuzzer as a reason, and =reshuffled= keeps its callers' contracts only so the order is not walked twice per call. A random =Nav= still almost never passes =nav_ok=, which is why the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
+- The fuzzer drew printable ASCII only :: so =tests/fuzz/fuzz_support.tlw= listed non-ASCII pieces by hand (=é=, =日=, an emoji, =e= with a combining mark). 0.34 draws UTF-8 text; the hand-built pieces went and the properties splice the fuzzer's text among the ASCII pieces szzl's codecs treat specially.
 - No unit-polymorphic helpers :: a generic =fn clamp(v: f64<u>, ...)= could not be written, so =VIS.step= clamped its step as a plain number and gave it its unit back: =clamp(dt as f64, 0.001, 0.1) * 1.0<s>= (and a cap's fling likewise in =1/s=). 0.35's unit variables make the visualizer's =clamp<unit u>= one function over every unit: =clamp(dt, 0.001<s>, 0.1<s>)=.
 - No scale factors :: =ms=, =us=, =ns= and =s= were four base units with eleven conversion functions in =szzl.core.units=. 0.35's scaled units declare =ms=, =us= and =ns= as =1/1000=, =1/1000000= and =1/1000000000 * s=; exact conversions are =x.to<U>()= and only the truncating and rounding ones remain functions ([[file:../architecture/decisions.org::#units][decisions]]).
 
