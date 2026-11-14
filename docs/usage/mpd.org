@@ -45,7 +45,7 @@ keys:
 * Where szzl finds MPD
 As =mpc= does: =mpd.host= and =mpd.port= when set, otherwise =$MPD_HOST= and =$MPD_PORT=, otherwise =localhost:6600=.
 - =MPD_HOST= may carry a password: =secret@music.lan=.
-- A host that starts with =/= or =~= is a Unix socket: =mpd.host: ~/.config/mpd/socket= or =$XDG_RUNTIME_DIR/mpd/socket=. Abstract sockets (=@name=) are not supported.
+- A host that starts with =/= or =~= is a Unix socket: =mpd.host: ~/.config/mpd/socket= or =$XDG_RUNTIME_DIR/mpd/socket=. =~= is =$HOME=; without one (empty or relative) it is =/=, so the host is still a socket path and the error names it. Abstract sockets (=@name=) are not supported.
 - =mpd.password= is sent with MPD's =password= command after connecting.
 #+begin_src yaml
 mpd:

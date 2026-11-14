@@ -84,6 +84,15 @@ test "where MPD is: config first, then MPD_HOST / MPD_PORT, then localhost:6600"
 	assert(a.host == "@mpd" && a.port == 6600);
 }
 
+test "a ~ host stays a socket path without a usable HOME" {
+	let t = MP.target("", 0, "", "~", "", "");
+	assert(t.socket && t.host == "/");
+	let u = MP.target("~", 0, "", "", "", "rel");
+	assert(u.socket && u.host == "/rel");
+	let v = MP.target("~/.mpd/socket", 0, "", "", "", "");
+	assert(v.socket && v.host == "/.mpd/socket");
+}
+
 test "a huge volume step clamps instead of overflowing" {
 	assert(MP.volume_after(50, "+9223372036854775807") == 100);
 	assert(MP.volume_after(50, "-9223372036854775807") == 0);

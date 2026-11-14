@@ -113,6 +113,7 @@ Each fix landed with a regression test in the suites above (its own =fix(...)= c
 - =TX.fit= counted a wide character as one cell, so CJK text overflowed its column (writing =fit='s contract);
 - a line break in an MPD argument started a second MPD command (writing =command_line='s contract);
 - =volume_after= could overflow i64 on a huge step (writing its contract).
+- =MP.target= turned an MPD host of =~= into an empty host name when =$HOME= was empty or unset, so szzl tried to reach =:6600=; a =~= host now stays a socket path (from =/=). Found by =target='s contract under tallow 0.34's sized generation (seed 2, 2000 runs).
 
 ** tallow verify
 =make verify= runs =tallow verify= on =VERIFY_SRCS=. It proves the truncating time conversions of =szzl.core.units= (=s_of_ms=, =ms_of_us=, =s_of_us=, =ms_of_ns=), =U.hex=, =J.hex_digit=, =J.utf8_len=, =Q.lcg= (no overflow, stays 31 bits), =Q.swap_index=, =US.scroll_for= and =CTL.moved= completely; everything else is skipped (strings, structs, arrays, floats and bitwise operators are outside its fragment) and stays checked at run time and fuzzed. It needs z3 (Fedora package =z3=) or cvc5 (=cvc5=), which is why it is not part of =make tests=.

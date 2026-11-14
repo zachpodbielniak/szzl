@@ -306,7 +306,8 @@ volume_after(cur, arg) {
  * target: where to connect, from the config (host, port, password; empty
  * or 0 for "not set") and the environment's MPD_HOST and MPD_PORT, as
  * mpc reads them: MPD_HOST may be "password@host", and a host that
- * starts with "/" or "~" is a Unix socket (`home` expands "~").
+ * starts with "/" or "~" is a Unix socket (`home` expands "~"; with an
+ * empty or relative home the path is taken from "/", so it stays one).
  */
 pure target :: str -> i64 -> str -> str -> str -> str -> own Target
 	ensures result.port >= 1 && result.port <= 65535 && result.host.len() > 0 && result.socket == result.host.starts_with("/")
@@ -332,7 +333,11 @@ target(cfg_host, cfg_port, cfg_password, env_host, env_port, home) {
 		host = "localhost".dup();
 	}
 	if host.starts_with("~") {
+		/* still a socket path without a usable $HOME: "~" is then "/" */
 		host = "${home}${host[1..]}";
+		if !host.starts_with("/") {
+			host = "/${host}";
+		}
 	}
 	var port = cfg_port;
 	if port <= 0 {
