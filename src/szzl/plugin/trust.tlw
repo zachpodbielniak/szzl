@@ -59,4 +59,4 @@ save(t) {
 
 /* is this exact text of plugin `name` approved */
 trusted :: {str: str} -> str -> str -> bool
-trusted(t, name, text) = (t[name] ?? "") == sha256(text)
+trusted(t, name, text) = t[name] == sha256(text)

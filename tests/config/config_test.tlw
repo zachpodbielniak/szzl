@@ -15,7 +15,7 @@ test "yaml overrides defaults" {
 	let cfg = C.apply(C.defaults(), Y.flatten_text("ui:\n  theme: nord\naudio:\n  volume: 40\nkeys:\n  x: player.next\n")?);
 	assert(C.get(cfg, "ui.theme") == "nord");
 	assert(C.get_int(cfg, "audio.volume") == 40);
-	assert((C.under(cfg, "keys.")["x"] ?? "") == "player.next");
+	assert(C.under(cfg, "keys.")["x"] == "player.next");
 	assert(cfg.warnings.len() == 0);
 }
 

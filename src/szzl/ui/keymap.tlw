@@ -69,7 +69,7 @@ keys_for(km, cmd) {
 	var ks: [str] = [];
 	for len in 1..12 {
 		for k in km.keys() {
-			if k.len() == len && (km[k] ?? "") == cmd {
+			if k.len() == len && km[k] == cmd {
 				ks.push(k.dup());
 			}
 		}

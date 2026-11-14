@@ -15,9 +15,9 @@ fn argv(s: str) -> own [str] {
 test "locations and overrides" {
 	let o = O.parse(argv("--shuffle -t nord --volume=30 a.flac http://x/y"));
 	assert(o.action == "run");
-	assert((o.sets["playback.shuffle"] ?? "") == "true");
-	assert((o.sets["ui.theme"] ?? "") == "nord");
-	assert((o.sets["audio.volume"] ?? "") == "30");
+	assert(o.sets["playback.shuffle"] == "true");
+	assert(o.sets["ui.theme"] == "nord");
+	assert(o.sets["audio.volume"] == "30");
 	assert(o.locations.len() == 2);
 }
 
@@ -33,7 +33,7 @@ test "help, version, license, daemon, --set and --" {
 	assert(O.parse(argv("--version")).action == "version");
 	assert(O.parse(argv("--license")).action == "license");
 	assert(O.parse(argv("-d x")).action == "daemon");
-	assert((O.parse(argv("--set ui.fps=60")).sets["ui.fps"] ?? "") == "60");
+	assert(O.parse(argv("--set ui.fps=60")).sets["ui.fps"] == "60");
 	let o = O.parse(argv("-- -weird-file ctl"));
 	assert(o.locations.len() == 2);
 	assert(o.sub.len() == 0);
@@ -50,6 +50,6 @@ test "errors" {
 test "--no-sandbox turns the sandbox off for one run" {
 	let o = O.parse(argv("--no-sandbox a.flac"));
 	assert(o.action == "run");
-	assert((o.sets["sandbox.enabled"] ?? "") == "false");
+	assert(o.sets["sandbox.enabled"] == "false");
 	assert(o.locations.len() == 1);
 }

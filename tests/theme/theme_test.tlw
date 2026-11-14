@@ -4,8 +4,8 @@ import szzl.theme.theme as T;
 import szzl.core.build_info as BI;
 
 test "hex colours parse with or without #" {
-	assert((T.parse_hex("#1e1e2e") ?? -1) == 0x1e1e2e);
-	assert((T.parse_hex("CBA6F7") ?? -1) == 0xcba6f7);
+	assert(T.parse_hex("#1e1e2e") == 0x1e1e2e);
+	assert(T.parse_hex("CBA6F7") == 0xcba6f7);
 	assert(T.parse_hex("#12345") == none);
 	assert(T.parse_hex("#zzzzzz") == none);
 	assert(T.hex(0x0a0b0c) == "#0a0b0c");

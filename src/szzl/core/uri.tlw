@@ -33,7 +33,7 @@ pure fn among(c: u8, allowed: [u8]) -> bool {
  */
 pure escape_except :: str -> str -> own str
 	requires !allowed.contains("%")
-	ensures (unescape(result) ?? "") == s
+	ensures unescape(result) == s
 escape_except(s, allowed) {
 	let b = s.bytes();
 	let ok = allowed.bytes();
@@ -113,7 +113,7 @@ unescape(s) {
 /* the file:// URI of an absolute path (as g_filename_to_uri); file_path reads it back */
 pure file_uri :: str -> own str
 	requires abs.starts_with("/")
-	ensures (file_path(result) ?? "") == abs
+	ensures file_path(result) == abs
 file_uri(abs) = "file://${escape_except(abs, "!$&'()*+,;=:@/")}"
 
 /* the path of a file:// URI with an empty or localhost host; none for anything else */
