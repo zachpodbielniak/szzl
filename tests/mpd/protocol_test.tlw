@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.mpd.protocol: quoting, answers, songs, the status and where MPD is */
 import szzl.mpd.protocol as MP;
+import szzl.core.units;
 
 test "arguments are quoted and escaped" {
 	assert(MP.quote("a b") == "\"a b\"");
@@ -29,8 +30,8 @@ test "a status answer becomes fields" {
 	assert(MP.flag(st, "repeat"));
 	assert(!MP.flag(st, "random"));
 	assert(MP.flag(st, "single"));
-	assert(MP.elapsed_ms(st) == 61250);
-	assert(MP.duration_ms(st) == 296500);
+	assert(MP.elapsed_ms(st) == 61250<ms>);
+	assert(MP.duration_ms(st) == 296500<ms>);
 	assert(MP.song_pos(st) == 3);
 	assert(MP.volume({}) == -1);
 	assert(MP.song_pos({}) == -1);
@@ -50,12 +51,12 @@ test "playlistinfo becomes songs, a new one at each file" {
 	let ss = MP.songs(r);
 	assert(ss.len() == 3);
 	assert(ss[0].artist == "Rush");
-	assert(ss[0].duration_ms == 276000);
+	assert(ss[0].duration_ms == 276000<ms>);
 	assert(ss[0].pos == 0 && ss[0].id == 1);
 	assert(MP.song_line(ss[0]) == "Rush - Tom Sawyer");
 	assert(ss[1].pos == 1);
 	assert(MP.song_line(ss[1]) == "http://radio.example/stream");
-	assert(ss[2].duration_ms == 12000);
+	assert(ss[2].duration_ms == 12000<ms>);
 	assert(MP.song_line(ss[2]) == "untagged.flac");
 	assert(MP.songs(MP.parse_reply(["OK".dup()])).len() == 0);
 }

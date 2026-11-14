@@ -5,6 +5,7 @@ import szzl.ui.text as TX;
 import szzl.ui.screen as SC;
 import szzl.config.config as C;
 import szzl.core.app as A;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
 import szzl.ui.render as R;
@@ -88,7 +89,7 @@ test "drawing is pure: text reports the cells it used and clips" {
 test "a whole frame is a pure function of the app" {
 	let app = A.new(C.defaults());
 	Q.add(app.queue, TR.located("/m/So_What.flac", "/"));
-	let inp = R.Inputs { now = 0, vis_rows = [] };
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
 	let a = SC.dump(R.frame(app, inp));
 	let b = SC.dump(R.frame(app, inp));
 	assert(a == b);
@@ -108,14 +109,14 @@ test "a whole frame is a pure function of the app" {
 test "the main screen follows MPD while szzl is stopped" {
 	let app = A.new(C.defaults());
 	app.screen = SC.new(100, 30);
-	let inp = R.Inputs { now = 0, vis_rows = [] };
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
 	assert(!SC.dump(R.frame(app, inp)).contains("MPD ·"));
 	app.mpd.status["state"] = "play".dup();
 	app.mpd.status["elapsed"] = "61.500".dup();
 	app.mpd.status["duration"] = "276.000".dup();
 	app.mpd.current = MP.Song { pos = 0, id = 1, file = "Rush/01 Tom Sawyer.mp3".dup(), title = "Tom Sawyer".dup(),
-		artist = "Rush".dup(), album = "Moving Pictures".dup(), duration_ms = 276000 };
-	app.mpd.shown_ms = 61500;
+		artist = "Rush".dup(), album = "Moving Pictures".dup(), duration_ms = 276000<ms> };
+	app.mpd.shown_ms = 61500<ms>;
 	assert(MPD.following(app));
 	let f = SC.dump(R.frame(app, inp));
 	assert(f.contains("MPD · Rush · Tom Sawyer"));
@@ -138,13 +139,13 @@ test "MPD's position moves on with the clock while it plays" {
 	c.status["state"] = "play".dup();
 	c.status["elapsed"] = "10.000".dup();
 	c.status["duration"] = "12.000".dup();
-	c.polled_us = 5000000;
-	assert(MPDC.position_at(c, 5000000) == 10000);
-	assert(MPDC.position_at(c, 6500000) == 11500);
+	c.polled_us = 5000000<us>;
+	assert(MPDC.position_at(c, 5000000<us>) == 10000<ms>);
+	assert(MPDC.position_at(c, 6500000<us>) == 11500<ms>);
 	/* never past the end */
-	assert(MPDC.position_at(c, 9000000) == 12000);
+	assert(MPDC.position_at(c, 9000000<us>) == 12000<ms>);
 	c.status["state"] = "pause".dup();
-	assert(MPDC.position_at(c, 9000000) == 10000);
+	assert(MPDC.position_at(c, 9000000<us>) == 10000<ms>);
 }
 
 test "SGR mouse reports: presses and the wheel, releases and motion dropped" {
@@ -182,7 +183,7 @@ test "the visualizer takes a share of the height, at most half" {
 test "the full-screen button sits in the visualizer's corner and in zen" {
 	let app = A.new(C.defaults());
 	app.screen = SC.new(100, 30);
-	let inp = R.Inputs { now = 0, vis_rows = [] };
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
 	assert(SC.dump(R.frame(app, inp)).contains("⤢ full screen · V"));
 	app.ui.zen = true;
 	let z = SC.dump(R.frame(app, inp)).split("\n");

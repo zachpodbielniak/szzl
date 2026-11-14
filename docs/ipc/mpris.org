@@ -18,8 +18,8 @@ With =mpris.enabled= (default) szzl owns =org.mpris.MediaPlayer2.szzl= on the se
 | =Pause= | =player.pause= |
 | =PlayPause= | =player.toggle= |
 | =Stop= | =player.stop= |
-| =Seek(offset µs)= | =player.seek SECONDS= (whole seconds) |
-| =SetPosition(track, µs)= | =player.seek_to SECONDS= |
+| =Seek(offset µs)= | =player.seek SECONDS= (with the fraction, to the millisecond) |
+| =SetPosition(track, µs)= | =player.seek_to SECONDS= (with the fraction) |
 | =OpenUri(uri)= | =queue.play_uri URI= |
 | =Quit= | =app.quit= |
 | =Raise= | nothing (a terminal cannot be raised) |

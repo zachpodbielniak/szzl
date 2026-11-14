@@ -5,6 +5,7 @@ import szzl.core.app as A;
 import szzl.core.builtin as BLT;
 import szzl.core.commands as CM;
 import szzl.library.queue as Q;
+import szzl.mpris.mpris as MPR;
 import szzl.ui.keymap as KM;
 
 fn app() -> own A.App {
@@ -43,6 +44,22 @@ test "unknown commands fail, known ones run" {
 	assert(CM.failed(A.run_line(a, "config.set ui.fps fast")));
 	assert(CM.failed(A.run_line(a, "eq.set nope")));
 	assert(A.run_line(a, "eq.set rock") == "rock");
+}
+
+test "seek commands refuse a time that is not one instead of jumping to the start" {
+	let a = app();
+	A.run_line(a, "queue.add /m/a.flac");
+	/* "soon" read as 0 s: the track started again */
+	assert(CM.failed(A.run_line(a, "player.seek_to soon")));
+	assert(CM.failed(A.run_line(a, "player.seek_to 1:30")));
+	assert(CM.failed(A.run_line(a, "player.seek back")));
+	assert(CM.failed(A.run_line(a, "player.seek_to half%")));
+	assert(!CM.failed(A.run_line(a, "player.seek_to 90.5")));
+	assert(!CM.failed(A.run_line(a, "player.seek -2.5")));
+	assert(!CM.failed(A.run_line(a, "player.seek_to 50%")));
+	/* MPRIS's microseconds keep their fraction (Seek(500000) was 0 s, a no-op) */
+	assert(MPR.seconds_text("500000") == "0.500000");
+	assert(MPR.seconds_text("-90250000") == "-90.250000");
 }
 
 test "queue commands add, reorder and remove" {

@@ -39,8 +39,8 @@ queue.add ~/Music/a.flac "https://example.com/live stream"
 | =player.next= |  | next track (play-next queue first, then shuffle or order) |
 | =player.prev= |  | previous track, or the start of this one after 3 s |
 | =player.restart= |  | the start of the track |
-| =player.seek= | =<seconds>= | move by seconds (negative goes back) |
-| =player.seek_to= | =<seconds\vert{}percent%>= | jump to a time, or a percentage of the track |
+| =player.seek= | =<seconds>= | move by seconds, fractions allowed (negative goes back) |
+| =player.seek_to= | =<seconds\vert{}percent%>= | jump to a time (fractions allowed), or a percentage of the track |
 | =player.seek_forward= |  | forward audio.seek_step seconds |
 | =player.seek_back= |  | back audio.seek_step seconds |
 | =player.seek_forward_large= |  | forward audio.seek_step_large seconds |
@@ -186,7 +186,7 @@ Commands for a Music Player Daemon szzl talks to ([[file:mpd.org][MPD]]); withou
 
 * Notes on some commands
 - =player.toggle= starts the queue when nothing is loaded (the current entry, else the first). =player.prev= restarts the track when more than 3 s have played.
-- =player.seek= and =player.seek_to= need a seekable track; =player.seek_to 50%= jumps to the middle.
+- =player.seek= and =player.seek_to= need a seekable track; =player.seek_to 50%= jumps to the middle, =player.seek_to 90.5= to 1:30.5. Seconds may have a fraction (rounded to the millisecond); a time that is not a number (=soon=, =1:30=) or a percentage that is not a whole number is an =error:= and the position stays (it used to be read as 0 and jump to the start).
 - =queue.add= takes files, directories (recursive with =library.recursive=), playlists and URLs; =queue.play_uri= adds and plays (MPRIS =OpenUri= uses it).
 - =queue.remove=, =queue.next_toggle= without an index act on the selected row of the queue view; in other views =queue.next_toggle= adds the selected row instead.
 - =queue.save NAME= without a =/= saves to =$XDG_DATA_HOME/szzl/playlists/NAME= (=.yaml= is added unless the name ends in a playlist extension); the extension picks the format.

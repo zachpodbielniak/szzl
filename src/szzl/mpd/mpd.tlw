@@ -19,12 +19,16 @@ import Gst from gir "Gst-1.0";
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.log as LOG;
+import szzl.core.units;
 import szzl.ipc.protocol as PR;
 import szzl.player.engine as PE;
 import szzl.player.tags as TG;
 import szzl.player.tap as TAP;
 import szzl.mpd.client as MPDC;
 import szzl.mpd.protocol as MP;
+
+/* how long a fifo that would not open is left alone */
+let TAP_RETRY = 15000000<us>;
 
 /* where MPD is, from the config and the environment */
 target :: A.App -> own MP.Target
@@ -34,20 +38,24 @@ target(app) {
 		getenv("MPD_HOST") ?? "", getenv("MPD_PORT") ?? "", home);
 }
 
+/* how long to wait for MPD (mpd.timeout) */
+pure timeout :: A.App -> i64<s>
+timeout(app) = C.get_int(app.cfg, "mpd.timeout") as i64<s>
+
 /* read MPD's state for the panel now, and schedule the next read */
 poll :: A.App -> ()
 poll(app) {
 	let now = A.now_us();
-	MPDC.refresh(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), now);
-	var every = C.get_int(app.cfg, "mpd.refresh_ms");
-	if every < 50 {
-		every = 50;
+	MPDC.refresh(app.mpd, target(app), timeout(app), now);
+	var every = C.get_int(app.cfg, "mpd.refresh_ms") as i64<ms>;
+	if every < 50<ms> {
+		every = 50<ms>;
 	}
 	if app.mpd.error.len() > 0 && app.ui.overlay != "mpd" {
 		/* following in the background: do not knock on a closed door every half second */
-		every = 10000;
+		every = ms_of_s(10<s>);
 	}
-	app.mpd_next_poll = now + every * 1000;
+	app.mpd_next_poll = now + us_of_ms(every);
 	app.dirty = true;
 }
 
@@ -100,10 +108,10 @@ now_title(app) {
 }
 
 /* MPD's song length in ms (0 for streams) */
-pure duration_ms :: A.App -> i64
+pure duration_ms :: A.App -> i64<ms>
 duration_ms(app) {
 	let d = MP.duration_ms(app.mpd.status);
-	if d > 0 {
+	if d > 0<ms> {
 		return d;
 	}
 	return app.mpd.current.duration_ms;
@@ -141,7 +149,7 @@ stop_tap(app) {
 fn on_tap_bus(app: A.App, m: Gst.Message) -> bool {
 	let k = TG.kind(m);
 	if k == "element" {
-		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64);
+		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64<dB>);
 		if sp.len() > 0 {
 			match app.mpd_tap {
 				some t => {
@@ -154,7 +162,7 @@ fn on_tap_bus(app: A.App, m: Gst.Message) -> bool {
 	}
 	if k == "error" {
 		LOG.warning("mpd fifo: ${TG.error_text(m)}");
-		app.mpd_tap_retry = A.now_us() + 15000000;
+		app.mpd_tap_retry = A.now_us() + TAP_RETRY;
 		stop_tap(app);
 		return false;
 	}
@@ -166,7 +174,7 @@ fn on_tap_bus(app: A.App, m: Gst.Message) -> bool {
  * (and a visualizer is shown), close it otherwise. A fifo that cannot be
  * opened is reported once and tried again after 15 s.
  */
-sync_tap :: A.App -> i64 -> ()
+sync_tap :: A.App -> i64<us> -> ()
 sync_tap(app, now) {
 	let path = C.get(app.cfg, "mpd.fifo");
 	let want = app.tui && following(app) && MP.state(app.mpd.status) == "play" && path.len() > 0 && app.vis != "none";
@@ -200,20 +208,20 @@ sync_tap(app, now) {
 			LOG.info("mpd fifo: reading ${path} for the visualizer");
 		}
 		err e => {
-			app.mpd_tap_retry = now + 15000000;
+			app.mpd_tap_retry = now + TAP_RETRY;
 			A.warn(app, "mpd visualizer: ${e.message} (set mpd.fifo, or add a fifo audio_output to mpd.conf)");
 		}
 	}
 }
 
 /* a frame tick while following: move the shown position on and keep frames coming while MPD plays */
-follow_tick :: A.App -> i64 -> ()
+follow_tick :: A.App -> i64<us> -> ()
 follow_tick(app, now) {
 	if !following(app) {
 		return;
 	}
 	let pos = MPDC.position_at(app.mpd, now);
-	if pos / 1000 != app.mpd.shown_ms / 1000 {
+	if s_of_ms(pos) != s_of_ms(app.mpd.shown_ms) {
 		app.dirty = true;
 	}
 	app.mpd.shown_ms = pos;
@@ -225,7 +233,7 @@ follow_tick(app, now) {
  */
 send :: A.App -> str -> [str] -> own str
 send(app, name, args) {
-	match MPDC.request(app.mpd, target(app), C.get_int(app.cfg, "mpd.timeout"), A.now_us(), name, args) {
+	match MPDC.request(app.mpd, target(app), timeout(app), A.now_us(), name, args) {
 		ok r => {
 			if !r.ok {
 				return "error: mpd: ${r.error}";

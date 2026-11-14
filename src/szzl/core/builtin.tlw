@@ -16,6 +16,7 @@ import szzl.core.commands as CM;
 import szzl.core.events as EV;
 import szzl.core.events;
 import szzl.core.paths as P;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
 import szzl.library.track;
@@ -123,37 +124,45 @@ register(app) {
 		return "${a.queue.nav.pos}";
 	});
 	add(app, "player.restart", "", "the start of the track", \(a, args) {
-		A.seek_to(a, 0);
+		A.seek_to(a, 0<ms>);
 		return "".dup();
 	});
-	add(app, "player.seek", "<seconds>", "move by seconds (negative goes back)", \(a, args) {
-		A.seek_by(a, arg0(args, "0").parse_i64() ?? 0);
+	add(app, "player.seek", "<seconds>", "move by seconds, fractions allowed (negative goes back)", \(a, args) {
+		match ms_of_text(arg0(args, "0")) {
+			some d => A.seek_by(a, d),
+			none => return "error: player.seek needs seconds (10, -5, 2.5)".dup(),
+		}
 		return "${a.position_ms}";
 	});
-	add(app, "player.seek_to", "<seconds|percent%>", "jump to a time, or a percentage of the track", \(a, args) {
+	add(app, "player.seek_to", "<seconds|percent%>", "jump to a time (fractions allowed), or a percentage of the track", \(a, args) {
 		let x = arg0(args, "0");
 		if x.ends_with("%") {
-			let pct = x.strip_suffix("%").parse_i64() ?? 0;
-			A.seek_to(a, a.duration_ms * pct / 100);
+			match x.strip_suffix("%").parse_i64() {
+				some pct => A.seek_to(a, a.duration_ms * pct / 100),
+				none => return "error: player.seek_to needs seconds or a whole percentage (90, 90.5, 50%)".dup(),
+			}
 		} else {
-			A.seek_to(a, (x.parse_i64() ?? 0) * 1000);
+			match ms_of_text(x) {
+				some t => A.seek_to(a, t),
+				none => return "error: player.seek_to needs seconds or a whole percentage (90, 90.5, 50%)".dup(),
+			}
 		}
 		return "${a.position_ms}";
 	});
 	add(app, "player.seek_forward", "", "forward audio.seek_step seconds", \(a, args) {
-		A.seek_by(a, C.get_int(a.cfg, "audio.seek_step"));
+		A.seek_by(a, ms_of_s(C.get_int(a.cfg, "audio.seek_step") as i64<s>));
 		return "".dup();
 	});
 	add(app, "player.seek_back", "", "back audio.seek_step seconds", \(a, args) {
-		A.seek_by(a, -C.get_int(a.cfg, "audio.seek_step"));
+		A.seek_by(a, -ms_of_s(C.get_int(a.cfg, "audio.seek_step") as i64<s>));
 		return "".dup();
 	});
 	add(app, "player.seek_forward_large", "", "forward audio.seek_step_large seconds", \(a, args) {
-		A.seek_by(a, C.get_int(a.cfg, "audio.seek_step_large"));
+		A.seek_by(a, ms_of_s(C.get_int(a.cfg, "audio.seek_step_large") as i64<s>));
 		return "".dup();
 	});
 	add(app, "player.seek_back_large", "", "back audio.seek_step_large seconds", \(a, args) {
-		A.seek_by(a, -C.get_int(a.cfg, "audio.seek_step_large"));
+		A.seek_by(a, -ms_of_s(C.get_int(a.cfg, "audio.seek_step_large") as i64<s>));
 		return "".dup();
 	});
 
@@ -504,7 +513,7 @@ register(app) {
 	/* ---- MPD (szzl.mpd; the panel is ui.mpd) ---- */
 	add(app, "mpd.connect", "", "connect to MPD again (mpd.host, mpd.port) and read its state", \(a, args) {
 		MPDC.close(a.mpd);
-		a.mpd.retry_at = 0;
+		a.mpd.retry_at = 0<us>;
 		let res = MPD.fresh(a);
 		if res.len() == 0 {
 			A.notify(a, "mpd: ${a.mpd.where_} (MPD ${a.mpd.version})");

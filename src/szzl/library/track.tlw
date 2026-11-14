@@ -7,6 +7,7 @@
 module szzl.library.track;
 
 import GLib from gir;
+import szzl.core.units;
 import szzl.core.uri as U;
 
 /* what a track is; decides seeking and how the title is shown */
@@ -19,7 +20,7 @@ struct Track {
 	artist: own str,
 	album: own str,
 	/* milliseconds, 0 while unknown (always for live streams) */
-	duration_ms: i64,
+	duration_ms: i64<ms>,
 	kind: Kind,
 	/* a radio station's name, or a stream's current song (ICY title) */
 	station: own str,
@@ -77,7 +78,7 @@ located(loc, cwd) {
 	if !uri.starts_with("file://") {
 		kind = Stream;
 	}
-	return Track { uri = uri.dup(), title = title_from_uri(uri), artist = "".dup(), album = "".dup(), duration_ms = 0,
+	return Track { uri = uri.dup(), title = title_from_uri(uri), artist = "".dup(), album = "".dup(), duration_ms = 0<ms>,
 		kind = kind, station = "".dup(), now = "".dup(), extra = {} };
 }
 
@@ -87,7 +88,7 @@ from_location(loc) = located(loc, GLib.get_current_dir())
 
 /* a radio station */
 pure radio :: str -> str -> own Track
-radio(url, name) = Track { uri = url.dup(), title = name.dup(), artist = "".dup(), album = "".dup(), duration_ms = 0,
+radio(url, name) = Track { uri = url.dup(), title = name.dup(), artist = "".dup(), album = "".dup(), duration_ms = 0<ms>,
 	kind = Radio, station = name.dup(), now = "".dup(), extra = {} }
 
 /* a copy (queues and views keep their own) */
@@ -105,7 +106,7 @@ copy(t) {
 pure seekable :: Track -> bool
 seekable(t) = match t.kind {
 	Local => true,
-	_ => t.duration_ms > 0,
+	_ => t.duration_ms > 0<ms>,
 }
 
 /* "Artist - Title", the station and its song, or the title */
@@ -154,9 +155,9 @@ fields(t) {
 }
 
 /* m:ss or h:mm:ss */
-pure format_ms :: i64 -> own str
-format_ms(ms) {
-	var s = ms / 1000;
+pure format_ms :: i64<ms> -> own str
+format_ms(t) {
+	var s = s_of_ms(t) as i64;
 	if s < 0 {
 		s = 0;
 	}
@@ -227,8 +228,8 @@ with_tags(t, f) {
 	}
 	match f["duration_ms"] {
 		some v => {
-			let d = v.parse_i64() ?? 0;
-			if d > 0 && t.duration_ms <= 0 {
+			let d = (v.parse_i64() ?? 0) as i64<ms>;
+			if d > 0<ms> && t.duration_ms <= 0<ms> {
 				x.duration_ms = d;
 			}
 		}

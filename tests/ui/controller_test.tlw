@@ -3,6 +3,7 @@
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.builtin as BLT;
+import szzl.core.units;
 import szzl.ui.controller as CT;
 import szzl.ui.controller;
 import szzl.ui.keymap as KM;
@@ -162,7 +163,7 @@ test "the MPD panel without MPD says how to fix it" {
 	let app = app_();
 	US.open(app.ui, "mpd");
 	app.mpd.error = "localhost:6600: Could not connect: Connection refused".dup();
-	let f = SC.dump(R.frame(app, R.Inputs { now = 0, vis_rows = [] }));
+	let f = SC.dump(R.frame(app, R.Inputs { now = 0<us>, vis_rows = [] }));
 	assert(f.contains("Connection refused"));
 	assert(f.contains("R reconnect"));
 }
@@ -192,7 +193,7 @@ test "the MPD panel scrolls only when the cursor would leave it; going up moves 
 	app.mpd.status["state"] = "play".dup();
 	for i in 0..60 {
 		app.mpd.queue.push(MP.Song { pos = i, id = i, file = "song${i}.flac".dup(), title = "Song ${i}".dup(),
-			artist = "Band".dup(), album = "".dup(), duration_ms = 60000 });
+			artist = "Band".dup(), album = "".dup(), duration_ms = 60000<ms> });
 	}
 	US.open(app.ui, "mpd");
 	R.prepare(app);
@@ -200,12 +201,12 @@ test "the MPD panel scrolls only when the cursor would leave it; going up moves 
 	R.prepare(app);
 	let bottom_scroll = app.ui.item_scroll;
 	assert(bottom_scroll > 0);
-	let before = SC.dump(R.frame(app, R.Inputs { now = 0, vis_rows = [] }));
+	let before = SC.dump(R.frame(app, R.Inputs { now = 0<us>, vis_rows = [] }));
 	/* one step up: same window, the cursor moves */
 	type_(app, ["k"]);
 	R.prepare(app);
 	assert(app.ui.item_scroll == bottom_scroll);
-	let after = SC.dump(R.frame(app, R.Inputs { now = 0, vis_rows = [] }));
+	let after = SC.dump(R.frame(app, R.Inputs { now = 0<us>, vis_rows = [] }));
 	assert(before.contains("Band - Song ${bottom_scroll}") && after.contains("Band - Song ${bottom_scroll}"));
 	/* the wheel up to the window's top row, then one more: only now the window moves */
 	for _ in 0..(59 - bottom_scroll - 1) {
@@ -238,7 +239,7 @@ test "overlays open and draw in zen too: the MPD panel, help, the palette's inpu
 	let app = app_();
 	app.screen = SC.new(100, 30);
 	app.ui.zen = true;
-	let inp = R.Inputs { now = 0, vis_rows = [] };
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
 	assert(show(CT.action(app, "M")) == "run ui.mpd false");
 	US.open(app.ui, "mpd");
 	R.prepare(app);

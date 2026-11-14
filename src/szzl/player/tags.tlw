@@ -9,6 +9,7 @@
 module szzl.player.tags;
 
 import Gst from gir "Gst-1.0";
+import szzl.core.units;
 
 /*
  * kind: the message type as a word: eos, error, warning, tag,
@@ -125,8 +126,14 @@ fields(m) = inline c (m) -> own {str: str} {
  * 0..1 from the element's threshold (dB) up to 0 dB. Empty for any other
  * message.
  */
-spectrum :: Gst.Message -> f64 -> own [f64]
-spectrum(m, threshold) = inline c (m, threshold) -> own [f64] {
+spectrum :: Gst.Message -> f64<dB> -> own [f64]
+spectrum(m, floor) {
+	let threshold = floor as f64;
+	return levels(m, threshold);
+}
+
+/* spectrum's C: the magnitudes (dB) as 0..1 above threshold (dB) */
+fn levels(m: Gst.Message, threshold: f64) -> own [f64] = inline c (m, threshold) -> own [f64] {
 	GArray *out = g_array_new(FALSE, FALSE, sizeof(gdouble));
 	const GstStructure *s;
 	const GValue *mags;

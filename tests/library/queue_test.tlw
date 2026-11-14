@@ -3,6 +3,7 @@
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
 import szzl.library.scan as SCAN;
+import szzl.core.units;
 
 fn three() -> own Q.Queue {
 	var q = Q.new();
@@ -72,8 +73,8 @@ test "titles come from file names" {
 	assert(TR.title_from_uri("file:///m/My_Song%20Two.flac") == "My Song Two");
 	assert(TR.title_from_uri("http://radio.example/stream") == "stream");
 	assert(TR.from_location("/m/a.mp3").uri == "file:///m/a.mp3");
-	assert(TR.format_ms(65000) == "1:05");
-	assert(TR.format_ms(3725000) == "1:02:05");
+	assert(TR.format_ms(65000<ms>) == "1:05");
+	assert(TR.format_ms(3725000<ms>) == "1:02:05");
 }
 
 test "library.sort orders by path, by file name, or not at all" {
@@ -147,7 +148,7 @@ test "tags: local files take title/artist/album, streams an ICY title" {
 	f["codec"] = "FLAC".dup();
 	f["duration_ms"] = "545000".dup();
 	let local = TR.with_tags(TR.located("/m/a.flac", "/"), f);
-	assert(local.title == "So What" && local.artist == "Miles Davis" && local.duration_ms == 545000);
+	assert(local.title == "So What" && local.artist == "Miles Davis" && local.duration_ms == 545000<ms>);
 	assert((local.extra["codec"] ?? "") == "FLAC");
 	let radio = TR.radio("http://s.example/live", "Jazz FM");
 	let r = TR.with_tags(radio, f);

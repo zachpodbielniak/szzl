@@ -21,6 +21,7 @@
 module szzl.player.tap;
 
 import Gst from gir "Gst-1.0";
+import szzl.core.units;
 
 extern include "errno.h";
 extern include "fcntl.h";
@@ -78,7 +79,7 @@ parse_format(s) {
 }
 
 /* the pipeline description for a fifo open on fd (bands and threshold as the player's spectrum) */
-pure description :: i64 -> Format -> i64 -> i64 -> own str
+pure description :: i64 -> Format -> i64 -> i64<dB> -> own str
 description(fd, f, bands, threshold) = "fdsrc fd=${fd} blocksize=4096 ! rawaudioparse use-sink-caps=false format=pcm pcm-format=${f.pcm} sample-rate=${f.rate} num-channels=${f.channels} ! audioconvert ! spectrum name=spectrum bands=${bands} threshold=${threshold} interval=16666666 post-messages=true message-magnitude=true ! fakesink sync=false"
 
 /* why the FIFO at path cannot be tapped ("" when it can) */
@@ -155,7 +156,7 @@ fn set_playing(p: Gst.Element, on: bool) -> bool = inline c (p, on) -> bool {
  * start: a tap on the FIFO at path in format fmt ("44100:16:2"). The
  * caller watches its bus (bus()) for spectrum messages.
  */
-start :: str -> str -> i64 -> i64 -> own Tap ! GError
+start :: str -> str -> i64 -> i64<dB> -> own Tap ! GError
 start(path, fmt, bands, threshold) {
 	let f = parse_format(fmt) ?? fail("mpd.fifo_format \"${fmt}\" is not rate:bits:channels (44100:16:2)");
 	let problem = fifo_problem(path);

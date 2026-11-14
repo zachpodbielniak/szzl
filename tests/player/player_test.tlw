@@ -2,19 +2,21 @@
 /* tests of szzl.player: EQ presets, and a pipeline that builds */
 import szzl.player.eq as EQ;
 import szzl.player.engine as PE;
+import szzl.core.units;
 
 test "every preset has ten bands in range" {
 	for n in EQ.names() {
-		let g = EQ.gains(n, [1.0, 2.0]);
+		let g = EQ.gains(n, [1.0<dB>, 2.0<dB>]);
 		assert(g.len() == 10);
 		for v in g {
-			assert(v >= -24.0 && v <= 12.0);
+			assert(v >= -24.0<dB> && v <= 12.0<dB>);
 		}
 	}
-	let c = EQ.gains("custom", [30.0, -40.0]);
-	assert(c[0] == 12.0);
-	assert(c[1] == -24.0);
-	assert(c[2] == 0.0);
+	let c = EQ.gains("custom", EQ.custom(["30", "-40", "x"]));
+	assert(c[0] == 12.0<dB>);
+	assert(c[1] == -24.0<dB>);
+	assert(c[2] == 0.0<dB>);
+	assert(c[3] == 0.0<dB>);
 }
 
 test "presets cycle" {
@@ -29,6 +31,6 @@ test "the playbin and its filter build" {
 	assert(PE.has_eq(p));
 	PE.set_volume(p, 150);
 	assert(p.volume == 100);
-	assert(PE.position_ms(p) == -1);
+	assert(PE.position_ms(p) == -1<ms>);
 	PE.stop(p);
 }

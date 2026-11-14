@@ -19,11 +19,12 @@
 module szzl.player.engine;
 
 import Gst from gir "Gst-1.0";
+import szzl.core.units;
 
 /* spectrum bands GStreamer computes; the visualizer resamples them */
 let SPECTRUM_BANDS = 64;
 /* the floor of the spectrum in dB */
-let SPECTRUM_THRESHOLD = -70;
+let SPECTRUM_THRESHOLD = -70<dB>;
 
 struct Player {
 	bin: own Gst.Element,
@@ -189,42 +190,48 @@ stop(p) {
 	p.spectrum = [];
 }
 
-/* the position in ms (-1 when unknown) */
-position_ms :: Player -> i64
+/* the position in ms (-1 when unknown); GStreamer's clock counts nanoseconds */
+position_ms :: Player -> i64<ms>
 position_ms(p) {
 	let bin = p.bin;
-	return inline c (bin) -> i64 {
+	let pos = inline c (bin) -> i64 {
 	gint64 pos = -1;
 
 	if (!gst_element_query_position(bin, GST_FORMAT_TIME, &pos) || pos < 0)
 		return -1;
-	return pos / GST_MSECOND;
-	};
+	return pos;
+	} as i64<ns>;
+	if pos < 0<ns> {
+		return -1<ms>;
+	}
+	return ms_of_ns(pos);
 }
 
 /* the duration in ms (0 when unknown or live) */
-duration_ms :: Player -> i64
+duration_ms :: Player -> i64<ms>
 duration_ms(p) {
 	let bin = p.bin;
-	return inline c (bin) -> i64 {
+	let d = inline c (bin) -> i64 {
 	gint64 d = -1;
 
 	if (!gst_element_query_duration(bin, GST_FORMAT_TIME, &d) || d < 0)
 		return 0;
-	return d / GST_MSECOND;
-	};
+	return d;
+	} as i64<ns>;
+	return ms_of_ns(d);
 }
 
-/* jump to ms (flushing, to the nearest key unit for speed) */
-seek_ms :: Player -> i64 -> bool
-seek_ms(p, ms) {
-	var t = ms;
-	if t < 0 {
-		t = 0;
+/* jump to `to` (flushing, to the nearest key unit for speed) */
+seek_ms :: Player -> i64<ms> -> bool
+seek_ms(p, to) {
+	var at = to;
+	if at < 0<ms> {
+		at = 0<ms>;
 	}
 	let bin = p.bin;
+	let t = ns_of_ms(at) as i64;
 	return inline c (bin, t) -> bool {
-		return gst_element_seek_simple(bin, GST_FORMAT_TIME, (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), (gint64)t * GST_MSECOND);
+		return gst_element_seek_simple(bin, GST_FORMAT_TIME, (GstSeekFlags)(GST_SEEK_FLAG_FLUSH | GST_SEEK_FLAG_KEY_UNIT), (gint64)t);
 	};
 }
 
@@ -249,14 +256,14 @@ set_muted(p, m) {
 	set_bool(p.bin, "mute", m);
 }
 
-/* the ten EQ gains in dB */
-set_eq :: Player -> [f64] -> ()
+/* the ten EQ gains (equalizer-10bands' band properties are plain dB) */
+set_eq :: Player -> [f64<dB>] -> ()
 set_eq(p, gains) {
 	match p.eq {
 		some e => {
 			for i, g in gains {
 				if i < 10 {
-					set_f64(e, "band${i}", g);
+					set_f64(e, "band${i}", g as f64);
 				}
 			}
 		}

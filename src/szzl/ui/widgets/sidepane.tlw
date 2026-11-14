@@ -9,6 +9,7 @@ module szzl.ui.widgets.sidepane;
 
 import szzl.config.config as C;
 import szzl.core.app as A;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
 import szzl.library.track;
@@ -38,14 +39,14 @@ pure fn meter(n: i64, frac: f64, uni: bool) -> own str {
 }
 
 /* the EQ curve as ten eighth-blocks */
-pure fn curve(gains: [f64], uni: bool) -> own str {
+pure fn curve(gains: [f64<dB>], uni: bool) -> own str {
 	if !uni {
 		return "".dup();
 	}
 	let steps = ["▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"];
 	let b = buf_new();
 	for g in gains {
-		var k = ((g + 12.0) / 24.0 * 7.0 + 0.5) as i64;
+		var k = ((g + 12.0<dB>) / 24.0<dB> * 7.0 + 0.5) as i64;
 		if k < 0 {
 			k = 0;
 		}
@@ -88,10 +89,7 @@ draw(f, app, x, y, w, h) {
 	}
 	f = row(f, app, x, yy, w, "VOL", vtext, B.col(app, "accent"));
 	yy += 1;
-	var custom: [f64] = [];
-	for c in C.get_list(app.cfg, "audio.eq_custom") {
-		custom.push(c.parse_f64() ?? 0.0);
-	}
+	let custom = EQ.custom(C.get_list(app.cfg, "audio.eq_custom"));
 	f = row(f, app, x, yy, w, "EQ", "${app.eq_preset} ${curve(EQ.gains(app.eq_preset, custom), uni)}", B.col(app, "text"));
 	yy += 1;
 	f = row(f, app, x, yy, w, "SHF", match app.queue.nav.shuffle { true => "on", false => "off" }, B.col(app, "text"));

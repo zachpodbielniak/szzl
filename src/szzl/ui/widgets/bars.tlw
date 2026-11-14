@@ -9,6 +9,7 @@ module szzl.ui.widgets.bars;
 
 import szzl.config.config as C;
 import szzl.core.app as A;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.mpd.mpd as MPD;
 import szzl.library.queue;
@@ -92,7 +93,7 @@ pure time_text :: A.App -> own str
 time_text(app) {
 	if MPD.following(app) {
 		let d = MPD.duration_ms(app);
-		if d <= 0 {
+		if d <= 0<ms> {
 			return "live ${TR.format_ms(app.mpd.shown_ms)}";
 		}
 		if C.get_bool(app.cfg, "ui.time_remaining") {
@@ -100,16 +101,16 @@ time_text(app) {
 		}
 		return "${TR.format_ms(app.mpd.shown_ms)} / ${TR.format_ms(d)}";
 	}
-	if app.position_ms < 0 {
+	if app.position_ms < 0<ms> {
 		return "".dup();
 	}
 	var dur = app.duration_ms;
 	match Q.current(app.queue) {
 		some t => {
-			if dur <= 0 {
+			if dur <= 0<ms> {
 				dur = t.duration_ms;
 			}
-			if dur <= 0 {
+			if dur <= 0<ms> {
 				return "live ${TR.format_ms(app.position_ms)}";
 			}
 		}
@@ -177,7 +178,7 @@ seek_bar(f, app, y, w) {
 	} else {
 		match Q.current(app.queue) {
 			some t => {
-				if dur <= 0 {
+				if dur <= 0<ms> {
 					dur = t.duration_ms;
 				}
 			}
@@ -185,7 +186,7 @@ seek_bar(f, app, y, w) {
 		}
 	}
 	let uni = f.unicode;
-	if dur <= 0 || at < 0 {
+	if dur <= 0<ms> || at < 0<ms> {
 		/* live stream or idle: a calm line, with the stream info */
 		let line = match uni { true => "─", false => "-" };
 		for i in 0..inner {
@@ -196,7 +197,7 @@ seek_bar(f, app, y, w) {
 		}
 		match Q.current(app.queue) {
 			some t => {
-				if t.kind != Local && app.position_ms >= 0 {
+				if t.kind != Local && app.position_ms >= 0<ms> {
 					var info = " ● live ".dup();
 					let codec = t.extra["codec"] ?? "";
 					let br = (t.extra["bitrate"] ?? "0").parse_i64() ?? 0;
@@ -231,7 +232,7 @@ seek_bar(f, app, y, w) {
 }
 
 /* the status line: a message (until it expires at `now`), or the input of palette/search/prompt */
-pure status_line :: own SC.Frame -> A.App -> i64 -> i64 -> i64 -> own SC.Frame
+pure status_line :: own SC.Frame -> A.App -> i64<us> -> i64 -> i64 -> own SC.Frame
 status_line(f, app, now, y, w) {
 	let bg = col(app, "mantle");
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);

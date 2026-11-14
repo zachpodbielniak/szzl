@@ -32,6 +32,7 @@ module szzl.ui.render;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
+import szzl.core.units;
 import szzl.mpd.mpd as MPD;
 import szzl.plugin.host as PH;
 import szzl.ui.overlays.overlays as OV;
@@ -67,7 +68,7 @@ struct Layout {
 /* what a frame needs from outside the App's state */
 struct Inputs {
 	/* the monotonic clock (status messages expire) */
-	now: i64,
+	now: i64<us>,
 	/* a plugin visualizer's rows for this frame ([] for the built-in ones) */
 	vis_rows: own [str],
 }

@@ -18,6 +18,7 @@ module szzl.plugin.suet.bindings;
 import GLib from gir;
 import szzl.core.app as A;
 import szzl.core.json as J;
+import szzl.core.units;
 import szzl.plugin.api as API;
 import szzl.plugin.host as PH;
 import szzl.plugin.permissions as PM;
@@ -114,7 +115,7 @@ fn call(app: A.App, plugin: str, symbol: str, args: J.Json) -> own str {
 		return http_get(app, plugin, CD.arg(args, 0));
 	}
 	if symbol == "szzl_now" {
-		return CD.reply_value(CD.int(GLib.get_real_time() / 1000000));
+		return CD.reply_value(CD.int(s_of_us(GLib.get_real_time() as i64<us>) as i64));
 	}
 	if symbol == "szzl_date" {
 		return CD.reply_value(CD.quote(date(CD.arg(args, 0))));
