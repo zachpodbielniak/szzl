@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development tallow
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T12:00:00-0500
+#+updated: 2026-11-14T12:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -40,16 +40,10 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
 
 ** Still open
-Found while adopting units of measure (tallow 0.30, =TALLOW_MIN= 0.32.1; none needs C):
-- =as= binds tighter than =*= and =/= :: =(t as i64) / 1000 as i64<ms>= is =(t as i64) / (1000 as i64<ms>)=, an =i64<1/ms>= (E1102 says so, so nothing wrong compiles). The pattern in tallow's docs/language/units.org, =(v as f64) * 0.514444 as f64<m/s>=, only works because multiplication commutes; copied for a division it gives the reciprocal unit. =szzl.core.units= parenthesizes: =((t as i64) / 1000) as i64<ms>=. Fix in tallow: parenthesize the docs' example, or hint at the precedence in E1102 when the expected unit is the inverse of the found one.
+Found while adopting units of measure (tallow 0.30, then =TALLOW_MIN= 0.32.1; none needs C):
 - No unit-polymorphic helpers :: a generic =fn clamp(v: f64<u>, ...)= cannot be written yet (documented as not yet), so a time is clamped as a plain number and given its unit back: =clamp(dt as f64, 0.001, 0.1) * 1.0<s>= in =VIS.step=.
-- Optionals do not compare :: =ms_of_text("90") == some 90000<ms>= is E0405 (=?i64= with =?i64=, with or without units); tests write =(ms_of_text("90") ?? -1<ms>) == 90000<ms>=.
 
 Found while adding contracts and `tallow fuzz` (tallow 0.32.1):
-- A contract that calls its own function recurses without end :: =pure fn twice(s: str) -> own str ensures twice(s) == result { ... }= compiles, and the first call dies of a stack overflow (SIGSEGV, no message): the =ensures= calls the checked wrapper, which checks the =ensures= again. A clause could call =f__body=, or the checker could refuse the self-call. szzl's round trips call the uncontracted half instead (=J.rewrites_as= writes through =write_to=, not =write=).
-- An unused parameter warning in a contract's body function :: a parameter only the clauses read (=pure fn first(a: i64, n: i64) -> i64 ensures result <= n { return a; }=) gets =(void)n;= in a plain function, but with a contract the body moves to =first__body=, which lacks it, so =-Wextra= warns =unused parameter 'n'=. szzl's =Q.after_add= uses its count in the body instead (=n - 1= for the order's length, which =nav_ok= guarantees).
-- =tallow fuzz FILE= takes no C include directories or libraries :: as with =tallow build= below, only a =tallow.yaml= passes =include=, =uses= and =libs=, and the project mode fuzzes every source with a contract from one manifest (and spends seconds loading them all for each run). =rules.mk= gives gcc =src/c= through =CPATH= and =src/szzl/plugin/suet/host.tlw= names its package with =uses pkg "tallow-suet-1.0"=, so a harness that imports the plugin host links libtallow-suet. The =reproduce:= line of a project-mode failure is the FILE form, which lacks the manifest's flags.
-- Optionals of strings do not compare :: =unescape(result) == some s= is E0405 (="cannot compare `?str` with `?str`"=); the contracts write =(unescape(result) ?? "") == s= where "" cannot be a wrong answer.
 - A length is bounded only by =requires= :: tallow fuzz draws an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hangs or runs out of memory on 2^62 unless a =requires= bounds it. szzl bounds them by real limits (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and puts =reshuffled='s clauses on =with_shuffle=; a random =Nav= almost never passes =nav_ok=, so the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
 
 Found while adopting tallow 0.25.1:
@@ -62,13 +56,20 @@ Found while adding Tallow plugins (tallow 0.23, libtallow-suet's host bindings):
 Older:
 - The borrow checker does not see into GObjects :: the App is a GObject, so borrows of its fields are untracked: =set_eq(app, app.eq_preset)= (a use-after-free found by ASan earlier) and a plugin reloading the plugins from inside its own Lua call (a crash, now prevented by a call bracket in the host) both compile. szzl copies such arguments first and defers unloads.
 - Method call on a qualified constant :: =BI.SRCDATADIR.path_join("x")= and =LSB.COMMENT.dup()= parse as calls of a module function (E0301). Bind the constant to a local first, or make it a function.
-- Qualified sum variants :: =EV.TrackChange { … }= / =J.Arr { … }= are not accepted (E0306); szzl imports modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and writes variants unqualified.
 - No mutable module state :: top-level bindings are constants (E0201); worked around with function-local statics in =inline c=.
 - =await= cannot carry a =GError= :: an =async fn= cannot be fallible (E0209); see =szzl-http.h=.
-- =tallow build= / =tallow dap= take no C include directories :: with a FILE argument the manifest is ignored, and there is no =-I= for gcc, so =extern include "szzl-ipc.h"= is found only through =CPATH= ([[file:debugging.org][debugging]]).
+- =tallow dap= takes no C include directories :: =tallow build=, =run=, =test= and =fuzz= with a FILE take =--c-include= since tallow 0.32.3 (closed below), but =tallow dap= takes only =-I= and =--std=, so the adapter finds =extern include "szzl-ipc.h"= through =CPATH= in its environment ([[file:debugging.org][debugging]]).
 - GIR floating references :: see =parse_bin= above.
 
 ** Closed
+Closed by tallow 0.32.1 / 0.33.1 (szzl's workarounds removed in 0.2.6):
+- Qualified sum variants :: =EV.TrackChange { … }= / =J.Arr { … }= were E0306, so szzl imported modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and wrote variants unqualified. 0.32.1 resolves a variant through an alias or module path in constructors, patterns and =is=. The plain imports turned out to be unnecessary anyway: tallow resolves a bare variant from its expected type (=emit(app, TrackChange { .. })=, a =match= arm), so the 22 duplicate plain imports are gone and the variants stay unqualified where the type is clear; the one place that named a type through a plain import says =[J.Json]=.
+- Optionals did not compare :: =ms_of_text("90") == some 90000<ms>= (=?i64<ms>= with =?i64<ms>=) and =unescape(result) == some s= (=?str= with =?str=) were E0405, so tests and contracts wrote =(ms_of_text("90") ?? -1<ms>) == 90000<ms>= and =(unescape(result) ?? "") == s=. 0.33.1 compares two optionals and a =?T= with a =T= (as =some=); szzl writes =ms_of_text("90") == 90000<ms>=, =unescape(result) == s=, =parse_hex(result) == c=, =t[name] == sha256(text)= and =m["k"] == s= (35 comparisons in contracts, lookups, the text fuzz property and the tests). A missing value no longer equals the sentinel, so the checks are only stricter.
+- A contract that called its own function recursed without end :: =ensures twice(s) == result= checked the clause again inside the clause until the stack overflowed, so =J.rewrites_as= (=J.write='s =ensures=) re-wrote through the uncontracted =write_to=. 0.33.1 does not check contracts while a clause is evaluated; =rewrites_as= calls =write= itself. =write_to= stays as =write='s recursive =Buf= helper.
+- An unused parameter warning in a contract's body function :: a parameter only the clauses read had no =(void)n;= in =f__body=, so =Q.after_add= read its count in the body (=n - 1= for the order's length) only to keep =-Wextra= quiet. 0.33.1 void-casts it; =after_add= measures the order again (=x.order.len()=) and =n= is read only by its =requires= / =ensures=.
+- =tallow fuzz FILE= took no C include directories or libraries :: only a =tallow.yaml= passed =include=, =uses= and =libs=, so =rules.mk= gave gcc =src/c= through =CPATH=. Since 0.32.3 =tallow build=, =run=, =test= and =fuzz= take =--c-include=, =--pkg=, =--cflags= and =--libs= before FILE; =make fuzz= passes =--c-include src/c= and a failure's =reproduce:= line carries it. =PKG_CONFIG_PATH= for an uninstalled tallow stays (that is how pkg-config finds a source tree), as does =uses pkg "tallow-suet-1.0"= in =src/szzl/plugin/suet/host.tlw=: it states the module's real dependency next to its =extern include=. =tallow dap= did not gain the options (still open above).
+- =as= binds tighter than =*= and =/= :: =(t as i64) / 1000 as i64<ms>= is =(t as i64) / (1000 as i64<ms>)=, an =i64<1/ms>=, and tallow's units example only worked because multiplication commutes. Documented rather than changed in 0.33.1 (a new precedence would change code that compiles): docs/language/units.org states it and parenthesizes its example, and E1102 now adds "=as= binds tighter than =*= and =/=: =a / b as T= is =a / (b as T)=, so parenthesize: =(a / b) as T=". =szzl.core.units= keeps its parentheses (=((t as i64) / 1000) as i64<ms>=), which is the documented form.
+
 Closed by tallow 0.25.1 (szzl's workarounds removed in 0.2.1):
 - =@changes= did not attach to a =::= signature :: =@changes(u)= before =pure set_cursor :: UiState -> ...= was E0201, so szzl's in-place pure functions (=US.set_cursor= / =fit_scroll= / =open= / =close=, the Queue's operations, =SC.resize= / =show=, =C.set=, =CM.remove_owner=, =RS.remember_last=) used the =pure fn= form. 0.25.1 accepts it; they are written with =::= signatures like every other public function.
 - An empty =[u8]= reached a GIR array argument as =NULL= :: =p.load_from_data("".bytes())= passed a =NULL= pointer and yaml-glib refused it with a critical (an empty config file). 0.25.1 passes a valid pointer for an empty array; =Y.flatten_text= no longer special-cases an empty text, and the regression test (=tests/config/yaml_test.tlw=, "an empty text is an empty map") stays.
