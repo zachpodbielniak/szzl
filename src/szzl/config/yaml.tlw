@@ -156,7 +156,12 @@ count_of(m, key) = (m["${key}.#"] ?? "0").parse_i64() ?? 0
 
 /* ---- writing ---- */
 
-/* a double-quoted YAML scalar */
+/*
+ * a double-quoted YAML scalar. Every control character is escaped (\r,
+ * \x07, \x7f, ...): YAML allows none of them raw, so a raw one made the
+ * whole saved file unreadable (a station name from Radio Browser can
+ * carry one), and a raw \r would fold into a space.
+ */
 pure quote :: str -> own str
 quote(s) {
 	let b = s.bytes();
@@ -165,7 +170,7 @@ quote(s) {
 	var run = 0;
 	for i in 0..b.len() {
 		let ch = b[i];
-		if ch == '"' || ch == '\\' || ch == '\n' || ch == '\t' {
+		if ch == '"' || ch == '\\' || ch < 32 || ch == 127 {
 			if i > run {
 				parts.push(bytes_slice(b, run, i));
 			}
@@ -174,7 +179,9 @@ quote(s) {
 				'"' => "\\\"".dup(),
 				'\\' => "\\\\".dup(),
 				'\n' => "\\n".dup(),
-				_ => "\\t".dup(),
+				'\t' => "\\t".dup(),
+				'\r' => "\\r".dup(),
+				_ => "\\x${ch as i64:02x}",
 			});
 		}
 	}

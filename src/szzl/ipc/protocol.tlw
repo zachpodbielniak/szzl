@@ -61,8 +61,26 @@ struct Request {
 
 pure fn bad(msg: str) -> own Request = Request { kind = "invalid".dup(), cmd = msg.dup(), args = [], events = [] }
 
-/* parse one request line */
+/* the kinds a parsed request has */
+pure fn known_kind(kind: str) -> bool = kind == "cmd" || kind == "line" || kind == "status" || kind == "commands" ||
+	kind == "subscribe" || kind == "invalid"
+
+/* are two lists of strings equal */
+pure fn same_strs(a: [str], b: [str]) -> bool {
+	if a.len() != b.len() {
+		return false;
+	}
+	for i, x in a {
+		if x != b[i] {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* parse one request line; an invalid request names its problem */
 pure parse :: str -> own Request
+	ensures known_kind(result.kind) && (result.kind != "invalid" || result.cmd.len() > 0)
 parse(line) {
 	let l = line.trim();
 	if l.len() == 0 {
@@ -95,4 +113,28 @@ parse(line) {
 		return Request { kind = "subscribe".dup(), cmd = "".dup(), args = [], events = J.strings(o, "subscribe") };
 	}
 	return bad("a request has cmd, status, commands or subscribe");
+}
+
+/* ---- requests (what `szzl ctl` and `szzl subscribe` send) ---- */
+
+/* the request running command `name` with `args`; parse reads both back */
+pure cmd_request :: str -> [str] -> own str
+	ensures reads_as_cmd(result, name, args)
+cmd_request(name, args) = "{\"cmd\": ${str_json(name)}, \"args\": ${list_json(args)}}"
+
+/* the request subscribing to `events` (all of them when empty); parse reads them back */
+pure subscribe_request :: [str] -> own str
+	ensures reads_as_subscribe(result, events)
+subscribe_request(events) = "{\"subscribe\": ${list_json(events)}}"
+
+/* does line parse to the command name with args */
+pure fn reads_as_cmd(line: str, name: str, args: [str]) -> bool {
+	let r = parse(line);
+	return r.kind == "cmd" && r.cmd == name && same_strs(r.args, args);
+}
+
+/* does line parse to a subscription to events */
+pure fn reads_as_subscribe(line: str, events: [str]) -> bool {
+	let r = parse(line);
+	return r.kind == "subscribe" && same_strs(r.events, events);
 }

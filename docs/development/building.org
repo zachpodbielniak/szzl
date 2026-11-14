@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development build
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T23:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -48,7 +48,7 @@ The build must stay warning-free.
 Sanitizer builds share the build-type directory: run =make clean DEBUG=1= before switching =ASAN= on or off.
 
 * The tallow toolchain
-szzl requires tallow >= =TALLOW_MIN= (0.32.1: units of measure (tallow 0.30) on time and gains, =szzl.core.units=; 0.25.1: =restrict-gir=, the =-uninstalled.pc= files, taking suet values apart, entry point signatures, =@changes= before a =::= signature; 0.25.0: =take= / =replace=, assignable =own= parameters, =@changes= and a pure =Buf=; 0.24 the deferred sandbox; 0.23 libtallow-suet's host bindings, which Tallow plugins run on); the =check-tallow= step before rendering stops an older or missing tallow with one line saying so. =check-deps= compares versions with =sort -V=.
+szzl requires tallow >= =TALLOW_MIN= (0.32.1: units of measure (tallow 0.30) on time and gains, =szzl.core.units=; the contracts =make fuzz= runs through =tallow fuzz= and =make verify= through =tallow verify=, [[file:testing.org::#contracts][testing]]; 0.25.1: =restrict-gir=, the =-uninstalled.pc= files, taking suet values apart, entry point signatures, =@changes= before a =::= signature; 0.25.0: =take= / =replace=, assignable =own= parameters, =@changes= and a pure =Buf=; 0.24 the deferred sandbox; 0.23 libtallow-suet's host bindings, which Tallow plugins run on); the =check-tallow= step before rendering stops an older or missing tallow with one line saying so. =check-deps= compares versions with =sort -V=.
 
 szzl links two tallow libraries: libtallow-rt (the runtime every rendered program uses) and libtallow-suet (=tallow-suet-1.0=, the VM Tallow plugins run on). Found two ways:
 Both through pkg-config (=TALLOW_PKG_CONFIG= in =config.mk=):

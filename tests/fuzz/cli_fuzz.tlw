@@ -1,0 +1,72 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Fuzz properties of what szzl reads from people (`make fuzz`, tallow
+ * fuzz): the command line (O.parse), a command line typed in the palette
+ * or sent over the socket (CM.split_line) and configuration values
+ * (C.verdict). The words come from small vocabularies of options, keys
+ * and values, so the fuzzer hits the interesting cases instead of random
+ * text that is never an option.
+ */
+import fuzz_support as FS;
+import szzl.cli.options as O;
+import szzl.core.commands as CM;
+import szzl.config.config as C;
+import szzl.config.schema as S;
+
+/* the words of a szzl command line */
+pure fn cli_words() -> own [str] = ["-h", "--help", "-V", "--license", "-d", "--daemon", "-c", "--config", "--config=x.yaml",
+	"--set", "ui.theme=nord", "a=b", "=", "-t", "--theme=nord", "--volume", "--volume=40", "--vis=bars", "--shuffle",
+	"--no-sandbox", "--", "-", "-x", "--bogus", "--bogus=1", "ctl", "status", "themes", "x.mp3", "http://s/live", ""]
+
+/* any argv: O.parse's contract judges it; returns how many words it put somewhere */
+pure fn parsed_words(codes: [i64]) -> i64
+	ensures result >= 0
+{
+	let o = O.parse(FS.words_from(cli_words(), codes));
+	return o.locations.len() + o.sub_args.len();
+}
+
+/* a word quoted as split_line reads it: in double quotes, \ before " and \ */
+pure fn quote_word(w: str) -> own str = "\"${w.replace("\\", "\\\\").replace("\"", "\\\"")}\""
+
+/* any words, quoted and joined with spaces (and tabs), split back into themselves */
+pure fn split_round_trip(codes: [i64], tabs: bool) -> bool
+	ensures result
+{
+	let words = FS.words_of(codes);
+	var quoted: [str] = [];
+	for w in words {
+		quoted.push(quote_word(w));
+	}
+	let sep = match tabs { true => " \t ", false => " " };
+	let back = CM.split_line(quoted.join(sep));
+	if back.len() != words.len() {
+		return false;
+	}
+	for i, w in words {
+		if back[i] != w {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* the values a config value can be */
+pure fn config_values() -> own [str] = ["", "0", "-1", "40", "x", "true", "false", "TRUE", "1.5", "nan", "25%", "%", "-5%",
+	"8", "a,b", " a , ,b ", "\x1fa", "catppuccin-mocha", "bars", "off", "all", "one", "info", "debug", "none", "path"]
+
+/* any schema key (or an unknown or open-map one) with any value: C.verdict's contract judges it */
+pure fn verdict_of(key: i64, codes: [i64]) -> bool
+	ensures result
+{
+	let ks = S.keys();
+	var name = "no.such.key".dup();
+	let k = FS.wrap(key, ks.len() + 2);
+	if k < ks.len() {
+		name = ks[k].name.dup();
+	} else if k == ks.len() {
+		name = "keys.x".dup();
+	}
+	let v = C.verdict(ks, name, FS.words_from(config_values(), codes).join(""));
+	return v.store || v.warning.len() > 0;
+}

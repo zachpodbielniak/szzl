@@ -1,0 +1,96 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * Fuzz properties of szzl.library.queue (`make fuzz`, tallow fuzz).
+ *
+ * The queue's rules take a Nav and the track count; their contracts
+ * (requires/ensures nav_ok in src/szzl/library/queue.tlw) hold the
+ * invariant. A Nav drawn at random almost never satisfies it, so instead
+ * these properties build one from nav_new and drive it through a random
+ * sequence of operations: every rule call checks its own contract on
+ * the way, so any sequence that breaks the invariant fails here.
+ */
+import szzl.library.queue as Q;
+
+/* k in 0..m (m > 0), for any k */
+pure fn wrap(k: i64, m: i64) -> i64 = ((k % m) + m) % m
+
+/*
+ * walk: run `ops` over a Nav of n0 tracks, tracks coming and going;
+ * each op picks a rule (op % 12) and its track (op / 12, sometimes out
+ * of range on purpose). Returns the track count at the end.
+ */
+pure fn walk(n0: i64, seed: i64, ops: [i64]) -> i64
+	requires n0 >= 0 && n0 <= 40
+	ensures result >= 0
+{
+	var n = n0;
+	var x = Q.with_shuffle(Q.nav_new(seed), n, false);
+	for op in ops {
+		let k = wrap(op, 12);
+		let i = wrap(op / 12, n + 2) - 1;
+		if k == 0 {
+			x = Q.step_next(x, n, true);
+		} else if k == 1 {
+			x = Q.step_next(x, n, false);
+		} else if k == 2 {
+			x = Q.step_prev(x, n);
+		} else if k == 3 {
+			x = Q.with_shuffle(x, n, true);
+		} else if k == 4 {
+			x = Q.with_shuffle(x, n, false);
+		} else if k == 5 {
+			n += 1;
+			x = Q.after_add(x, n - 1, n);
+		} else if k == 6 {
+			if i >= 0 && i < n {
+				x = Q.after_remove(x, i, n);
+				n -= 1;
+			}
+		} else if k == 7 {
+			x = Q.toggled_next(x, i, n);
+		} else if k == 8 {
+			x = Q.jumped(x, i, n);
+		} else if k == 9 {
+			x.repeat = Q.repeat_cycle(x.repeat);
+		} else if k == 10 {
+			if i >= 0 && i < n {
+				x = Q.after_swap(x, i, wrap(op / 7, n));
+				/* after_swap has no count to check against: step once so a rule checks the result */
+				x = Q.step_prev(x, n);
+			}
+		} else {
+			let r = x.repeat;
+			let sh = x.shuffle;
+			x = Q.nav_new(x.seed);
+			x.repeat = r;
+			x.shuffle = sh;
+			n = 0;
+		}
+	}
+	return n;
+}
+
+/*
+ * one shuffled pass: with shuffle on and repeat off, n steps from the
+ * start play every track exactly once, and the step after them ends
+ */
+pure fn shuffle_plays_each_once(n: i64, seed: i64) -> bool
+	requires n >= 1 && n <= 64
+	ensures result
+{
+	var x = Q.with_shuffle(Q.nav_new(seed), n, true);
+	var played: [bool] = [];
+	for i in 0..n {
+		played.push(false);
+	}
+	for step in 0..n {
+		x = Q.step_next(x, n, false);
+		let c = x.chosen;
+		if c < 0 || played[c] {
+			return false;
+		}
+		played[c] = true;
+	}
+	x = Q.step_next(x, n, false);
+	return x.chosen == -1;
+}

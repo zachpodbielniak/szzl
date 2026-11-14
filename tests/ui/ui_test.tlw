@@ -63,6 +63,17 @@ test "text widths and fitting" {
 	assert(!TX.matches("Miles Davis", "coltrane"));
 }
 
+test "wide characters count two cells when text is cut to fit" {
+	/* 8 wide characters (16 cells) in 5 cells: two of them and the ellipsis */
+	assert(TX.fit("日本語のテキスト", 5, true) == "日本…");
+	assert(TX.width(TX.fit("日本語のテキスト", 5, true)) <= 5);
+	/* a wide character that would straddle the edge is dropped with its spacer */
+	assert(TX.fit("a日本語", 4, false) == "a日~");
+	assert(TX.fit("ab日本", 4, false) == "ab~");
+	assert(TX.width(TX.pad("日本語のテキスト", 5, true)) == 5);
+	assert(TX.width(TX.center("日本語", 4, true)) == 4);
+}
+
 test "the screen shows only changes" {
 	let s = SC.new(10, 2);
 	let first = SC.show(s, SC.text(SC.blank(10, 2, true, -1, -1), 0, 0, 10, "hello", 0xffffff, 0, 0));

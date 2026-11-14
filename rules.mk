@@ -77,6 +77,27 @@ $(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
+# ── Fuzzing ──────────────────────────────────────────────────────────
+# `tallow fuzz ROOT` builds a harness from ROOT and what it imports
+# through the `tallow run` cache. A FILE has no tallow.yaml, so the C
+# helpers' directory reaches gcc through CPATH and the uninstalled
+# libtallow-suet through PKG_CONFIG_PATH (src/szzl/plugin/suet/host.tlw
+# names its package with `uses pkg`). A failure prints the shrunk
+# counterexample and the command that reproduces it; the log is written
+# only when the root passed, so make runs a failed root again.
+FUZZ_ENV := CPATH=$(abspath src/c)$${CPATH:+:$$CPATH}
+ifeq ($(TALLOW_INSTALLED),no)
+FUZZ_ENV += PKG_CONFIG_PATH=$(TALLOW_PC_DIR)$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH}
+endif
+FUZZ_SEED_FLAG := $(if $(filter random,$(FUZZ_SEED)),,--seed $(FUZZ_SEED))
+
+$(OUTDIR)/fuzz/%.log: %.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(wildcard tests/fuzz/*.tlw) $(C_HELPERS) \
+		$(YAMLGLIB_GIR) | check-tallow
+	@mkdir -p $(dir $@)
+	@echo "  FUZZ    $<"
+	$(Q)if $(FUZZ_ENV) $(TALLOW) fuzz $(FUZZ_SEED_FLAG) --runs $(FUZZ_RUNS) $(TALLOW_FLAGS) -I $(GENDIR) -I tests/fuzz \
+		$< > $@.out 2>&1; then mv $@.out $@; else cat $@.out; exit 1; fi
+
 # ── Install ──────────────────────────────────────────────────────────
 .PHONY: install uninstall clean clean-all FORCE
 install: $(OUTDIR)/szzl

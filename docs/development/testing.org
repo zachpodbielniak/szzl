@@ -1,9 +1,9 @@
 #+title: Testing
-#+description: szzl's test suites, how they are built and run, fixtures, live tests and the docs check
+#+description: szzl's test suites, how they are built and run, fixtures, live tests, the docs check, contracts, tallow fuzz and tallow verify
 #+authors: Zach Podbielniak
 #+categories: szzl docs development testing
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.2.0
 
 * Overview
@@ -44,8 +44,78 @@ Each run sets =SZZL_CONFIG_DIR=, =SZZL_DATA_DIR= and =SZZL_SOCKET= under =build/
 * Fixtures
 =tests/fixtures/=: =radio_search.json= (a Radio Browser response with an unresolved URL, padded name and an entry without URL), =plugin_ok.lua= (a plugin with a command, a source and an event handler, permission =net=), =plugin_escape.lua= (probes the sandbox) and =plugin_reload.lua= (reloads every plugin from inside its own command and event handler). =tests/fixtures/tallow/= holds the Tallow plugins of =suet_test=: =tlw_ok.tlw= (stateful, every API area, =net=), =tlw_stateless.tlw= (no =init=), =tlw_escape.tlw= (no permissions; tries files, the environment, GIR and HTTP), =tlw_reload.tlw= (reloads from its own command) and =tlw_broken.tlw= (does not compile; disabled in the tests). Fixtures are not test suites: =TEST_SRCS= leaves =tests/fixtures/= out. Tests find them through the source tree path compiled into =build_info=.
 
+* Contracts and fuzzing
+:PROPERTIES:
+:CUSTOM_ID: contracts
+:END:
+szzl's pure core states its rules as tallow contracts (=requires=, =ensures=; tallow's =docs/language/contracts.org=): a function lists what callers must give it and what it promises back, between its signature and its body. Every clause compiles to a run-time check that aborts with =tallow: contract violated: ensures ... (file.tlw:LINE)=, so the whole suite above runs with them on, and so does szzl itself. The same contracts are a test suite of their own: =tallow fuzz= draws inputs for every contracted function from its parameter types and =requires=, calls it, and lets the checks judge; =tallow verify= proves the integer ones with an SMT solver.
+
+#+begin_src sh
+make fuzz                                # every root with a contract, seed 20261113, 200 runs per function
+make -j8 fuzz FUZZ_RUNS=5000             # a longer hunt
+make fuzz FUZZ_SEED=random               # a fresh seed (printed in each log)
+make verify                              # prove the simple ones (needs z3 or cvc5)
+cat build/release/fuzz/src/szzl/core/json.log   # one root's report
+#+end_src
+
+=make tests= ends with =make fuzz=: about 20 s from a cold harness cache on one core, a few seconds once the harnesses are cached (=~/.cache/tallow/run=) and with =-j=.
+
+** What is checked
+| Where | Contract | What it says |
+|-------+----------+--------------|
+| =core/uri= | =escape_except= | =requires= no =%= let through; =ensures= =unescape= gives the text back |
+| | =file_uri= | =requires= an absolute path; =ensures= =file_path= reads it back |
+| | =unescape=, =absolute=, =hex= | never longer than the text; absolute against an absolute cwd (or a URL); a digit is -1..15 |
+| =core/json= | =quote= | =parse= reads the literal back as the same string |
+| | =write= (new) | the text parses, and what it parses to writes as the same text (any =Json=, NaN and infinities as =null=) |
+| | =utf8=, =hex4=, =skip_ws=, =hex_digit=, =utf8_len= | lengths and ranges of the parser's helpers |
+| =ipc/protocol= | =parse= | every request has a known kind; an invalid one names its problem |
+| | =cmd_request=, =subscribe_request= (new) | what =szzl ctl= / =szzl subscribe= send parses back to the same command, arguments and events |
+| =library/queue= | =with_shuffle=, =after_add=, =after_remove=, =jumped=, =toggled_next=, =step_next=, =step_prev=, =nav_new= | the Nav invariant =nav_ok= in and out: the cursor is a track or -1, the shuffle position is inside its order, play-next holds only tracks, a shuffled order is a permutation of the tracks with the current one first; a step's choice is the new cursor |
+| | =lcg=, =swap_index= | the LCG stays a 31-bit state; a swap exchanges exactly i and j |
+| =mpd/protocol= | =command_line= | exactly one line, whatever the arguments hold |
+| | =volume_after=, =target= | a volume is -1 or 0..100; a target has a port 1..65535 and is a socket exactly when its host is a path |
+| =theme/theme= | =parse_hex=, =hex=, =mix= | colours are 0..0xffffff; =hex= reads back; each channel of a mix lies between its ends |
+| =ui/text= | =fit=, =pad=, =pad_left=, =center= | fitted text is at most n cells; padded text exactly n |
+| =ui/state=, =ui/controller=, =ui/vis/vis= | =scroll_for=, =moved=, =dot_bit= | the cursor stays visible; a list cursor stays on an item; a braille dot is one bit |
+| =cli/options= | =parse= | a known action; an error names its problem and only an error does; no word lands twice |
+| =config/config= | =verdict= | a refused value comes with a warning; a stored value passes its key's check |
+
+Nothing on a per-frame path got an expensive contract: =TX.fit= and friends measure their result once more (one pass over a short string), =TH.mix= and =dot_bit= compare a few integers, =scroll_for= and =moved= are arithmetic. The queue's =nav_ok= costs O(play-next) and, only while shuffle is on (when the rules walk the order anyway), O(n); =after_add= with shuffle off stays O(1), so adding a library track by track is not made quadratic. The round-trip =ensures= (=quote=, =write=, =cmd_request=, =escape_except=, =file_uri=) parse their own output, roughly doubling the cost of calls that happen per request or per saved file, never per frame. =TLW_CONTRACTS=0= in =CFLAGS= removes every check.
+
+** The roots
+=FUZZ_SRCS= (=config.mk=) is every =src/= file with a contract, found by =grep=, plus the properties in =tests/fuzz/=. Each is a =tallow fuzz= root of its own (=rules.mk=, one target per root), with its log in =build/<type>/fuzz/=; a failing root prints the shrunk counterexample and the command that reproduces it and writes no log, so the next =make fuzz= runs it again.
+
+Some rules cannot be fuzzed directly: tallow fuzz generates ints, floats, strings, arrays, optionals and the root module's own structs and sums, not maps, GObjects or other modules' types, and a random =Nav= almost never satisfies =nav_ok= (the report says =gave up=, which does not fail the run). The properties in =tests/fuzz/= build those inputs from generated ones:
+
+| File | Properties |
+|------+------------|
+| =queue_fuzz.tlw= | =walk=: a Nav driven through a random sequence of every rule (add, remove, steps, shuffle, play-next, jumps, swaps, clear) while each rule's contract checks it; =shuffle_plays_each_once= |
+| =playlist_fuzz.tlw= | M3U and PLS =write= then =parse= give back every track's URI and duration |
+| =text_fuzz.tlw= | fitting, URIs, JSON, control requests, MPD command lines (read back by a model of MPD's tokenizer) and YAML quoting (read back by yaml-glib) on text with control bytes, quotes, escapes, UTF-8 and wide characters (=fuzz_support.text_of=: the fuzzer itself draws printable ASCII only) |
+| =cli_fuzz.tlw= | =O.parse= on argv from a vocabulary of options; =CM.split_line= reads quoted words back; =C.verdict= on every schema key with values from a vocabulary |
+
+A =tallow fuzz FILE= has no =tallow.yaml=, so =rules.mk= hands gcc the C helpers' directory through =CPATH= and the uninstalled libtallow-suet through =PKG_CONFIG_PATH=; =src/szzl/plugin/suet/host.tlw= names its package with =uses pkg "tallow-suet-1.0"= so a harness that imports the plugin host links it ([[file:tallow-gaps.org][tallow gaps]]).
+
+To reproduce a failure by hand, use the command from the report with the same environment:
+
+#+begin_src sh
+CPATH=$PWD/src/c TALLOW_GIR_PATH=$PWD/build/gir tallow fuzz src/szzl/core/json.tlw -f write --seed 20261113 -I src -I build/release/gen -I tests/fuzz
+#+end_src
+
+** What fuzzing found
+Each fix landed with a regression test in the suites above (its own =fix(...)= commit):
+- a line break in a saved M3U/PLS title or URI added an entry when read back (=playlist_fuzz=);
+- =Y.quote= left control bytes raw, so a favourites file or YAML playlist with one could not be read (=text_fuzz=, =yaml_round_trip=);
+- =TX.fit= counted a wide character as one cell, so CJK text overflowed its column (writing =fit='s contract);
+- a line break in an MPD argument started a second MPD command (writing =command_line='s contract);
+- =volume_after= could overflow i64 on a huge step (writing its contract).
+
+** tallow verify
+=make verify= runs =tallow verify= on =VERIFY_SRCS=. It proves =U.hex=, =J.hex_digit=, =J.utf8_len=, =Q.lcg= (no overflow, stays 31 bits), =Q.swap_index=, =US.scroll_for= and =CTL.moved= completely; everything else is skipped (strings, structs, arrays, floats and bitwise operators are outside its fragment) and stays checked at run time and fuzzed. It needs z3 (Fedora package =z3=) or cvc5 (=cvc5=), which is why it is not part of =make tests=.
+
 * The docs check
-=tests/support/check-docs.sh= runs after the suites: it is meant to require a heading in =docs/configuration/reference.org= for every schema key, every schema key in =data/config.example.yaml=, a =00_index.org= in every docs directory and the org headers on every page. ShellCheck runs on =tests/support/*.sh=.
+=tests/support/check-docs.sh= runs after the suites: it is meant to require a heading in =docs/configuration/reference.org= for every schema key, every schema key in =data/config.example.yaml=, a =00_index.org= in every docs directory and the org headers on every page. ShellCheck runs on =tests/support/*.sh=, then =make fuzz= ([[#contracts][contracts and fuzzing]]).
 
 * Manual checks
 Before a release, beyond =make tests=: play a directory, seek, switch views and themes, a radio search and station with ICY titles, =szzl status= from another terminal, =playerctl -p szzl next=, a trusted example plugin (one Lua, one Tallow: =sparkle-tlw= in the TUI).

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage playlists
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-12T00:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -59,3 +59,5 @@ szzl writes every entry as a mapping with =uri=, =title=, =artist=, =album= (whe
 :queue.add ~/Music/best.pls      # append it
 #+end_src
 =w= asks for a name and saves, =o= asks for a path or URL and adds it. =queue.save= creates missing directories.
+
+M3U and PLS are line based, so a saved field always stays on its line: a line break in a title or artist (an ICY title or a tag can carry one) is written as a space, and one in a URI as =%0D= / =%0A=. Without that, a title such as =Late\nhttp://elsewhere/= would come back as a second entry.

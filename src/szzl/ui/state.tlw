@@ -151,6 +151,9 @@ set_cursor(u, view, c, n) {
 
 /* the scroll offset that keeps `cursor` visible in `rows` rows, starting from `scroll` */
 pure scroll_for :: i64 -> i64 -> i64 -> i64
+	requires cursor >= -1_000_000_000_000 && cursor <= 1_000_000_000_000 && scroll >= -1_000_000_000_000 &&
+		scroll <= 1_000_000_000_000 && rows >= -1_000_000_000_000 && rows <= 1_000_000_000_000
+	ensures result >= 0 && (cursor < 0 || result <= cursor) && (rows <= 0 || cursor < 0 || cursor < result + rows)
 scroll_for(cursor, scroll, rows) {
 	var sc = scroll;
 	if cursor < sc {

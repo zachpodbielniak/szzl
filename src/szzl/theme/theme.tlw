@@ -38,6 +38,7 @@ struct Theme {
 
 /* "#rrggbb" or "rrggbb" -> 0xrrggbb, none when malformed */
 pure parse_hex :: str -> ?i64
+	ensures (result ?? 0) >= 0 && (result ?? 0) <= 0xffffff
 parse_hex(s) {
 	var h = s.trim();
 	if h.starts_with("#") {
@@ -64,8 +65,10 @@ parse_hex(s) {
 	return some v;
 }
 
-/* 0xrrggbb -> "#rrggbb" */
+/* 0xrrggbb -> "#rrggbb", which parse_hex reads back */
 pure hex :: i64 -> own str
+	requires c >= 0 && c <= 0xffffff
+	ensures result.len() == 7 && (parse_hex(result) ?? -1) == c
 hex(c) = "#${c:06x}"
 
 /* Catppuccin Mocha, the default, always available */
@@ -208,14 +211,32 @@ available(dirs) {
 	return out;
 }
 
-/* a colour between a and b, t in 0..1 */
+/*
+ * a colour between a and b at t in 0..1 (each channel between a's and
+ * b's). t outside 0..1 is clamped and a NaN t counts as 0: the
+ * visualizer calls this per cell per frame with computed levels, and a
+ * bad level must give a colour, not a broken one.
+ */
 pure mix :: i64 -> i64 -> f64 -> i64
-mix(a, b, t) {
+	requires a >= 0 && a <= 0xffffff && b >= 0 && b <= 0xffffff
+	ensures result >= 0 && result <= 0xffffff && between(result >> 16, a >> 16, b >> 16) &&
+		between((result >> 8) & 255, (a >> 8) & 255, (b >> 8) & 255) && between(result & 255, a & 255, b & 255)
+mix(a, b, t0) {
+	var t = t0;
+	if !(t >= 0.0) {
+		t = 0.0;
+	}
+	if t > 1.0 {
+		t = 1.0;
+	}
 	let r = ((a >> 16) & 255) as f64 + ((((b >> 16) & 255) - ((a >> 16) & 255)) as f64) * t;
 	let g = ((a >> 8) & 255) as f64 + ((((b >> 8) & 255) - ((a >> 8) & 255)) as f64) * t;
 	let bl = (a & 255) as f64 + (((b & 255) - (a & 255)) as f64) * t;
 	return ((r as i64) << 16) | ((g as i64) << 8) | (bl as i64);
 }
+
+/* is v between a and b, either way round */
+pure fn between(v: i64, a: i64, b: i64) -> bool = (v >= a && v <= b) || (v >= b && v <= a)
 
 /* the spectrum gradient at level t (0 bottom .. 1 top) */
 pure gradient :: Theme -> f64 -> i64

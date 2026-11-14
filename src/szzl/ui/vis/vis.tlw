@@ -608,7 +608,10 @@ pure fn braille(bits: i64) -> own str {
 }
 
 /* the dot bit of a braille cell for the sub-cell (column 0..1, row 0..3) */
-pure fn dot_bit(sx: i64, sy: i64) -> i64 {
+pure fn dot_bit(sx: i64, sy: i64) -> i64
+	requires sx >= 0 && sx <= 1 && sy >= 0 && sy <= 3
+	ensures result == 1 || result == 2 || result == 4 || result == 8 || result == 16 || result == 32 || result == 64 || result == 128
+{
 	if sy == 3 {
 		return match sx { 0 => 64, _ => 128 };
 	}

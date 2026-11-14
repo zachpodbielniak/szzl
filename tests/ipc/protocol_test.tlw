@@ -50,3 +50,12 @@ test "socket paths longer than sun_path are refused, not truncated" {
 		err e => assert(e.message.contains("at most 107")),
 	}
 }
+
+test "the requests szzl ctl and szzl subscribe send parse back" {
+	let line = PR.cmd_request("radio.search", ["deep \"house\"".dup(), "".dup()]);
+	assert(line == "{\"cmd\": \"radio.search\", \"args\": [\"deep \\\"house\\\"\", \"\"]}");
+	let r = PR.parse(line);
+	assert(r.kind == "cmd" && r.cmd == "radio.search" && r.args.len() == 2 && r.args[0] == "deep \"house\"");
+	let s = PR.parse(PR.subscribe_request(["track.change".dup()]));
+	assert(s.kind == "subscribe" && s.events.len() == 1 && s.events[0] == "track.change");
+}

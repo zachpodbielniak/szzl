@@ -60,7 +60,10 @@ parse(text, base) {
 	return out;
 }
 
-/* extended M3U text for tracks */
+/*
+ * extended M3U text for tracks: two lines each, so a line break in a
+ * title (an ICY title, a tag) or a URI cannot add an entry of its own
+ */
 pure write :: [TR.Track] -> own str
 write(tracks) {
 	let b = buf_new();
@@ -74,7 +77,7 @@ write(tracks) {
 		if t.artist.len() > 0 {
 			name = "${t.artist} - ${t.title}";
 		}
-		b.push("#EXTINF:${secs},${name}\n${t.uri}\n");
+		b.push("#EXTINF:${secs},${TR.one_line(name)}\n${TR.uri_line(t.uri)}\n");
 	}
 	return b.take();
 }

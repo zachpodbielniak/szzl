@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * fuzz_support - helpers of the fuzz properties in tests/fuzz.
+ *
+ * tallow fuzz draws strings of printable ASCII with the odd tab or
+ * newline. The corners szzl's text code has to survive are elsewhere:
+ * carriage returns, control bytes, quotes and backslashes, multi-byte
+ * and wide UTF-8, a combining mark (U+0301 after an e). text_of builds a string from drawn
+ * integers instead, each one picking a piece from pieces(), so a property
+ * reaches them all.
+ */
+module fuzz_support;
+
+/* what text_of strings are made of */
+pure fn pieces() -> own [str] = ["a", "Z", "0", "7", " ", "\t", "\n", "\r", "\"", "'", "\\", "%", "%4", "%41", "#", "/", ":", "=", ",", "-",
+	" - ", "{", "}", "[", "]", "?", "~", "@", ".", "\x01", "\x1f", "\x7f", "é", "ß", "€", "日", "本", "語", "😀", "e\xcc\x81"];
+
+/* k in 0..m (m > 0), for any k */
+pure fn wrap(k: i64, m: i64) -> i64 = ((k % m) + m) % m
+
+/* the piece of ps code k picks */
+pure fn piece(ps: [str], k: i64) -> own str = ps[wrap(k, ps.len())].dup()
+
+/* a string of the pieces codes pick */
+pure fn text_of(codes: [i64]) -> own str {
+	let ps = pieces();
+	let b = buf_new();
+	for k in codes {
+		b.push(piece(ps, k));
+	}
+	return b.take();
+}
+
+/* words from the pieces of ps: one piece per code, or a run of three for a code past 2^20 */
+pure fn words_from(ps: [str], codes: [i64]) -> own [str] {
+	var out: [str] = [];
+	for k in codes {
+		var w = piece(ps, k);
+		if k > 1048576 {
+			w = "${w}${piece(ps, k >> 8)}${piece(ps, k >> 16)}";
+		}
+		out.push(w);
+	}
+	return out;
+}
+
+/* words of text_of's pieces */
+pure fn words_of(codes: [i64]) -> own [str] = words_from(pieces(), codes)

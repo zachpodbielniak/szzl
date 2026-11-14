@@ -121,7 +121,11 @@ step_of(key) {
 }
 
 /* the list overlay's cursor after a movement of `delta` over n items */
-pure fn moved(cursor: i64, delta: i64, n: i64) -> i64 {
+pure fn moved(cursor: i64, delta: i64, n: i64) -> i64
+	requires n >= 0 && cursor >= -1_000_000_000_000 && cursor <= 1_000_000_000_000 && delta >= -1_000_000_000_000 &&
+		delta <= 1_000_000_000_000
+	ensures (n == 0 && result == 0) || (result >= 0 && result < n)
+{
 	var c = cursor + delta;
 	if c >= n {
 		c = n - 1;

@@ -72,3 +72,22 @@ test "utf8 encodes every length" {
 	assert(J.utf8(0x4e2d) == "中");
 	assert(J.utf8(0x1f600) == "😀");
 }
+
+test "write is parse's inverse" {
+	var ks: [str] = [];
+	ks.push("a \"q\"".dup());
+	ks.push("n".dup());
+	var vs: [Json] = [];
+	var items: [Json] = [];
+	items.push(Num { n = 0.1 });
+	items.push(Bool { b = true });
+	items.push(Null);
+	vs.push(Arr { items = items });
+	vs.push(Num { n = -2.5e300 });
+	let text = J.write(Obj { keys = ks, vals = vs });
+	assert(text == "{\"a \\\"q\\\"\":[0.10000000000000001,true,null],\"n\":-2.5000000000000001e+300}");
+	let back = J.parse(text)?;
+	assert(J.write(back) == text);
+	assert(J.write(Num { n = 1.0 / 0.0 }) == "null");
+	assert(J.write(Str { s = "tab\tbell\x07" }) == "\"tab\\tbell\\u0007\"");
+}
