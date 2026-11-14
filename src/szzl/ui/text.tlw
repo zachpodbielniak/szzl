@@ -35,18 +35,20 @@ fit(s, n, unicode) {
 	let cs = cells(s);
 	let b = buf_new();
 	var w = 0;
-	for c in cs {
+	var i = 0;
+	while i < cs.len() {
+		/* a wide character and its spacer (the empty cell after it) are two cells that go together */
 		var cw = 1;
-		if c.len() == 0 {
-			cw = 0;
+		if i + 1 < cs.len() && cs[i + 1].len() == 0 {
+			cw = 2;
 		}
 		if w + cw > n - 1 {
 			break;
 		}
-		b.push(c.dup());
+		b.push(cs[i].dup());
 		w += cw;
+		i += cw;
 	}
-	/* a wide character cut in half leaves its spacer: drop the pair */
 	if unicode {
 		b.push("…");
 	} else {
