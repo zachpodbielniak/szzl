@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.player.tap: MPD's fifo format and the pipeline that reads it */
 import szzl.player.tap as TAP;
+import szzl.core.units;
 
 test "MPD's fifo formats" {
 	match TAP.parse_format("44100:16:2") {
@@ -24,7 +25,7 @@ test "MPD's fifo formats" {
 test "the pipeline reads the descriptor raw into the spectrum" {
 	match TAP.parse_format("44100:24:2") {
 		some f => {
-			let d = TAP.description(7, f, 64, -70);
+			let d = TAP.description(7, f, 64, -70<dB>);
 			assert(d.starts_with("fdsrc fd=7 "));
 			assert(d.contains("pcm-format=s24le sample-rate=44100 num-channels=2"));
 			assert(d.contains("spectrum name=spectrum bands=64 threshold=-70"));
@@ -35,15 +36,15 @@ test "the pipeline reads the descriptor raw into the spectrum" {
 }
 
 test "a path that is not a FIFO is refused before anything opens" {
-	match TAP.start("/nonexistent/mpd.fifo", "44100:16:2", 64, -70) {
+	match TAP.start("/nonexistent/mpd.fifo", "44100:16:2", 64, -70<dB>) {
 		ok _ => assert(false),
 		err e => assert(e.message.contains("/nonexistent/mpd.fifo")),
 	}
-	match TAP.start("/dev/null", "44100:16:2", 64, -70) {
+	match TAP.start("/dev/null", "44100:16:2", 64, -70<dB>) {
 		ok _ => assert(false),
 		err e => assert(e.message.contains("not a FIFO")),
 	}
-	match TAP.start("/dev/null", "bogus", 64, -70) {
+	match TAP.start("/dev/null", "bogus", 64, -70<dB>) {
 		ok _ => assert(false),
 		err e => assert(e.message.contains("mpd.fifo_format")),
 	}

@@ -24,7 +24,7 @@ import szzl.core.units;
 /* spectrum bands GStreamer computes; the visualizer resamples them */
 let SPECTRUM_BANDS = 64;
 /* the floor of the spectrum in dB */
-let SPECTRUM_THRESHOLD = -70;
+let SPECTRUM_THRESHOLD = -70<dB>;
 
 struct Player {
 	bin: own Gst.Element,
@@ -256,14 +256,14 @@ set_muted(p, m) {
 	set_bool(p.bin, "mute", m);
 }
 
-/* the ten EQ gains in dB */
-set_eq :: Player -> [f64] -> ()
+/* the ten EQ gains (equalizer-10bands' band properties are plain dB) */
+set_eq :: Player -> [f64<dB>] -> ()
 set_eq(p, gains) {
 	match p.eq {
 		some e => {
 			for i, g in gains {
 				if i < 10 {
-					set_f64(e, "band${i}", g);
+					set_f64(e, "band${i}", g as f64);
 				}
 			}
 		}

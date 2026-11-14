@@ -149,7 +149,7 @@ stop_tap(app) {
 fn on_tap_bus(app: A.App, m: Gst.Message) -> bool {
 	let k = TG.kind(m);
 	if k == "element" {
-		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64);
+		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64<dB>);
 		if sp.len() > 0 {
 			match app.mpd_tap {
 				some t => {

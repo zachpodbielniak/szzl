@@ -375,10 +375,7 @@ muted(app) = match app.player {
 /* apply an EQ preset by name */
 set_eq :: App -> str -> ()
 set_eq(app, name) {
-	var custom: [f64] = [];
-	for s in C.get_list(app.cfg, "audio.eq_custom") {
-		custom.push(s.parse_f64() ?? 0.0);
-	}
+	let custom = EQ.custom(C.get_list(app.cfg, "audio.eq_custom"));
 	/* name may be app.eq_preset itself: copy it before replacing that */
 	let chosen = name.dup();
 	match app.player {
@@ -439,7 +436,7 @@ on_bus :: App -> Gst.Message -> bool
 on_bus(app, m) {
 	let k = TG.kind(m);
 	if k == "element" {
-		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64);
+		let sp = TG.spectrum(m, PE.SPECTRUM_THRESHOLD as f64<dB>);
 		if sp.len() > 0 {
 			match app.player {
 				some p => {

@@ -368,10 +368,7 @@ draw(f, app) {
 		}
 		f = list_box(f, app, "themes", lines, app.ui.item_cursor, 40, lines.len() + 2, "enter keep · esc back");
 	} else if ov == "eq" {
-		var custom: [f64] = [];
-		for c in C.get_list(app.cfg, "audio.eq_custom") {
-			custom.push(c.parse_f64() ?? 0.0);
-		}
+		let custom = EQ.custom(C.get_list(app.cfg, "audio.eq_custom"));
 		var lines: [str] = [];
 		for n in app.ui.items {
 			var bars: [str] = [];

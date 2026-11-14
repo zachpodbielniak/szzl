@@ -6,6 +6,8 @@
  */
 module szzl.player.eq;
 
+import szzl.core.units;
+
 /* the band centres, for labels */
 let BANDS = "29 59 119 237 474 947 1.9k 3.8k 7.5k 15k";
 
@@ -14,8 +16,18 @@ pure names :: () -> own [str]
 names() = ["flat".dup(), "rock".dup(), "pop".dup(), "jazz".dup(), "classical".dup(), "bass".dup(), "treble".dup(),
 	"vocal".dup(), "electronic".dup(), "loudness".dup(), "late-night".dup(), "podcast".dup(), "custom".dup()]
 
-/* the ten gains of a preset; custom (or an unknown name) uses `custom` */
-pure gains :: str -> [f64] -> own [f64]
+/* audio.eq_custom's values as gains (a value that is not a number is 0 dB) */
+pure custom :: [str] -> own [f64<dB>]
+custom(values) {
+	var out: [f64<dB>] = [];
+	for v in values {
+		out.push((v.parse_f64() ?? 0.0) as f64<dB>);
+	}
+	return out;
+}
+
+/* the ten gains of a preset; custom (or an unknown name) uses `custom`, kept to -24..+12 dB */
+pure gains :: str -> [f64<dB>] -> own [f64<dB>]
 gains(name, custom) {
 	let g: [f64] = match name {
 		"flat" => [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
@@ -32,20 +44,23 @@ gains(name, custom) {
 		"podcast" => [-6.0, -4.0, -1.0, 1.0, 3.0, 4.0, 3.0, 1.0, -1.0, -3.0],
 		_ => [],
 	};
+	var out: [f64<dB>] = [];
 	if g.len() == 10 {
-		return g;
+		for v in g {
+			out.push(v as f64<dB>);
+		}
+		return out;
 	}
-	var out: [f64] = [];
 	for i in 0..10 {
-		var v = 0.0;
+		var v = 0.0<dB>;
 		if i < custom.len() {
 			v = custom[i];
 		}
-		if v < -24.0 {
-			v = -24.0;
+		if v < -24.0<dB> {
+			v = -24.0<dB>;
 		}
-		if v > 12.0 {
-			v = 12.0;
+		if v > 12.0<dB> {
+			v = 12.0<dB>;
 		}
 		out.push(v);
 	}
