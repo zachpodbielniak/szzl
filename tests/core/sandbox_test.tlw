@@ -4,7 +4,6 @@ import szzl.cli.options as O;
 import szzl.config.config as C;
 import szzl.config.yaml as Y;
 import szzl.core.sandbox as SB;
-import szzl.core.sandbox;
 
 /* the decision as text */
 fn show(d: SB.Decision) -> own str = match d {

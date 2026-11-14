@@ -138,7 +138,7 @@ fn yaml_round_trip(codes: [i64]) -> bool
 {
 	let s = FS.text_of(codes);
 	match Y.flatten_text("k: ${Y.quote(s)}\n") {
-		ok m => return (m["k"] ?? "") == s,
+		ok m => return m["k"] == s,
 		err e => return false,
 	}
 }

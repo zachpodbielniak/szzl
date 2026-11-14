@@ -76,7 +76,7 @@ test "config keys rebind" {
 	C.set(cfg, "keys.x", "player.next");
 	C.set(cfg, "keys.q", "none");
 	let km = KM.build(cfg);
-	assert((km["x"] ?? "") == "player.next");
+	assert(km["x"] == "player.next");
 	assert(!km.has("q"));
 	assert(KM.keys_for(km, "player.toggle")[0] == "space");
 }

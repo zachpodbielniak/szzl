@@ -28,10 +28,10 @@ test "fractional seconds round to the nearest millisecond" {
 }
 
 test "seconds as text: fractions round, anything that is not a time is none" {
-	assert((ms_of_text("90") ?? -1<ms>) == 90000<ms>);
-	assert((ms_of_text("90.5") ?? -1<ms>) == 90500<ms>);
-	assert((ms_of_text("-2.5") ?? -1<ms>) == -2500<ms>);
-	assert((ms_of_text("0.0004") ?? -1<ms>) == 0<ms>);
+	assert(ms_of_text("90") == 90000<ms>);
+	assert(ms_of_text("90.5") == 90500<ms>);
+	assert(ms_of_text("-2.5") == -2500<ms>);
+	assert(ms_of_text("0.0004") == 0<ms>);
 	assert(ms_of_text("soon") == none);
 	assert(ms_of_text("1:30") == none);
 	assert(ms_of_text("") == none);

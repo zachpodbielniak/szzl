@@ -76,7 +76,7 @@ quote(s) {
 /* a command line: the name and its quoted arguments, newline-terminated: always exactly one line */
 pure command_line :: str -> [str] -> own str
 	requires !name.contains("\n") && !name.contains("\r")
-	ensures result.ends_with("\n") && (result.find("\n") ?? -1) == result.len() - 1 && !result.contains("\r")
+	ensures result.ends_with("\n") && result.find("\n") == result.len() - 1 && !result.contains("\r")
 command_line(name, args) {
 	let b = buf_new();
 	b.push(name);

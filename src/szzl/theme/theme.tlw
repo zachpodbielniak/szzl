@@ -68,7 +68,7 @@ parse_hex(s) {
 /* 0xrrggbb -> "#rrggbb", which parse_hex reads back */
 pure hex :: i64 -> own str
 	requires c >= 0 && c <= 0xffffff
-	ensures result.len() == 7 && (parse_hex(result) ?? -1) == c
+	ensures result.len() == 7 && parse_hex(result) == c
 hex(c) = "#${c:06x}"
 
 /* Catppuccin Mocha, the default, always available */

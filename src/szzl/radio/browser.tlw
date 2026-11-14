@@ -17,7 +17,6 @@ import GLib from gir;
 import Soup from gir "Soup-3.0";
 import szzl.config.config as C;
 import szzl.core.json as J;
-import szzl.core.json;
 import szzl.core.uri as U;
 import szzl.core.app as A;
 import szzl.radio.station as RS;

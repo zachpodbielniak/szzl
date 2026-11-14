@@ -16,7 +16,6 @@ import szzl.plugin.lua.sandbox as LSB;
 import szzl.plugin.permissions as PM;
 import szzl.plugin.registry as RG;
 import szzl.plugin.runtime as RT;
-import szzl.plugin.runtime;
 import szzl.plugin.trust as TRU;
 
 fn fixtures() -> own str {
@@ -54,7 +53,7 @@ test "the registry answers without a runtime's help" {
 	assert(RT.language_of("/p/x.lua") == "lua");
 	assert(RT.language_of("/p/x.py") == "");
 	assert(RT.comment_of("lua") == "--");
-	assert((API.event_data("p", {})["from"] ?? "") == "p");
+	assert(API.event_data("p", {})["from"] == "p");
 	assert(RT.language_of("/p/x.tlw") == "tallow");
 	assert(RT.comment_of("tallow") == "/*");
 	match RT.start("cobol", "x", "/p/x.cob", [], C.defaults(), 1, "0") {

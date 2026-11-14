@@ -118,7 +118,7 @@ test "the codec writes GVariant text and reads JSON" {
 	let m = CD.manifest("{\"events\": [\"a\"], \"commands\": [{\"name\": \"c\", \"args\": \"\", \"help\": \"h\"}], \"keys\": {\"F1\": \"c\"}, \"visualizers\": [], \"sources\": [\"s\"]}")?;
 	assert(m.events.len() == 1);
 	assert(m.commands[0].help == "h");
-	assert((m.keys["F1"] ?? "") == "c");
+	assert(m.keys["F1"] == "c");
 	assert(m.sources[0] == "s");
 	assert(CD.items("[{\"uri\": \"u\", \"title\": \"\", \"artist\": \"a\"}, {\"uri\": \"\"}]")?[0] == "u\tu\ta");
 	assert(CD.result("+[1]")? == "[1]");
@@ -144,7 +144,7 @@ test "Tallow plugins load: manifest, commands, keys, events thread the state" {
 	}
 	assert(PH.find(a, "tlw_broken") == none);
 	assert(CM.has(a.reg, "tlw.count"));
-	assert((a.keymap["F9"] ?? "") == "tlw.count");
+	assert(a.keymap["F9"] == "tlw.count");
 	assert(A.run_line(a, "tlw.echo a b") == "echo:a,b");
 	assert(A.run_line(a, "tlw.count").starts_with("tracks=0 events=0"));
 	A.run_line(a, "queue.add http://x.example/1");

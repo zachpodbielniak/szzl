@@ -169,17 +169,10 @@ pure fn reads_as_string(text: str, s: str) -> bool {
 	}
 }
 
-/*
- * does text parse to a value that writes as text again (through write_to:
- * calling write here would check this contract again, without end)
- */
+/* does text parse to a value that writes as text again */
 pure fn rewrites_as(text: str) -> bool {
 	match parse(text) {
-		ok j => {
-			let b = buf_new();
-			write_to(b, j);
-			return b.take() == text;
-		}
+		ok j => return write(j) == text,
 		err e => return false,
 	}
 }

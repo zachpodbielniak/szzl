@@ -12,7 +12,6 @@ import szzl.core.app as A;
 import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
-import szzl.library.track;
 import szzl.player.eq as EQ;
 import szzl.ui.screen as SC;
 import szzl.ui.widgets.bars as B;

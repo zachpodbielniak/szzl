@@ -19,7 +19,6 @@
 module szzl.plugin.suet.codec;
 
 import szzl.core.json as J;
-import szzl.core.json;
 
 /* ---- GVariant text ---- */
 

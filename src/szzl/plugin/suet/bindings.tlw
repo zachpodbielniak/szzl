@@ -24,7 +24,6 @@ import szzl.plugin.host as PH;
 import szzl.plugin.permissions as PM;
 import szzl.plugin.registry as RG;
 import szzl.plugin.runtime as RT;
-import szzl.plugin.runtime;
 import szzl.plugin.suet.codec as CD;
 import szzl.plugin.suet.host as SH;
 

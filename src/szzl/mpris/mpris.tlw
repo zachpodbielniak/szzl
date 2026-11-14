@@ -13,9 +13,7 @@ import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.units;
 import szzl.library.queue as Q;
-import szzl.library.queue;
 import szzl.library.track as TR;
-import szzl.library.track;
 
 extern include "szzl-mpris.h";
 

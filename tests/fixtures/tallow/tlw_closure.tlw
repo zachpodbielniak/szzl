@@ -22,9 +22,7 @@ fn init(info: szzl.Info) -> own State {
 
 fn on_command(s: own State, name: str, args: [str]) -> own (State, str) {
 	var st = s;
-	let f = st.step;
-	let next = f(st.n);
-	st.n = next;
+	st.n = st.step(st.n);
 	let text = "n=${st.n}";
 	return (st, text);
 }

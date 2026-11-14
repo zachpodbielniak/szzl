@@ -149,7 +149,7 @@ test "tags: local files take title/artist/album, streams an ICY title" {
 	f["duration_ms"] = "545000".dup();
 	let local = TR.with_tags(TR.located("/m/a.flac", "/"), f);
 	assert(local.title == "So What" && local.artist == "Miles Davis" && local.duration_ms == 545000<ms>);
-	assert((local.extra["codec"] ?? "") == "FLAC");
+	assert(local.extra["codec"] == "FLAC");
 	let radio = TR.radio("http://s.example/live", "Jazz FM");
 	let r = TR.with_tags(radio, f);
 	assert(r.now == "So What" && r.title == "Jazz FM" && r.artist.len() == 0);

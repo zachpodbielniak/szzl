@@ -58,5 +58,5 @@ test "a station becomes a radio track" {
 		bitrate = 64, votes = 0, uuid = "".dup() };
 	let t = RS.to_track(s);
 	assert(t.station == "R");
-	assert((t.extra["bitrate"] ?? "") == "64000");
+	assert(t.extra["bitrate"] == "64000");
 }
