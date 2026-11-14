@@ -21,6 +21,7 @@ import szzl.core.events;
 import szzl.core.log as LOG;
 import szzl.core.paths as P;
 import szzl.core.sandbox as SB;
+import szzl.core.units;
 import szzl.ipc.server as IPC;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
@@ -99,17 +100,17 @@ fn tick(app: A.App) -> bool {
 		some p => {
 			if p.state != "stopped" {
 				let pos = PE.position_ms(p);
-				if pos >= 0 && pos != app.position_ms {
+				if pos >= 0<ms> && pos != app.position_ms {
 					app.position_ms = pos;
 					app.dirty = true;
 				}
-				if app.duration_ms <= 0 {
+				if app.duration_ms <= 0<ms> {
 					app.duration_ms = PE.duration_ms(p);
 				}
 				/* remember a local file's length for the queue view and events */
-				if app.duration_ms > 0 && app.queue.nav.pos >= 0 && app.queue.nav.pos < Q.len(app.queue) {
+				if app.duration_ms > 0<ms> && app.queue.nav.pos >= 0 && app.queue.nav.pos < Q.len(app.queue) {
 					let t = app.queue.tracks[app.queue.nav.pos];
-					if t.duration_ms <= 0 && t.kind == Local {
+					if t.duration_ms <= 0<ms> && t.kind == Local {
 						t.duration_ms = app.duration_ms;
 					}
 				}
@@ -152,8 +153,8 @@ fn tick(app: A.App) -> bool {
 	return true;
 }
 
-/* the frame interval in ms (ui.fps, 1..120) */
-pure fn interval(app: A.App) -> u32 {
+/* the frame interval (ui.fps, 1..120) */
+pure fn interval(app: A.App) -> i64<ms> {
 	var fps = C.get_int(app.cfg, "ui.fps");
 	if fps < 1 {
 		fps = 1;
@@ -161,8 +162,14 @@ pure fn interval(app: A.App) -> u32 {
 	if fps > 120 {
 		fps = 120;
 	}
-	return (1000 / fps) as u32;
+	return ms_of_s(1<s>) / fps;
 }
+
+/* the daemon's tick: MPRIS and IPC position updates, the status line */
+let DAEMON_TICK = 250<ms>;
+
+/* g_timeout_add's interval: milliseconds as a guint */
+pure fn timeout_ms(t: i64<ms>) -> u32 = (t as i64) as u32
 
 /* the interactive player; returns the exit status */
 tui :: A.App -> [str] -> i64
@@ -187,7 +194,7 @@ tui(app, locations) {
 		}
 		return !a.quitting;
 	});
-	GLib.timeout_add(0, interval(app), \[a = app.ref()]() {
+	GLib.timeout_add(0, timeout_ms(interval(app)), \[a = app.ref()]() {
 		return tick(a);
 	});
 	app.loop_.run();
@@ -201,7 +208,7 @@ daemon :: A.App -> [str] -> i64
 daemon(app, locations) {
 	TERM.watch_signals();
 	setup(app, locations);
-	GLib.timeout_add(0, 250, \[a = app.ref()]() {
+	GLib.timeout_add(0, timeout_ms(DAEMON_TICK), \[a = app.ref()]() {
 		return tick(a);
 	});
 	app.loop_.run();

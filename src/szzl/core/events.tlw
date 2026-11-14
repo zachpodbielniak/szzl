@@ -10,6 +10,8 @@
  */
 module szzl.core.events;
 
+import szzl.core.units;
+
 type Event =
 	| AppStart
 	| AppQuit
@@ -17,7 +19,7 @@ type Event =
 	| StateChange { state: own str }
 	| StreamTitle { title: own str }
 	| VolumeChange
-	| Seek { ms: i64 }
+	| Seek { ms: i64<ms> }
 	| QueueChange
 	| QueueEnd
 	| ThemeChange { id: own str }

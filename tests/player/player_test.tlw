@@ -2,6 +2,7 @@
 /* tests of szzl.player: EQ presets, and a pipeline that builds */
 import szzl.player.eq as EQ;
 import szzl.player.engine as PE;
+import szzl.core.units;
 
 test "every preset has ten bands in range" {
 	for n in EQ.names() {
@@ -29,6 +30,6 @@ test "the playbin and its filter build" {
 	assert(PE.has_eq(p));
 	PE.set_volume(p, 150);
 	assert(p.volume == 100);
-	assert(PE.position_ms(p) == -1);
+	assert(PE.position_ms(p) == -1<ms>);
 	PE.stop(p);
 }

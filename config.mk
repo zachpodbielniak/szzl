@@ -50,7 +50,8 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.25.1: restrict-gir, the -uninstalled.pc
+# szzl needs tallow >= TALLOW_MIN (0.32.1: units of measure on time and gains,
+# szzl.core.units, with 0.32.1's fixes; 0.25.1: restrict-gir, the -uninstalled.pc
 # files, taking suet values apart, entry point signatures, @changes on a
 # `::` signature; 0.25: take/replace of fields, assignable
 # own params, @changes and a pure Buf; 0.24: the deferred sandbox; 0.23:
@@ -59,7 +60,7 @@ endif
 # tallow.lua). An installed tallow
 # is used when present; otherwise the source tree at TALLOW_DIR (built with
 # `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.25.1
+TALLOW_MIN := 0.32.1
 TALLOW_DIR ?= ../tallow
 TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')

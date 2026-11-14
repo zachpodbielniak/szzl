@@ -1,0 +1,83 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.core.units - the units of measure szzl's numbers carry (tallow
+ * 0.30 units, checked at compile time and erased in the C).
+ *
+ * szzl keeps time in four scales, and before units only the names told
+ * them apart: milliseconds (track positions and durations, the IPC and
+ * plugin fields, g_timeout_add), microseconds (GLib's monotonic clock,
+ * deadlines), nanoseconds (GStreamer's clock) and seconds (seek steps,
+ * playlist lengths, MPD's elapsed time, timeouts). Each is its own base
+ * unit here, so an `i64<ms>` handed to a slot that wants `i64<us>` does
+ * not compile; the functions below are the only way between them, and
+ * each says how it rounds.
+ *
+ * `dB` is the equalizer's gain and the spectrum's floor; a linear
+ * factor (the playbin's volume) is a plain number.
+ *
+ * Units stop at the edges: C and GIR numbers are plain, so values are
+ * stripped (`x as i64`) where they leave for GLib, GStreamer, the IPC
+ * and plugin maps, and given a unit (`n as i64<ms>`) where they come in
+ * (docs/architecture/decisions.org, "Units of measure on time").
+ *
+ *   import szzl.core.units;
+ *   let at: i64<ms> = ms_of_s(5<s>);
+ */
+module szzl.core.units;
+
+/* seconds, milliseconds, microseconds, nanoseconds */
+unit s;
+unit ms;
+unit us;
+unit ns;
+
+/* decibels (a ratio on a log scale; never added to a linear gain) */
+unit dB;
+
+/* ---- between the time scales ---- */
+
+/* seconds as milliseconds */
+pure ms_of_s :: i64<s> -> i64<ms>
+ms_of_s(t) = ((t as i64) * 1000) as i64<ms>
+
+/* milliseconds as whole seconds (truncated toward zero, as C's /) */
+pure s_of_ms :: i64<ms> -> i64<s>
+s_of_ms(t) = ((t as i64) / 1000) as i64<s>
+
+/* milliseconds as microseconds */
+pure us_of_ms :: i64<ms> -> i64<us>
+us_of_ms(t) = ((t as i64) * 1000) as i64<us>
+
+/* microseconds as whole milliseconds (truncated toward zero) */
+pure ms_of_us :: i64<us> -> i64<ms>
+ms_of_us(t) = ((t as i64) / 1000) as i64<ms>
+
+/* microseconds as whole seconds (truncated toward zero) */
+pure s_of_us :: i64<us> -> i64<s>
+s_of_us(t) = ((t as i64) / 1000000) as i64<s>
+
+/* seconds as microseconds */
+pure us_of_s :: i64<s> -> i64<us>
+us_of_s(t) = ((t as i64) * 1000000) as i64<us>
+
+/* milliseconds as nanoseconds */
+pure ns_of_ms :: i64<ms> -> i64<ns>
+ns_of_ms(t) = ((t as i64) * 1000000) as i64<ns>
+
+/* nanoseconds as whole milliseconds (truncated toward zero) */
+pure ms_of_ns :: i64<ns> -> i64<ms>
+ms_of_ns(t) = ((t as i64) / 1000000) as i64<ms>
+
+/* fractional seconds as milliseconds, rounded to the nearest (halves away from zero) */
+pure ms_of_fs :: f64<s> -> i64<ms>
+ms_of_fs(t) {
+	let x = (t as f64) * 1000.0;
+	if x < 0.0 {
+		return (x - 0.5) as i64 as i64<ms>;
+	}
+	return (x + 0.5) as i64 as i64<ms>;
+}
+
+/* microseconds as fractional seconds */
+pure fs_of_us :: i64<us> -> f64<s>
+fs_of_us(t) = ((t as f64) / 1000000.0) as f64<s>

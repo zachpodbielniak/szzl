@@ -13,6 +13,7 @@
 module szzl.playlist.pls;
 
 import szzl.library.track as TR;
+import szzl.core.units;
 
 /* the tracks of PLS text, in FileN order; relative paths start from the absolute directory `base` */
 pure parse :: str -> str -> own [TR.Track]
@@ -65,7 +66,7 @@ parse(text, base) {
 				}
 				let len = lengths[n] ?? -1;
 				if len > 0 {
-					t.duration_ms = len * 1000;
+					t.duration_ms = ms_of_s(len as i64<s>);
 				}
 				out.push(t);
 			}
@@ -83,8 +84,8 @@ write(tracks) {
 	for i, t in tracks {
 		let n = i + 1;
 		var secs = -1;
-		if t.duration_ms > 0 {
-			secs = t.duration_ms / 1000;
+		if t.duration_ms > 0<ms> {
+			secs = s_of_ms(t.duration_ms) as i64;
 		}
 		b.push("File${n}=${t.uri}\nTitle${n}=${TR.display(t)}\nLength${n}=${secs}\n");
 	}

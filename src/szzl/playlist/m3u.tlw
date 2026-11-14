@@ -13,6 +13,7 @@
 module szzl.playlist.m3u;
 
 import szzl.library.track as TR;
+import szzl.core.units;
 
 /* the tracks of M3U text; `base` is the (absolute) directory relative paths start from */
 pure parse :: str -> str -> own [TR.Track]
@@ -50,7 +51,7 @@ parse(text, base) {
 			}
 		}
 		if info_secs > 0 {
-			t.duration_ms = info_secs * 1000;
+			t.duration_ms = ms_of_s(info_secs as i64<s>);
 		}
 		out.push(t);
 		info_secs = -1;
@@ -66,8 +67,8 @@ write(tracks) {
 	b.push("#EXTM3U\n");
 	for t in tracks {
 		var secs = -1;
-		if t.duration_ms > 0 {
-			secs = t.duration_ms / 1000;
+		if t.duration_ms > 0<ms> {
+			secs = s_of_ms(t.duration_ms) as i64;
 		}
 		var name = t.title.dup();
 		if t.artist.len() > 0 {

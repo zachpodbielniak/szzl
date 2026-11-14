@@ -20,10 +20,11 @@
 module szzl.mpd.client;
 
 import Gio from gir "Gio-2.0";
+import szzl.core.units;
 import szzl.mpd.protocol as MP;
 
 /* how long after a failed connect before trying again (us) */
-let RETRY_US = 3000000;
+let RETRY_US = 3000000<us>;
 
 struct Client {
 	conn: own ?Gio.SocketConnection,
@@ -40,34 +41,34 @@ struct Client {
 	/* the last failure ("" none) */
 	error: own str,
 	/* no connect attempts before this (monotonic us) */
-	retry_at: i64,
+	retry_at: i64<us>,
 	/* when the status was read (monotonic us), and the position the screen shows, moved on since then */
-	polled_us: i64,
-	shown_ms: i64,
+	polled_us: i64<us>,
+	shown_ms: i64<ms>,
 }
 
 pure new :: () -> own Client
 new() = Client { conn = none, inp = none, where_ = "".dup(), version = "".dup(), status = {}, current = no_song(),
-	queue = [], queue_version = "".dup(), error = "".dup(), retry_at = 0,
-	polled_us = 0, shown_ms = 0 }
+	queue = [], queue_version = "".dup(), error = "".dup(), retry_at = 0<us>,
+	polled_us = 0<us>, shown_ms = 0<ms> }
 
 /* a song that is not there (pos -1) */
 pure no_song :: () -> own MP.Song
 no_song() = MP.Song { pos = -1, id = -1, file = "".dup(), title = "".dup(), artist = "".dup(), album = "".dup(),
-	duration_ms = 0 }
+	duration_ms = 0<ms> }
 
 /* the song position at `now`: the elapsed time MPD reported, moved on by the clock while it plays */
-pure position_at :: Client -> i64 -> i64
+pure position_at :: Client -> i64<us> -> i64<ms>
 position_at(c, now) {
-	var ms = MP.elapsed_ms(c.status);
-	if MP.state(c.status) == "play" && c.polled_us > 0 && now > c.polled_us {
-		ms += (now - c.polled_us) / 1000;
+	var at = MP.elapsed_ms(c.status);
+	if MP.state(c.status) == "play" && c.polled_us > 0<us> && now > c.polled_us {
+		at += ms_of_us(now - c.polled_us);
 	}
 	let d = MP.duration_ms(c.status);
-	if d > 0 && ms > d {
-		ms = d;
+	if d > 0<ms> && at > d {
+		at = d;
 	}
-	return ms;
+	return at;
 }
 
 /* is a connection open */
@@ -125,14 +126,15 @@ fn exchange(c: Client, line: str) -> own MP.Reply ! GError {
 }
 
 /* connect to t, read the greeting and send the password */
-fn open(c: Client, t: MP.Target, timeout_s: i64) -> () ! GError {
+fn open(c: Client, t: MP.Target, timeout: i64<s>) -> () ! GError {
 	close(c);
 	let client = Gio.SocketClient.new();
-	var secs = timeout_s;
-	if secs < 1 {
-		secs = 1;
+	var secs = timeout;
+	if secs < 1<s> {
+		secs = 1<s>;
 	}
-	client.timeout = secs as u32;
+	/* GSocketClient:timeout is in seconds */
+	client.timeout = secs as i64 as u32;
 	var conn: ?Gio.SocketConnection = none;
 	if t.socket {
 		let addr = Gio.UnixSocketAddress.new(t.host);
@@ -171,15 +173,15 @@ fn open(c: Client, t: MP.Target, timeout_s: i64) -> () ! GError {
 }
 
 /* connect unless connected; a failure is remembered and not retried for a few seconds */
-ensure :: Client -> MP.Target -> i64 -> i64 -> () ! GError
-ensure(c, t, timeout_s, now) {
+ensure :: Client -> MP.Target -> i64<s> -> i64<us> -> () ! GError
+ensure(c, t, timeout, now) {
 	if connected(c) {
 		return;
 	}
 	if now < c.retry_at && c.error.len() > 0 {
 		fail(c.error);
 	}
-	match open(c, t, timeout_s) {
+	match open(c, t, timeout) {
 		ok _ => {}
 		err e => {
 			c.error = "${MP.describe(t)}: ${e.message}";
@@ -195,11 +197,11 @@ ensure(c, t, timeout_s, now) {
  * An ACK comes back as a Reply with ok false; only a connection that
  * cannot be made fails.
  */
-request :: Client -> MP.Target -> i64 -> i64 -> str -> [str] -> own MP.Reply ! GError
-request(c, t, timeout_s, now, name, args) {
+request :: Client -> MP.Target -> i64<s> -> i64<us> -> str -> [str] -> own MP.Reply ! GError
+request(c, t, timeout, now, name, args) {
 	let line = MP.command_line(name, args);
 	let was_open = connected(c);
-	ensure(c, t, timeout_s, now)?;
+	ensure(c, t, timeout, now)?;
 	match exchange(c, line) {
 		ok r => return r,
 		err e => {
@@ -211,7 +213,7 @@ request(c, t, timeout_s, now, name, args) {
 		}
 	}
 	/* the old connection had gone stale: once more on a fresh one */
-	ensure(c, t, timeout_s, now)?;
+	ensure(c, t, timeout, now)?;
 	match exchange(c, line) {
 		ok r => return r,
 		err e => {
@@ -226,9 +228,9 @@ request(c, t, timeout_s, now, name, args) {
  * refresh: read the status and the current song, and the queue when its
  * version changed. A failure is kept in c.error (the panel shows it).
  */
-refresh :: Client -> MP.Target -> i64 -> i64 -> ()
-refresh(c, t, timeout_s, now) {
-	match request(c, t, timeout_s, now, "status", []) {
+refresh :: Client -> MP.Target -> i64<s> -> i64<us> -> ()
+refresh(c, t, timeout, now) {
+	match request(c, t, timeout, now, "status", []) {
 		ok r => {
 			if !r.ok {
 				c.error = r.error.dup();
@@ -246,7 +248,7 @@ refresh(c, t, timeout_s, now) {
 			return;
 		}
 	}
-	match request(c, t, timeout_s, now, "currentsong", []) {
+	match request(c, t, timeout, now, "currentsong", []) {
 		ok r => {
 			let ss = MP.songs(r);
 			if ss.len() > 0 {
@@ -260,7 +262,7 @@ refresh(c, t, timeout_s, now) {
 	}
 	let ver = (c.status["playlist"] ?? "").dup();
 	if ver != c.queue_version {
-		match request(c, t, timeout_s, now, "playlistinfo", []) {
+		match request(c, t, timeout, now, "playlistinfo", []) {
 			ok r => {
 				if r.ok {
 					c.queue = MP.songs(r);

@@ -32,6 +32,7 @@ module szzl.ui.render;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
+import szzl.core.units;
 import szzl.mpd.mpd as MPD;
 import szzl.plugin.host as PH;
 import szzl.ui.overlays.overlays as OV;
@@ -67,7 +68,7 @@ struct Layout {
 /* what a frame needs from outside the App's state */
 struct Inputs {
 	/* the monotonic clock (status messages expire) */
-	now: i64,
+	now: i64<us>,
 	/* a plugin visualizer's rows for this frame ([] for the built-in ones) */
 	vis_rows: own [str],
 }
@@ -305,7 +306,7 @@ prepare(app) {
 		fx.density = C.get_int(app.cfg, "ui.vis_particles") as f64 / 100.0;
 		/* the area's height over its width in square units (a cell is about twice as tall as wide) */
 		fx.aspect = (l.vis_h * 2) as f64 / l.w as f64;
-		app.visfx = VIS.step(fx, bands(app), VIS.slots(app.vis, l.w), now, C.get_int(app.cfg, "ui.vis_gain"), app.vis == "pop");
+		app.visfx = VIS.step(fx, bands(app), VIS.slots(app.vis, l.w), now as i64, C.get_int(app.cfg, "ui.vis_gain"), app.vis == "pop");
 	}
 	return Inputs { now = now, vis_rows = rows };
 }

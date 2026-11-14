@@ -9,6 +9,7 @@ module szzl.ui.overlays.overlays;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;
 import szzl.mpd.protocol as MP;
@@ -180,7 +181,7 @@ mpd_lines(app) {
 	var out: [str] = [];
 	for s in app.mpd.queue {
 		var d = "".dup();
-		if s.duration_ms > 0 {
+		if s.duration_ms > 0<ms> {
 			d = TR.format_ms(s.duration_ms);
 		}
 		out.push("${MP.song_line(s)}\t${d}");
@@ -277,16 +278,16 @@ pure fn mpd_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
 	/* progress */
 	let el = MP.elapsed_ms(c.status);
 	var dur = MP.duration_ms(c.status);
-	if dur <= 0 {
+	if dur <= 0<ms> {
 		dur = c.current.duration_ms;
 	}
 	var tt = "".dup();
 	if st != "stop" && st.len() > 0 {
-		tt = match dur > 0 { true => "${TR.format_ms(el)} / ${TR.format_ms(dur)}", false => TR.format_ms(el) };
+		tt = match dur > 0<ms> { true => "${TR.format_ms(el)} / ${TR.format_ms(dur)}", false => TR.format_ms(el) };
 	}
 	let barw = iw - TX.width(tt) - 1;
 	var done = 0;
-	if dur > 0 && barw > 0 {
+	if dur > 0<ms> && barw > 0 {
 		done = el * barw / dur;
 	}
 	for i in 0..barw {
@@ -295,7 +296,7 @@ pure fn mpd_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
 		if i < done {
 			ch = match uni { true => "━", false => "=" };
 			col = B.col(app, "accent");
-		} else if i == done && dur > 0 {
+		} else if i == done && dur > 0<ms> {
 			ch = match uni { true => "●", false => "o" };
 			col = B.col(app, "accent");
 		}

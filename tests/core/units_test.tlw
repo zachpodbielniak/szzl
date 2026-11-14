@@ -1,0 +1,28 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.core.units: the conversions between the time scales and how they round */
+import szzl.core.units;
+
+test "whole scales multiply up exactly" {
+	assert(ms_of_s(5<s>) == 5000<ms>);
+	assert(ms_of_s(-30<s>) == -30000<ms>);
+	assert(us_of_ms(1500<ms>) == 1500000<us>);
+	assert(us_of_s(4<s>) == 4000000<us>);
+	assert(ns_of_ms(250<ms>) == 250000000<ns>);
+}
+
+test "going down truncates toward zero, as C's division" {
+	assert(s_of_ms(1999<ms>) == 1<s>);
+	assert(s_of_ms(-1999<ms>) == -1<s>);
+	assert(ms_of_us(1999<us>) == 1<ms>);
+	assert(s_of_us(2500000<us>) == 2<s>);
+	assert(ms_of_ns(16666666<ns>) == 16<ms>);
+}
+
+test "fractional seconds round to the nearest millisecond" {
+	assert(ms_of_fs(61.25<s>) == 61250<ms>);
+	assert(ms_of_fs(0.0004<s>) == 0<ms>);
+	assert(ms_of_fs(0.0005<s>) == 1<ms>);
+	assert(ms_of_fs(-1.5<s>) == -1500<ms>);
+	assert(ms_of_fs(-0.0006<s>) == -1<ms>);
+	assert(fs_of_us(1500000<us>) == 1.5<s>);
+}

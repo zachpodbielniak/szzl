@@ -25,6 +25,7 @@ import szzl.core.events;
 import szzl.core.log as LOG;
 import szzl.core.paths as P;
 import szzl.core.sandbox as SB;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.queue;
 import szzl.library.track as TR;
@@ -72,7 +73,7 @@ struct App {
 	/* the status line: text, error or not, when it expires (monotonic us) */
 	status: own str,
 	status_error: bool,
-	status_until: i64,
+	status_until: i64<us>,
 	/* equalizer preset and visualizer in use */
 	eq_preset: own str,
 	vis: own str,
@@ -80,13 +81,13 @@ struct App {
 	visfx: own VIS.Fx,
 	/* the MPD connection and what it last said, and when the panel reads it again (monotonic us) */
 	mpd: own MPDC.Client,
-	mpd_next_poll: i64,
+	mpd_next_poll: i64<us>,
 	/* the spectrum of MPD's fifo output while following MPD, and when to try opening it again (us) */
 	mpd_tap: own ?TAP.Tap,
-	mpd_tap_retry: i64,
+	mpd_tap_retry: i64<us>,
 	/* position cache, refreshed each frame */
-	position_ms: i64,
-	duration_ms: i64,
+	position_ms: i64<ms>,
+	duration_ms: i64<ms>,
 	/* the process sandbox as main left it (szzl.core.sandbox) */
 	sandbox: own SB.Status,
 }
@@ -117,8 +118,8 @@ set_instance(a) {
 }
 
 /* a monotonic clock in microseconds */
-now_us :: () -> i64
-now_us() = GLib.get_monotonic_time()
+now_us :: () -> i64<us>
+now_us() = GLib.get_monotonic_time() as i64<us>
 
 /*
  * new: an App from a loaded configuration; nothing runs yet. The player
@@ -143,8 +144,8 @@ new(cfg) {
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
 		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
-		status = "".dup(), status_error = false, status_until = 0, eq_preset = eqp, vis = vis, visfx = VIS.new(), mpd = MPDC.new(), mpd_next_poll = 0, mpd_tap = none, mpd_tap_retry = 0,
-		position_ms = -1, duration_ms = 0, sandbox = SB.off() };
+		status = "".dup(), status_error = false, status_until = 0<us>, eq_preset = eqp, vis = vis, visfx = VIS.new(), mpd = MPDC.new(), mpd_next_poll = 0<us>, mpd_tap = none, mpd_tap_retry = 0<us>,
+		position_ms = -1<ms>, duration_ms = 0<ms>, sandbox = SB.off() };
 	for p in problems {
 		warn(app, p);
 	}
@@ -161,7 +162,7 @@ notify :: App -> str -> ()
 notify(app, msg) {
 	app.status = msg.dup();
 	app.status_error = false;
-	app.status_until = now_us() + 4000000;
+	app.status_until = now_us() + us_of_s(4<s>);
 	app.dirty = true;
 	LOG.info(msg);
 	if !app.tui {
@@ -174,7 +175,7 @@ warn :: App -> str -> ()
 warn(app, msg) {
 	app.status = msg.dup();
 	app.status_error = true;
-	app.status_until = now_us() + 8000000;
+	app.status_until = now_us() + us_of_s(8<s>);
 	app.dirty = true;
 	LOG.warning(msg);
 	if !app.tui {
@@ -247,7 +248,7 @@ play_index(app, i) {
 		}
 		none => {}
 	}
-	app.position_ms = 0;
+	app.position_ms = 0<ms>;
 	app.duration_ms = t.duration_ms;
 	if t.kind == Radio {
 		RS.remember_last(app.radio, t.uri, t.station);
@@ -271,8 +272,8 @@ next(app, auto) {
 /* the previous track, or the start of this one after 3 seconds */
 prev :: App -> ()
 prev(app) {
-	if app.position_ms > 3000 {
-		seek_to(app, 0);
+	if app.position_ms > ms_of_s(3<s>) {
+		seek_to(app, 0<ms>);
 		return;
 	}
 	let i = Q.prev(app.queue);
@@ -287,7 +288,7 @@ stop(app) {
 		some p => PE.stop(p),
 		none => {}
 	}
-	app.position_ms = -1;
+	app.position_ms = -1<ms>;
 	emit(app, StateChange { state = "stopped".dup() });
 }
 
@@ -310,21 +311,21 @@ toggle(app) {
 	emit(app, StateChange { state = state(app) });
 }
 
-/* seek to ms when the track allows it */
-seek_to :: App -> i64 -> ()
-seek_to(app, ms) {
+/* seek to `to` when the track allows it */
+seek_to :: App -> i64<ms> -> ()
+seek_to(app, to) {
 	match Q.current(app.queue) {
 		some t => {
-			if !TR.seekable(t) && app.duration_ms <= 0 {
+			if !TR.seekable(t) && app.duration_ms <= 0<ms> {
 				notify(app, "this stream cannot seek");
 				return;
 			}
 		}
 		none => return,
 	}
-	var target = ms;
-	if app.duration_ms > 0 && target > app.duration_ms {
-		target = app.duration_ms - 500;
+	var target = to;
+	if app.duration_ms > 0<ms> && target > app.duration_ms {
+		target = app.duration_ms - 500<ms>;
 	}
 	match app.player {
 		some p => {
@@ -338,13 +339,13 @@ seek_to(app, ms) {
 }
 
 /* move by delta seconds */
-seek_by :: App -> i64 -> ()
-seek_by(app, secs) {
+seek_by :: App -> i64<s> -> ()
+seek_by(app, delta) {
 	var from = app.position_ms;
-	if from < 0 {
-		from = 0;
+	if from < 0<ms> {
+		from = 0<ms>;
 	}
-	seek_to(app, from + secs * 1000);
+	seek_to(app, from + ms_of_s(delta));
 }
 
 set_volume :: App -> i64 -> ()
@@ -473,7 +474,7 @@ on_bus(app, m) {
 		if pct < 100 {
 			app.status = "buffering ${pct}%";
 			app.status_error = false;
-			app.status_until = now_us() + 1000000;
+			app.status_until = now_us() + us_of_s(1<s>);
 			app.dirty = true;
 		}
 	}

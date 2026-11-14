@@ -13,6 +13,7 @@ import szzl.core.app as A;
 import szzl.core.events as EV;
 import szzl.core.events;
 import szzl.core.paths as P;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.scan as SCAN;
 import szzl.library.track as TR;
@@ -72,7 +73,7 @@ pure fn all_rows(app: A.App, view: str) -> own [Row] {
 			var d = "".dup();
 			if t.kind == Radio {
 				d = "radio".dup();
-			} else if t.duration_ms > 0 {
+			} else if t.duration_ms > 0<ms> {
 				d = TR.format_ms(t.duration_ms);
 			}
 			var r = row(TR.display(t), d, i);

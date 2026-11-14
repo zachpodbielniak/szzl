@@ -4,13 +4,14 @@ import szzl.playlist.m3u as M3U;
 import szzl.playlist.pls as PLS;
 import szzl.playlist.yaml_playlist as YP;
 import szzl.library.track as TR;
+import szzl.core.units;
 
 test "extended m3u gives titles, artists, durations and resolves paths" {
 	let ts = M3U.parse("#EXTM3U\n#EXTINF:245,Miles Davis - So What\nkob/01.flac\n\n# comment\nhttp://s.example/live\n", "/music");
 	assert(ts.len() == 2);
 	assert(ts[0].artist == "Miles Davis");
 	assert(ts[0].title == "So What");
-	assert(ts[0].duration_ms == 245000);
+	assert(ts[0].duration_ms == 245000<ms>);
 	assert(ts[0].uri == "file:///music/kob/01.flac");
 	assert(ts[1].uri == "http://s.example/live");
 }

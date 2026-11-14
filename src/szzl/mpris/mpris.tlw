@@ -11,6 +11,7 @@ module szzl.mpris.mpris;
 
 import szzl.config.config as C;
 import szzl.core.app as A;
+import szzl.core.units;
 import szzl.library.queue as Q;
 import szzl.library.queue;
 import szzl.library.track as TR;
@@ -43,7 +44,8 @@ status(app) {
 	m["Shuffle"] = "${app.queue.nav.shuffle}";
 	let v = A.volume(app) as f64 / 100.0;
 	m["Volume"] = "${v:.3f}";
-	m["Position"] = "${app.position_ms * 1000}";
+	/* MPRIS counts microseconds */
+	m["Position"] = "${us_of_ms(app.position_ms)}";
 	let n = Q.len(app.queue);
 	m["CanGoNext"] = "${n > 0}";
 	m["CanGoPrevious"] = "${n > 0}";
@@ -61,10 +63,10 @@ status(app) {
 			m["album"] = t.album.dup();
 			m["url"] = t.uri.dup();
 			var len = t.duration_ms;
-			if app.duration_ms > 0 {
+			if app.duration_ms > 0<ms> {
 				len = app.duration_ms;
 			}
-			m["length"] = "${len * 1000}";
+			m["length"] = "${us_of_ms(len)}";
 		}
 		none => {
 			m["CanSeek"] = "false".dup();
@@ -84,8 +86,8 @@ call(app, method, arg) {
 		"PlayPause" => A.run(app, "player.toggle", []),
 		"Stop" => A.run(app, "player.stop", []),
 		"Quit" => A.run(app, "app.quit", []),
-		"Seek" => A.run(app, "player.seek", ["${(arg.parse_i64() ?? 0) / 1000000}".dup()]),
-		"SetPosition" => A.run(app, "player.seek_to", ["${(arg.parse_i64() ?? 0) / 1000000}".dup()]),
+		"Seek" => A.run(app, "player.seek", ["${s_of_us((arg.parse_i64() ?? 0) as i64<us>)}".dup()]),
+		"SetPosition" => A.run(app, "player.seek_to", ["${s_of_us((arg.parse_i64() ?? 0) as i64<us>)}".dup()]),
 		"OpenUri" => A.run(app, "queue.play_uri", [arg.dup()]),
 		"Set:Volume" => A.run(app, "volume.set", ["${((arg.parse_f64() ?? 0.0) * 100.0) as i64}".dup()]),
 		"Set:Shuffle" => A.run(app, "playback.shuffle", [match arg == "true" { true => "on".dup(), false => "off".dup() }]),
@@ -123,9 +125,9 @@ changed(app, event) {
 		return;
 	}
 	if event == "playback.seek" {
-		let us = app.position_ms * 1000;
-		inline c (us) -> () {
-			szzl_mpris_emit_seeked(us);
+		let at = us_of_ms(app.position_ms) as i64;
+		inline c (at) -> () {
+			szzl_mpris_emit_seeked(at);
 		};
 		return;
 	}
