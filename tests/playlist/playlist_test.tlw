@@ -63,3 +63,23 @@ test "playlist detection by extension" {
 	assert(YP.is_playlist("b.pls"));
 	assert(!YP.is_playlist("c.flac"));
 }
+
+test "a line break in a title or URI does not add an entry to a saved m3u or pls" {
+	var ts: [TR.Track] = [];
+	ts.push(TR.radio("http://a.example/live", "Late\nhttp://evil.example/x"));
+	var t2 = TR.radio("http://b.example/x\r\n#EXTINF:1,y", "B");
+	t2.artist = "C\rD".dup();
+	ts.push(t2);
+	let m = M3U.parse(M3U.write(ts), "/");
+	assert(m.len() == 2);
+	assert(m[0].uri == "http://a.example/live");
+	assert(m[0].title == "Late http://evil.example/x");
+	assert(m[1].uri == "http://b.example/x%0D%0A#EXTINF:1,y");
+	let p = PLS.parse(PLS.write(ts), "/");
+	assert(p.len() == 2);
+	assert(p[0].uri == "http://a.example/live");
+	assert(p[1].uri == "http://b.example/x%0D%0A#EXTINF:1,y");
+	var evil: [TR.Track] = [];
+	evil.push(TR.radio("http://a.example/live", "A\nFile2=http://evil.example/x"));
+	assert(PLS.parse(PLS.write(evil), "/").len() == 1);
+}

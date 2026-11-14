@@ -37,6 +37,14 @@ to_uri_in(p, cwd) {
 	return U.file_uri(U.absolute(p, cwd));
 }
 
+/* s on one line: line breaks become spaces (a title or name written as one line of a playlist) */
+pure one_line :: str -> own str
+one_line(s) = s.replace("\r", " ").replace("\n", " ")
+
+/* a URI on one line: line breaks percent-encoded (%0D, %0A), as a URI writes them */
+pure uri_line :: str -> own str
+uri_line(u) = u.replace("\r", "%0D").replace("\n", "%0A")
+
 /* a path or URL -> a playable URI, relative paths against the working directory */
 to_uri :: str -> own str
 to_uri(p) = to_uri_in(p, GLib.get_current_dir())

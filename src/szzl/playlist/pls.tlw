@@ -75,7 +75,7 @@ parse(text, base) {
 	return out;
 }
 
-/* PLS text for tracks */
+/* PLS text for tracks: one line per field, so a line break in a title or URI cannot add a key of its own */
 pure write :: [TR.Track] -> own str
 write(tracks) {
 	let b = buf_new();
@@ -86,7 +86,7 @@ write(tracks) {
 		if t.duration_ms > 0 {
 			secs = t.duration_ms / 1000;
 		}
-		b.push("File${n}=${t.uri}\nTitle${n}=${TR.display(t)}\nLength${n}=${secs}\n");
+		b.push("File${n}=${TR.uri_line(t.uri)}\nTitle${n}=${TR.one_line(TR.display(t))}\nLength${n}=${secs}\n");
 	}
 	b.push("NumberOfEntries=${tracks.len()}\nVersion=2\n");
 	return b.take();
