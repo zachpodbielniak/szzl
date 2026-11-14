@@ -13,7 +13,6 @@ module szzl.plugin.api;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.events as EV;
-import szzl.core.events;
 import szzl.core.log as LOG;
 import szzl.library.queue as Q;
 import szzl.library.track as TR;

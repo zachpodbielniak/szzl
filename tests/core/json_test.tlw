@@ -1,7 +1,6 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.core.json: the pure JSON parser, writer and accessors */
 import szzl.core.json as J;
-import szzl.core.json;
 
 test "scalars, arrays and objects parse" {
 	let j = J.parse(" {\"a\": [1, 2.5, \"x\", true, null], \"b\": {\"c\": \"d\"}, \"n\": -3e2} ")?;
@@ -77,8 +76,8 @@ test "write is parse's inverse" {
 	var ks: [str] = [];
 	ks.push("a \"q\"".dup());
 	ks.push("n".dup());
-	var vs: [Json] = [];
-	var items: [Json] = [];
+	var vs: [J.Json] = [];
+	var items: [J.Json] = [];
 	items.push(Num { n = 0.1 });
 	items.push(Bool { b = true });
 	items.push(Null);
