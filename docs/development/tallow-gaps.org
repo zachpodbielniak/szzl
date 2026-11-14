@@ -41,7 +41,6 @@ Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Clo
 
 ** Still open
 Found while adopting scaled units and contracts (tallow 0.34.0 and 0.35.0; none needs C):
-- =tallow fuzz= drops a parameter's unit :: the harness declares each drawn argument with the parameter's number type but not its unit, so a contracted function over =i64<ms>= does not build (E1102 in the generated harness): =unit ms; pure fn half(t: i64<ms>) -> i64<ms> ensures result <= t || t < 0<ms> = t / 2= fails with "argument =t= of =half=: expected =i64<ms>=, found =i64=". szzl leaves =src/szzl/core/units.tlw= out of =FUZZ_SRCS= (=FUZZ_UNFUZZABLE=), calls its truncating conversions from =tests/fuzz/units_fuzz.tlw= with =n as i64<ms>=, and =make verify= proves them.
 
 Found while adding Tallow plugins (tallow 0.23, libtallow-suet's host bindings):
 - Re-entering a plugin is BUSY :: a host function cannot call into the =TallowSuet= running it (documented). Events a plugin causes during its own call are therefore queued by szzl and delivered after it (=szzl.plugin.suet.host.drain=); its own commands, visualizers and sources fail with an error then. Not a workaround of a bug: a design limit of libtallow-suet 0.23.
@@ -55,6 +54,9 @@ Older:
 - GIR floating references :: see =parse_bin= above.
 
 ** Closed
+Closed by tallow 0.35.2 (szzl's workaround removed in 0.2.8):
+- =tallow fuzz= dropped a parameter's unit :: the harness passed a plain number to an =i64<ms>= parameter (E1102), so =src/szzl/core/units.tlw= was left out of =FUZZ_SRCS= (=FUZZ_UNFUZZABLE=). 0.35.2 gives each drawn argument its unit and reads =requires t >= 0<ms>= as a bound; =make fuzz= now fuzzes =szzl.core.units= directly. =tests/fuzz/units_fuzz.tlw= stays as a property over the conversions, and =make verify= still proves them.
+
 Closed by tallow 0.34.0 and 0.35.0 (szzl's workarounds removed in this round):
 - =tallow dap= took no C include directories :: only =-I= and =--std=, so the adapter found =extern include "szzl-ipc.h"= through =CPATH= in its environment. 0.34's =tallow dap= takes =--c-include=, =--pkg=, =--cflags= and =--libs= (and a launch the keys =include=, =uses=, =cflags=, =libs=); the dape configuration in [[file:debugging.org][debugging]] passes =--c-include src/c=.
 - A length was bounded only by =requires= :: tallow fuzz drew an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hung or ran out of memory on 2^62 unless a =requires= bounded it. 0.34 grows inputs over a run and keeps an open count within =--max-int= (a million). szzl's bounds were real limits all along (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and stay; their comments no longer give the fuzzer as a reason, and =reshuffled= keeps its callers' contracts only so the order is not walked twice per call. A random =Nav= still almost never passes =nav_ok=, which is why the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
