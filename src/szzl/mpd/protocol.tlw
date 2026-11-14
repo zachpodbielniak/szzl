@@ -46,7 +46,12 @@ let DEFAULT_PORT = 6600;
 
 /* ---- commands ---- */
 
-/* an argument as MPD reads it: in double quotes, with " and \ escaped */
+/*
+ * an argument as MPD reads it: in double quotes, with " and \ escaped.
+ * MPD reads a command per line and has no escape for a line break, so
+ * one in an argument is sent as a space: otherwise the rest of the
+ * argument would arrive as a command of its own.
+ */
 pure quote :: str -> own str
 quote(s) {
 	let b = buf_new();
@@ -56,7 +61,11 @@ quote(s) {
 		if c == "\"" || c == "\\" {
 			b.push("\\");
 		}
-		b.push(c);
+		if c == "\n" || c == "\r" {
+			b.push(" ");
+		} else {
+			b.push(c);
+		}
 	}
 	b.push("\"");
 	return b.take();

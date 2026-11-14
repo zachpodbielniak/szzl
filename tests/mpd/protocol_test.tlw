@@ -91,3 +91,8 @@ test "a huge volume step clamps instead of overflowing" {
 	assert(MP.volume_after(50, "+-9223372036854775808") == 0);
 	assert(MP.volume_after(50, "--9223372036854775808") == 100);
 }
+
+test "a line break in an argument cannot start a second MPD command" {
+	assert(MP.quote("a\nclear") == "\"a clear\"");
+	assert(MP.command_line("add", ["x\r\nclear\n".dup()]) == "add \"x  clear \"\n");
+}

@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage mpd
 #+created: 2026-11-13T00:00:00-0500
-#+updated: 2026-11-13T00:00:00-0500
+#+updated: 2026-11-13T12:00:00-0500
 #+version: 0.2.3
 
 * Overview
@@ -79,5 +79,6 @@ szzl opens the pipe read-write, so it never waits for MPD to open it and never s
 
 * Limits
 - Browsing MPD's library from the panel is not there yet; add songs with =mpd.add <uri>= (paths relative to MPD's music directory) or another MPD client.
+- MPD reads one command per line and has no escape for a line break, so szzl sends a line break inside an argument (=mpd.add=, a password) as a space; it can never start a second command.
 
 Back to [[file:00_index.org][Usage]].
