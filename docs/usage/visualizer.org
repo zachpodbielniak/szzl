@@ -24,7 +24,7 @@ While szzl follows MPD ([[file:mpd.org::*The visualizer for MPD][MPD]]), the ban
 =v= (=vis.next=) cycles through the built-in modes then the plugin ones; =vis.set NAME= picks one; =ui.visualizer= sets the start mode. In ASCII mode (=ui.unicode: false=) bars become =#=, caps =-= and sparks =* o .=.
 
 * Motion
-The built-in modes do not draw the raw bands: an =Fx= value kept in the App carries the motion from one frame to the next, and =VIS.step= (a pure function of the last =Fx=, the bands and the clock) moves it on before each frame.
+The built-in modes do not draw the raw bands: an =Fx= value kept in the App carries the motion from one frame to the next, and =VIS.step= (a pure function of the last =Fx=, the bands and the clock) moves it on before each frame. The motion is written with units of measure (=szzl.core.units=): the step is in seconds, velocities in heights a second (=f64<1/s>=) and gravity and spring stiffness in =f64<1/s^2>=, so tallow checks the physics' dimensions ([[file:../architecture/decisions.org::#units][decisions]]).
 - Springs :: each bar is a damped spring pulled toward its band (stiffness 560, damping ratio about 0.45): it shoots up at once, overshoots a little and settles, which gives bars their snap. Several sub-steps per frame keep it steady at low frame rates.
 - Peak caps :: a cap rides on top of its bar and is thrown upward by the bar's speed when the bar pushes it, then falls with gravity until it lands on the bar again (=ui.vis_peaks=).
 - Automatic level :: levels are divided by the loudest recent one (falling slowly, never below 0.35), so quiet recordings fill the space as loud ones do; =ui.vis_gain= scales the bands before that. A slight curve (power 1.25) widens the gap between loud and quiet.

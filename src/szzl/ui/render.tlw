@@ -306,7 +306,7 @@ prepare(app) {
 		fx.density = C.get_int(app.cfg, "ui.vis_particles") as f64 / 100.0;
 		/* the area's height over its width in square units (a cell is about twice as tall as wide) */
 		fx.aspect = (l.vis_h * 2) as f64 / l.w as f64;
-		app.visfx = VIS.step(fx, bands(app), VIS.slots(app.vis, l.w), now as i64, C.get_int(app.cfg, "ui.vis_gain"), app.vis == "pop");
+		app.visfx = VIS.step(fx, bands(app), VIS.slots(app.vis, l.w), now, C.get_int(app.cfg, "ui.vis_gain"), app.vis == "pop");
 	}
 	return Inputs { now = now, vis_rows = rows };
 }
