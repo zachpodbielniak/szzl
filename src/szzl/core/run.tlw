@@ -160,7 +160,7 @@ pure fn interval(app: A.App) -> i64<ms> {
 	if fps > 120 {
 		fps = 120;
 	}
-	return ms_of_s(1<s>) / fps;
+	return 1<s>.to<ms>() / fps;
 }
 
 /* the daemon's tick: MPRIS and IPC position updates, the status line */

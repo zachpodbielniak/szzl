@@ -66,7 +66,7 @@ parse(text, base) {
 				}
 				let len = lengths[n] ?? -1;
 				if len > 0 {
-					t.duration_ms = ms_of_s(len as i64<s>);
+					t.duration_ms = (len as i64<s>).to<ms>();
 				}
 				out.push(t);
 			}

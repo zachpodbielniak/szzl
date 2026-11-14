@@ -53,9 +53,9 @@ poll(app) {
 	}
 	if app.mpd.error.len() > 0 && app.ui.overlay != "mpd" {
 		/* following in the background: do not knock on a closed door every half second */
-		every = ms_of_s(10<s>);
+		every = 10<s>.to<ms>();
 	}
-	app.mpd_next_poll = now + us_of_ms(every);
+	app.mpd_next_poll = now + every.to<us>();
 	app.dirty = true;
 }
 

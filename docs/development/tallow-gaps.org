@@ -3,11 +3,11 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development tallow
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-14T12:00:00-0500
+#+updated: 2026-11-14T18:00:00-0500
 #+version: 0.2.0
 
 * Overview
-szzl is Tallow except where Tallow (0.33.1, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
+szzl is Tallow except where Tallow (0.35.0, =TALLOW_MIN=) cannot express something yet. The rule (=AGENTS.md=): a compiler gap is fixed in tallow when practical (the Lua host was: tallow 0.16 added =tallow.lua=, =inline lua in= and =@lua= for szzl); otherwise the C stays small, is listed here, and leaves decisions to Tallow code. Each entry says why and what would remove it.
 
 * C helper headers (src/c)
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
@@ -40,8 +40,8 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 Found while writing szzl and moving it to tallow 0.22; reported for tallow. "Closed" entries are kept for the record.
 
 ** Still open
-Found while adopting units of measure (tallow 0.30, then =TALLOW_MIN= 0.32.1; none needs C):
-- No unit-polymorphic helpers :: a generic =fn clamp(v: f64<u>, ...)= cannot be written yet (documented as not yet), so a time is clamped as a plain number and given its unit back: =clamp(dt as f64, 0.001, 0.1) * 1.0<s>= in =VIS.step=.
+Found while adopting scaled units and contracts (tallow 0.34.0 and 0.35.0; none needs C):
+- =tallow fuzz= drops a parameter's unit :: the harness declares each drawn argument with the parameter's number type but not its unit, so a contracted function over =i64<ms>= does not build (E1102 in the generated harness): =unit ms; pure fn half(t: i64<ms>) -> i64<ms> ensures result <= t || t < 0<ms> = t / 2= fails with "argument =t= of =half=: expected =i64<ms>=, found =i64=". szzl leaves =src/szzl/core/units.tlw= out of =FUZZ_SRCS= (=FUZZ_UNFUZZABLE=), calls its truncating conversions from =tests/fuzz/units_fuzz.tlw= with =n as i64<ms>=, and =make verify= proves them.
 
 Found while adding contracts and `tallow fuzz` (tallow 0.32.1):
 - A length is bounded only by =requires= :: tallow fuzz draws an =i64= count anywhere in its range, so a function that allocates or loops n times (=Q.reshuffled=, =TX.pad=) hangs or runs out of memory on 2^62 unless a =requires= bounds it. szzl bounds them by real limits (=Q.MAX_TRACKS=, =TX.MAX_CELLS=) and puts =reshuffled='s clauses on =with_shuffle=; a random =Nav= almost never passes =nav_ok=, so the queue's rules are fuzzed through =tests/fuzz/queue_fuzz.tlw=.
@@ -59,6 +59,10 @@ Older:
 - GIR floating references :: see =parse_bin= above.
 
 ** Closed
+Closed by tallow 0.35.0 (szzl's workaround removed in this round):
+- No unit-polymorphic helpers :: a generic =fn clamp(v: f64<u>, ...)= could not be written, so =VIS.step= clamped its step as a plain number and gave it its unit back: =clamp(dt as f64, 0.001, 0.1) * 1.0<s>= (and a cap's fling likewise in =1/s=). 0.35's unit variables make the visualizer's =clamp<unit u>= one function over every unit: =clamp(dt, 0.001<s>, 0.1<s>)=.
+- No scale factors :: =ms=, =us=, =ns= and =s= were four base units with eleven conversion functions in =szzl.core.units=. 0.35's scaled units declare =ms=, =us= and =ns= as =1/1000=, =1/1000000= and =1/1000000000 * s=; exact conversions are =x.to<U>()= and only the truncating and rounding ones remain functions ([[file:../architecture/decisions.org::#units][decisions]]).
+
 Closed by tallow 0.25.2, 0.32.1 and 0.33.1 (szzl's workarounds removed in 0.2.6):
 - Calling a function value held in a field :: =s.f(1)= and =(s.f)(1)= were E0308 for =struct S { f: fn(i64) -> i64 }=; fixed in tallow 0.25.2 (both forms call the field, on the C backend and suet). =tests/fixtures/tallow/tlw_closure.tlw= now calls =st.step(st.n)= directly instead of binding the field first.
 - Qualified sum variants :: =EV.TrackChange { … }= / =J.Arr { … }= were E0306, so szzl imported modules both aliased and plain (=import szzl.core.events as EV; import szzl.core.events;=) and wrote variants unqualified. 0.32.1 resolves a variant through an alias or module path in constructors, patterns and =is=. The plain imports turned out to be unnecessary anyway: tallow resolves a bare variant from its expected type (=emit(app, TrackChange { .. })=, a =match= arm), so the 22 duplicate plain imports are gone and the variants stay unqualified where the type is clear; the one place that named a type through a plain import says =[J.Json]=.

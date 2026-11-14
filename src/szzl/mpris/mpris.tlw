@@ -43,7 +43,7 @@ status(app) {
 	let v = A.volume(app) as f64 / 100.0;
 	m["Volume"] = "${v:.3f}";
 	/* MPRIS counts microseconds */
-	m["Position"] = "${us_of_ms(app.position_ms)}";
+	m["Position"] = "${app.position_ms.to<us>()}";
 	let n = Q.len(app.queue);
 	m["CanGoNext"] = "${n > 0}";
 	m["CanGoPrevious"] = "${n > 0}";
@@ -64,7 +64,7 @@ status(app) {
 			if app.duration_ms > 0<ms> {
 				len = app.duration_ms;
 			}
-			m["length"] = "${us_of_ms(len)}";
+			m["length"] = "${len.to<us>()}";
 		}
 		none => {
 			m["CanSeek"] = "false".dup();
@@ -76,7 +76,7 @@ status(app) {
 /* an MPRIS time (microseconds as text) as the seconds, with their fraction, that seek commands read */
 pure seconds_text :: str -> own str
 seconds_text(arg) {
-	let t = fs_of_us((arg.parse_i64() ?? 0) as i64<us>) as f64;
+	let t = ((arg.parse_i64() ?? 0) as f64<us>).to<s>() as f64;
 	return "${t:.6f}";
 }
 
@@ -130,7 +130,7 @@ changed(app, event) {
 		return;
 	}
 	if event == "playback.seek" {
-		let at = us_of_ms(app.position_ms) as i64;
+		let at = app.position_ms.to<us>() as i64;
 		inline c (at) -> () {
 			szzl_mpris_emit_seeked(at);
 		};

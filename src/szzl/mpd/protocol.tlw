@@ -185,7 +185,7 @@ pure fn song_field(s: Song, k: str, v: str) {
 	} else if k == "duration" {
 		s.duration_ms = seconds_ms(v);
 	} else if k == "Time" && s.duration_ms == 0<ms> {
-		s.duration_ms = ms_of_s((v.parse_i64() ?? 0) as i64<s>);
+		s.duration_ms = ((v.parse_i64() ?? 0) as i64<s>).to<ms>();
 	}
 }
 
