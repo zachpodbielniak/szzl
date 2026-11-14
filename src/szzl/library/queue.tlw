@@ -236,9 +236,8 @@ after_add(x, i, n) {
 	if !x.shuffle {
 		return x;
 	}
-	/* the order holds the n - 1 tracks before this one (nav_ok) */
-	let ahead = (n - 1) - (x.order_pos + 1);
-	var at = n - 1;
+	let ahead = x.order.len() - (x.order_pos + 1);
+	var at = x.order.len();
 	if ahead > 0 {
 		x.seed = lcg(x.seed);
 		at = x.order_pos + 1 + (x.seed >> 8) % (ahead + 1);
@@ -250,7 +249,7 @@ after_add(x, i, n) {
 		}
 		order.push(o);
 	}
-	if at >= n - 1 {
+	if at >= x.order.len() {
 		order.push(i);
 	}
 	x.order = order;
