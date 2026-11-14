@@ -45,3 +45,11 @@ test "quote escapes and round trips" {
 	assert(Y.key("plain-key_1") == "plain-key_1");
 	assert(Y.key("needs space") == "\"needs space\"");
 }
+
+test "quote escapes control characters, so a saved name always reads back" {
+	for s in ["a\rb", "bell\x07", "del\x7f", "esc\x1b[0m", "\x01\x1f", "tab\tnl\n", "\r\n"] {
+		let m = Y.flatten_text("k: ${Y.quote(s)}\n")?;
+		assert((m["k"] ?? "<missing>") == s);
+	}
+	assert(Y.quote("a\rb\x7f") == "\"a\\rb\\x7f\"");
+}
