@@ -82,3 +82,12 @@ test "where MPD is: config first, then MPD_HOST / MPD_PORT, then localhost:6600"
 	let a = MP.target("", 0, "", "@mpd", "x", "/home/u");
 	assert(a.host == "@mpd" && a.port == 6600);
 }
+
+test "a huge volume step clamps instead of overflowing" {
+	assert(MP.volume_after(50, "+9223372036854775807") == 100);
+	assert(MP.volume_after(50, "-9223372036854775807") == 0);
+	assert(MP.volume_after(9223372036854775807, "+1") == 100);
+	assert(MP.volume_after(-9223372036854775807, "-2") == 0);
+	assert(MP.volume_after(50, "+-9223372036854775808") == 0);
+	assert(MP.volume_after(50, "--9223372036854775808") == 100);
+}

@@ -243,32 +243,47 @@ duration_ms(st) = seconds_ms(st["duration"] ?? "0")
 pure song_pos :: {str: str} -> i64
 song_pos(st) = (st["song"] ?? "-1").parse_i64() ?? -1
 
+/* v clamped to MPD's volume range 0..100 */
+pure fn clamp_volume(v: i64) -> i64 {
+	if v < 0 {
+		return 0;
+	}
+	if v > 100 {
+		return 100;
+	}
+	return v;
+}
+
+/* a volume step clamped to -100..100: no step goes further, and adding it cannot overflow */
+pure fn clamp_step(n: i64) -> i64 {
+	if n < -100 {
+		return -100;
+	}
+	if n > 100 {
+		return 100;
+	}
+	return n;
+}
+
 /*
  * the volume after an argument: "+5" and "-5" move from cur, "40" sets;
- * the result is clamped to 0..100 (-1 when the argument is not a number)
+ * the result is clamped to 0..100 (-1 when the argument is not a number).
+ * cur and a step are clamped before they are added, so no argument
+ * overflows ("+9223372036854775807" is 100, not a wrapped 0).
  */
 pure volume_after :: i64 -> str -> i64
 volume_after(cur, arg) {
-	var v = -1;
+	let c = clamp_volume(cur);
 	if arg.starts_with("+") {
-		v = cur + (arg[1..].parse_i64() ?? 0);
-	} else if arg.starts_with("-") {
-		v = cur - (arg[1..].parse_i64() ?? 0);
-	} else {
-		match arg.parse_i64() {
-			some n => {
-				v = n;
-			}
-			none => return -1,
-		}
+		return clamp_volume(c + clamp_step(arg[1..].parse_i64() ?? 0));
 	}
-	if v < 0 {
-		v = 0;
+	if arg.starts_with("-") {
+		return clamp_volume(c - clamp_step(arg[1..].parse_i64() ?? 0));
 	}
-	if v > 100 {
-		v = 100;
+	match arg.parse_i64() {
+		some n => return clamp_volume(n),
+		none => return -1,
 	}
-	return v;
 }
 
 /* ---- where MPD is ---- */
