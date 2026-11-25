@@ -303,6 +303,8 @@ prepare(app) {
 		fx.show_peaks = C.get_bool(app.cfg, "ui.vis_peaks");
 		fx.show_sparks = C.get_bool(app.cfg, "ui.vis_sparks");
 		fx.show_flash = C.get_bool(app.cfg, "ui.vis_flash");
+		fx.show_glow = C.get_bool(app.cfg, "ui.vis_glow");
+		fx.show_shake = C.get_bool(app.cfg, "ui.vis_shake");
 		fx.density = C.get_int(app.cfg, "ui.vis_particles") as f64 / 100.0;
 		/* the area's height over its width in square units (a cell is about twice as tall as wide) */
 		fx.aspect = (l.vis_h * 2) as f64 / l.w as f64;

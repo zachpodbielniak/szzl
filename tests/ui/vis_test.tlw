@@ -209,3 +209,69 @@ test "particles fly off outward at an angle and arc down under gravity" {
 	}
 	assert(alive > 0 && falling * 2 > alive);
 }
+
+test "a kick lights the bass end, sends a shockwave outward and shakes pop" {
+	var fx = VIS.new();
+	fx.aspect = 0.4;
+	fx = run(fx, bands(0.15), 20, 60);
+	assert(fx.waves.len() == 0);
+	fx = run(fx, bands(0.95), 20, 1);
+	assert(fx.glow > 0.3);
+	assert(fx.shake > 0.3);
+	assert(fx.waves.len() > 0);
+	let r0 = fx.waves[0].r;
+	fx = run(fx, bands(0.95), 20, 6);
+	assert(fx.waves[0].r > r0);
+	/* the shake never goes past a column */
+	for _ in 0..30 {
+		fx = run(fx, bands(0.95), 20, 1);
+		let d = VIS.shake_dx(fx);
+		assert(d >= -1 && d <= 1);
+	}
+	/* the bloom sits on the bass end: the floor's centre is lit more than a top corner */
+	var near = 0.0;
+	var far = 0.0;
+	match VIS.glow_at(fx, 0.5, 0.05, true) {
+		(kb, _) => { near = kb; }
+	}
+	match VIS.glow_at(fx, 0.02, 0.95, true) {
+		(kb, _) => { far = kb; }
+	}
+	assert(near > far);
+	/* nothing is lit, waved or shaken without glow and shake asked for */
+	var calm = run(VIS.new(), bands(0.15), 20, 60);
+	calm.show_glow = false;
+	calm.show_shake = false;
+	calm = run(calm, bands(0.95), 20, 4);
+	assert(calm.waves.len() == 0 && VIS.shake_dx(calm) == 0);
+}
+
+test "the light tints the background on a beat and leaves it alone at rest or transparent" {
+	let th = TH.builtin();
+	let base = TH.color(th, "base");
+	var fx = run(VIS.new(), bands(0.15), VIS.slots("pop", 60), 60);
+	fx = run(fx, bands(0.95), VIS.slots("pop", 60), 3);
+	var f = SC.blank(60, 12, true, -1, base);
+	f = VIS.draw(f, th, "pop", fx, 0, 0, 60, 12, base);
+	var lit = 0;
+	for b in f.bg {
+		if b != base {
+			lit += 1;
+		}
+	}
+	assert(lit > 0);
+	/* a transparent background stays transparent */
+	var t = SC.blank(60, 12, true, -1, -1);
+	t = VIS.draw(t, th, "pop", fx, 0, 0, 60, 12, -1);
+	for b in t.bg {
+		assert(b == -1);
+	}
+	/* after the music stops and everything settles, nothing is lit */
+	var rest = run(fx, [], VIS.slots("pop", 60), 600);
+	assert(!VIS.busy(rest));
+	var g = SC.blank(60, 12, true, -1, base);
+	g = VIS.draw(g, th, "pop", rest, 0, 0, 60, 12, base);
+	for b in g.bg {
+		assert(b == base);
+	}
+}

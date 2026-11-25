@@ -48,6 +48,8 @@ keys() {
 	ks.push(k("ui.vis_sparks", "bool", "true", "throw sparks off the bars on a beat, a firework burst on strong kicks (pop) and twinkling stars"));
 	ks.push(k("ui.vis_particles", "int", "100", "how many embers, bursts and stars, in percent (0: none, 300: lots)"));
 	ks.push(k("ui.vis_flash", "bool", "true", "brighten and shift the colours on a beat (pop, bars, mirror)"));
+	ks.push(k("ui.vis_glow", "bool", "true", "light the visualizer's background: a glow that breathes with the music and shockwave rings on kicks (pop, bars, mirror, wave, dots)"));
+	ks.push(k("ui.vis_shake", "bool", "true", "shake pop's bars sideways by a column on hard kicks"));
 	ks.push(k("ui.vis_gain", "int", "100", "visualizer gain in percent, before the automatic level (25-400)"));
 	ks.push(k("ui.vis_rows", "size", "25%", "height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half"));
 	ks.push(k("ui.fps", "int", "60", "frames per second while playing (redraws are skipped when nothing changed)"));

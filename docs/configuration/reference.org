@@ -260,6 +260,32 @@ ui:
   vis_flash: false
 #+end_src
 
+*** ui.vis_glow
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.9
+
+Light the visualizer's background: a bloom on the bass end that breathes with the loudness and flares on every beat, and shockwave rings that sweep the whole area on kicks, lighting up the bars and particles they cross. With a transparent theme the background stays untouched and only the rings light what is drawn. Off saves a repaint of the area's backgrounds every frame (slow terminals, SSH).
+
+#+begin_src yaml
+ui:
+  vis_glow: false
+#+end_src
+
+*** ui.vis_shake
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true= or =false=
+- Since :: 0.2.9
+
+Shake =pop='s bars sideways by a column for a moment on hard kicks.
+
+#+begin_src yaml
+ui:
+  vis_shake: false
+#+end_src
+
 *** ui.vis_gain
 - Type :: =int=
 - Default :: =100=
