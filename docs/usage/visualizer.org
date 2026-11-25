@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage visualizer
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T00:00:00-0500
-#+version: 0.2.3
+#+updated: 2026-11-25T00:00:00-0500
+#+version: 0.2.9
 
 * Overview
 GStreamer's =spectrum= element in the audio filter posts 64 band magnitudes about 60 times a second (=interval= 16.7 ms, threshold -70 dB). szzl scales them to 0..1 and draws them across the visualizer area (=src/szzl/ui/vis/vis.tlw=). Because most of the energy is in the low bands, columns map to bands on a logarithmic scale over the lower three quarters of the spectrum; a column takes the loudest band it covers.
@@ -30,6 +30,7 @@ The built-in modes do not draw the raw bands: an =Fx= value kept in the App carr
 - Automatic level :: levels are divided by the loudest recent one (falling slowly, never below 0.35), so quiet recordings fill the space as loud ones do; =ui.vis_gain= scales the bands before that. A slight curve (power 1.25) widens the gap between loud and quiet.
 - Beats :: when the bass energy (the lowest six bands) jumps well above its running average, at most about seven times a second, it is a beat: the lowest bars get a kick upward, the colours brighten toward white and the gradient shifts along (=ui.vis_flash=), and =pop= throws sparks off the tallest bars (=ui.vis_sparks=). The flash fades in about a sixth of a second.
 - Particles :: four kinds fly over the bars ([[*Particles][below]]).
+- Light :: a bloom, shockwaves, hot tips and a shake ([[*Light][below]]).
 - Settling :: after the music stops the bars fall, the caps drop and the sparks fade before the visualizer goes blank; frames are drawn until everything is at rest.
 
 The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung above the bars, beats, sparks, settling, purity).
@@ -43,10 +44,18 @@ The motion is tested as values in =tests/ui/vis_test.tlw= (overshoot, caps flung
 | star | always, at fixed places (=ui.vis_sparks=) | twinkles, flares on beats | single faint braille dots |
 Sparks and embers leave their bar tilted away from the centre: about 12° from vertical in the middle, up to 60° (sparks) or 70° (embers) at the edges, with ±11° of wobble, so the screen sprays outward like a fountain and everything comes back down. The angle is the one seen on screen: sideways speed is scaled by the area's height over its width. Braille gives each cell 2x4 dots, so particles move smoothly between rows and columns; a particle's trail runs a few frames behind it, so fast ones streak. They draw only in empty cells, never inside a bar or in the gaps between bars, and the spark heads sit in front. =ui.vis_particles= (100%) scales embers, bursts and stars (0 turns them off, 300 is a lot); at most 420 are alive at once. Without Unicode (=ui.unicode: false=) they are dots (=.=). In =mirror= they fly over the upper half.
 
+* Light
+The last pass over the area changes only colours, so it works the same in every built-in mode.
+- Bloom :: the background on the bass end (the floor's centre in =pop=, the left edge otherwise) glows in the gradient's colour, a little with the loudness (the mean level smoothed over a fifth of a second) and strongly on every beat, fading in about a third of a second (=ui.vis_glow=).
+- Shockwaves :: a kick (a beat over about half strength) sends a ring out from the bass end across the whole area, round on screen, slowing as it grows and fading in under a second; a very hard one sends a second, slower ring after it. The ring tints the background as it passes and lights the bars, caps and particles it crosses toward white. At most six are alive (=ui.vis_glow=).
+- Hot tips :: a bar above about half height burns toward white at its top cell, the more the louder (=ui.vis_flash=).
+- Shake :: a hard kick (over 0.6) shakes =pop='s bars sideways by a column for about a fifth of a second (=ui.vis_shake=).
+With a transparent theme the backgrounds are left alone and only the rings light what is drawn. The light is tested in =tests/ui/vis_test.tlw= (a beat lights the bass end's background, a ring sweeps outward, nothing is lit at rest, the shake stays within a column).
+
 * Size and zen
 The visualizer takes =ui.vis_rows= of the screen: =25%= of the terminal's height by default (a number of rows works too), at most half, so it grows with the window.
 
 =V= (=ui.zen=) gives the screen to the visualizer under two lines: the title bar (=♫ szzl  Sound-Zone Zen Loader= on the left, the queue length, modes and theme on the right) and the now-playing line with the time on its right (=MPD · Artist · Title= while following MPD). There is no seek bar in zen; =V= or =esc= returns. Overlays open over it as on the main screen (=M= the MPD panel, =?=, =t=, =E=, =i=), and =:=, =/= and prompts borrow the bottom row for their input line while they are open; =esc= closes the overlay first and leaves zen on the next press. In a terminal under 6 rows only the now-playing line stays on top. The button in the visualizer's top-right corner (=⤢ full screen · V=, and =⤡ back · V= in zen) does the same with a click (=ui.mouse=); it also shows the key for those without a mouse. =pop= in zen is the intended way to watch it.
 
 * Cost
-While playing with a visualizer, every frame redraws (=ui.fps=, 60 by default), but the screen writes only the cells that changed. =vis.set none=, =ui.vis_sparks: false= or a lower =ui.fps= reduce work on slow terminals or over SSH.
+While playing with a visualizer, every frame redraws (=ui.fps=, 60 by default), but the screen writes only the cells that changed. =vis.set none=, =ui.vis_sparks: false=, =ui.vis_glow: false= (the glow repaints the area's backgrounds while the music plays) or a lower =ui.fps= reduce work on slow terminals or over SSH.

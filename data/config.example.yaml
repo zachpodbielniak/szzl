@@ -43,6 +43,10 @@ ui:
   vis_particles: 100
   # brighten and shift the colours on a beat (pop, bars, mirror) (bool)
   vis_flash: true
+  # light the visualizer's background: a glow that breathes with the music and shockwave rings on kicks (pop, bars, mirror, wave, dots) (bool)
+  vis_glow: true
+  # shake pop's bars sideways by a column on hard kicks (bool)
+  vis_shake: true
   # visualizer gain in percent, before the automatic level (25-400) (int)
   vis_gain: 100
   # height of the visualizer: rows (8) or a share of the terminal's height (25%); at most half (size)

@@ -33,6 +33,12 @@
  *   star    a faint background that twinkles and flares on beats
  *           (computed from the clock, not stored)
  *
+ * Light (ui.vis_glow, ui.vis_shake): a bloom behind the bars that
+ * breathes with the loudness and flares on every beat, shockwave rings
+ * that sweep the whole area from the bass end on kicks and light up the
+ * bars they cross, white-hot tips on loud bars, and pop shaking by a
+ * column on hard kicks. light() runs last, tinting the cells' colours.
+ *
  * Embers, bursts, stars and every particle's trail are braille dots,
  * 2x4 per cell, so they move smoothly between rows and columns; they
  * draw only where no bar is.
@@ -70,6 +76,18 @@ struct Particle {
 	hue: f64,
 }
 
+/*
+ * a shockwave: its centre (x 0..1 across, y 0..1 up), its radius and how
+ * fast it grows (heights, heights a second), and life 1..0
+ */
+struct Wave {
+	x: f64,
+	y: f64,
+	r: f64,
+	v: f64<1/s>,
+	life: f64,
+}
+
 /* the visualizer's motion between frames */
 struct Fx {
 	/* level, spring velocity, peak cap and its velocity per slot (0..1, up is +; velocities in heights a second) */
@@ -86,6 +104,11 @@ struct Fx {
 	beat: f64,
 	hue: f64,
 	particles: own [Particle],
+	/* the bloom (1 on a beat, fading more slowly than the flash), the smoothed loudness, the shake (1 on a hard kick) and the shockwaves */
+	glow: f64,
+	energy: f64,
+	shake: f64,
+	waves: own [Wave],
 	/* seconds since the first step (stars twinkle by it), and the area's height / width in square units */
 	clock: f64<s>,
 	aspect: f64,
@@ -98,10 +121,13 @@ struct Fx {
 	show_peaks: bool,
 	show_sparks: bool,
 	show_flash: bool,
+	show_glow: bool,
+	show_shake: bool,
 }
 
-/* most particles alive at once */
+/* most particles alive at once, and shockwaves */
 let MAX_PARTICLES = 420;
+let MAX_WAVES = 6;
 
 /* the 256 braille patterns U+2800..U+28FF, three UTF-8 bytes each, indexed by their dot bits */
 let BRAILLE = "⠀⠁⠂⠃⠄⠅⠆⠇⠈⠉⠊⠋⠌⠍⠎⠏⠐⠑⠒⠓⠔⠕⠖⠗⠘⠙⠚⠛⠜⠝⠞⠟⠠⠡⠢⠣⠤⠥⠦⠧⠨⠩⠪⠫⠬⠭⠮⠯⠰⠱⠲⠳⠴⠵⠶⠷⠸⠹⠺⠻⠼⠽⠾⠿⡀⡁⡂⡃⡄⡅⡆⡇⡈⡉⡊⡋⡌⡍⡎⡏⡐⡑⡒⡓⡔⡕⡖⡗⡘⡙⡚⡛⡜⡝⡞⡟⡠⡡⡢⡣⡤⡥⡦⡧⡨⡩⡪⡫⡬⡭⡮⡯⡰⡱⡲⡳⡴⡵⡶⡷⡸⡹⡺⡻⡼⡽⡾⡿⢀⢁⢂⢃⢄⢅⢆⢇⢈⢉⢊⢋⢌⢍⢎⢏⢐⢑⢒⢓⢔⢕⢖⢗⢘⢙⢚⢛⢜⢝⢞⢟⢠⢡⢢⢣⢤⢥⢦⢧⢨⢩⢪⢫⢬⢭⢮⢯⢰⢱⢲⢳⢴⢵⢶⢷⢸⢹⢺⢻⢼⢽⢾⢿⣀⣁⣂⣃⣄⣅⣆⣇⣈⣉⣊⣋⣌⣍⣎⣏⣐⣑⣒⣓⣔⣕⣖⣗⣘⣙⣚⣛⣜⣝⣞⣟⣠⣡⣢⣣⣤⣥⣦⣧⣨⣩⣪⣫⣬⣭⣮⣯⣰⣱⣲⣳⣴⣵⣶⣷⣸⣹⣺⣻⣼⣽⣾⣿";
@@ -175,8 +201,8 @@ level(bands, x, w) {
 /* an Fx at rest with no slots; step() sizes it */
 pure new :: () -> own Fx
 new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, since_beat = 1.0<s>,
-	beat = 0.0, hue = 0.0, particles = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
-	show_flash = true }
+	beat = 0.0, hue = 0.0, particles = [], glow = 0.0, energy = 0.0, shake = 0.0, waves = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
+	show_flash = true, show_glow = true, show_shake = true }
 
 /* the placeholder that holds app.visfx while it is stepped (`replace(app.visfx, VIS.vacant())`) */
 pure vacant :: () -> own Fx
@@ -352,6 +378,23 @@ pure fn burst(fx: Fx, strength: f64) {
 	}
 }
 
+/*
+ * a shockwave from the bass end: the floor's centre in pop, the left
+ * edge otherwise; a second, slower ring follows on a very hard kick
+ */
+@changes(fx)
+pure fn shockwave(fx: Fx, centred: bool, strength: f64) {
+	let wx = match centred { true => 0.5, false => 0.04 };
+	let rings = match strength > 0.85 { true => 2, false => 1 };
+	for k in 0..rings {
+		if fx.waves.len() >= MAX_WAVES {
+			return;
+		}
+		let sp = (1.5 + strength * 1.4) * (1.0 - k as f64 * 0.35) * 1.0<1/s>;
+		fx.waves.push(Wave { x = wx, y = 0.0, r = 0.02, v = sp, life = 0.6 + strength * 0.4 });
+	}
+}
+
 /* move one slot's level, velocity and peak cap on by dt toward target */
 @changes(fx)
 pure fn move_slot(fx: Fx, i: i64, target: f64, dt: f64<s>) {
@@ -455,9 +498,18 @@ step(fx, bands, n, now, gain_pct, centred) {
 		if fx.hue > 4.0 {
 			fx.hue -= 4.0;
 		}
+		fx.glow = clamp(fx.glow + hit * 0.9, 0.0, 1.0);
+		if fx.show_shake && hit > 0.6 {
+			fx.shake = clamp(fx.shake + hit, 0.0, 1.0);
+		}
+		if fx.show_glow && hit > 0.45 {
+			shockwave(fx, centred, hit);
+		}
 	}
 	fx.bass_avg += (e - fx.bass_avg) * clamp(dt * 3.0<1/s>, 0.0, 1.0);
 	fx.beat *= M.exp(-dt * 6.5<1/s>);
+	fx.glow *= M.exp(-dt * 2.8<1/s>);
+	fx.shake *= M.exp(-dt * 9.0<1/s>);
 	/* the slots: substeps keep the spring steady at low frame rates */
 	let sub = match dt > 0.02<s> { true => (dt / 0.02<s>) as i64 + 1, false => 1 };
 	let sdt = dt / sub as f64;
@@ -502,6 +554,25 @@ step(fx, bands, n, now, gain_pct, centred) {
 		}
 	}
 	fx.particles = alive;
+	/* the loudness the bloom breathes with: the mean level, smoothed over about a fifth of a second */
+	var mean = 0.0;
+	for l in fx.levels {
+		mean += clamp(l, 0.0, 1.0);
+	}
+	if n > 0 {
+		mean /= n as f64;
+	}
+	fx.energy += (mean - fx.energy) * clamp(dt * 5.0<1/s>, 0.0, 1.0);
+	/* shockwaves grow, slow down and fade */
+	var rings: [Wave] = [];
+	for wv in fx.waves {
+		let life = wv.life - dt * 1.3<1/s>;
+		let r = wv.r + wv.v * dt;
+		if life > 0.0 && r < 2.5 {
+			rings.push(Wave { x = wv.x, y = wv.y, r = r, v = wv.v * M.exp(-dt * 1.2<1/s>), life = life });
+		}
+	}
+	fx.waves = rings;
 	smoulder(fx, centred, dt);
 	if hit > 0.0 && fx.show_sparks {
 		spawn(fx, centred, hit);
@@ -515,7 +586,7 @@ step(fx, bands, n, now, gain_pct, centred) {
 /* does the Fx still move (frames are worth drawing while it settles) */
 pure busy :: Fx -> bool
 busy(fx) {
-	if fx.particles.len() > 0 || fx.beat > 0.01 {
+	if fx.particles.len() > 0 || fx.waves.len() > 0 || fx.beat > 0.01 || fx.glow > 0.01 || fx.shake > 0.01 {
 		return true;
 	}
 	for i, l in fx.levels {
@@ -566,6 +637,9 @@ pure fn tone(th: TH.Theme, fx: Fx, t: f64, x: f64) -> i64 {
 pure fn bar(f: own SC.Frame, th: TH.Theme, fx: Fx, fill: f64, cx: i64, y: i64, h: i64, xf: f64, bg: i64) -> own SC.Frame {
 	let uni = f.unicode;
 	let total = fill * h as f64;
+	/* loud bars burn white-hot at the tip */
+	let top = (M.ceil(total) as i64) - 1;
+	let heat = match fx.show_flash { true => clamp((fill - 0.55) * 1.1, 0.0, 0.55), false => 0.0 };
 	for r in 0..h {
 		let part = total - r as f64;
 		if part <= 0.0 {
@@ -578,7 +652,11 @@ pure fn bar(f: own SC.Frame, th: TH.Theme, fx: Fx, fill: f64, cx: i64, y: i64, h
 		if part < 1.0 && fx.beat > 0.35 && fx.show_flash {
 			attr = SC.BOLD;
 		}
-		f = SC.put(f, cx, y + h - 1 - r, ch, tone(th, fx, t, xf), bg, attr);
+		var c = tone(th, fx, t, xf);
+		if r == top && heat > 0.0 {
+			c = TH.mix(c, 0xffffff, heat);
+		}
+		f = SC.put(f, cx, y + h - 1 - r, ch, c, bg, attr);
 	}
 	return f;
 }
@@ -751,6 +829,94 @@ pure fn draw_particles(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w:
 	return f;
 }
 
+/* how far a hard kick shakes the bars this frame: a column either way, flipping fast */
+pure shake_dx :: Fx -> i64
+	ensures result >= -1 && result <= 1
+shake_dx(fx) {
+	if !fx.show_shake || !(fx.shake > 0.15) {
+		return 0;
+	}
+	let s = M.sin((fx.clock as f64) * 71.0);
+	if s > 0.3 {
+		return 1;
+	}
+	if s < -0.3 {
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * how strongly the bloom and the shockwaves light the point (px across,
+ * py up, 0..1 of the area): (bloom, ring), each 0..1. Distances are in
+ * heights (x is scaled by the area's aspect) so the light is round on
+ * screen; the bloom sits on the bass end like the rings.
+ */
+pure glow_at :: Fx -> f64 -> f64 -> bool -> (f64, f64)
+glow_at(fx, px, py, centred) {
+	let asp = match fx.aspect > 0.01 { true => fx.aspect, false => 0.01 };
+	let cx = match centred { true => 0.5, false => 0.04 };
+	let bx = (px - cx) / asp;
+	let bd = M.sqrt(bx * bx + py * py);
+	let bloom = clamp((fx.energy * 0.16 + fx.glow * 0.34) * M.exp(-bd * 1.5), 0.0, 1.0);
+	var ring = 0.0;
+	for wv in fx.waves {
+		let dx = (px - wv.x) / asp;
+		let dy = py - wv.y;
+		let d = M.sqrt(dx * dx + dy * dy);
+		let e = (d - wv.r) / 0.075;
+		let k = wv.life * M.exp(-e * e);
+		if k > ring {
+			ring = k;
+		}
+	}
+	return (bloom, clamp(ring, 0.0, 1.0));
+}
+
+/*
+ * the light over (x, y, w, h), drawn last: the bloom and the shockwave
+ * rings tint the background of every cell (not with a transparent
+ * background, bg < 0), and a passing ring lights up whatever is drawn
+ * there
+ */
+pure fn light(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64, centred: bool) -> own SC.Frame {
+	if !fx.show_glow || w <= 0 || h <= 0 {
+		return f;
+	}
+	if fx.waves.len() == 0 && fx.glow < 0.01 && fx.energy < 0.02 {
+		return f;
+	}
+	let bloom_c = TH.gradient(th, tri(0.3 + fx.hue));
+	let ring_c = TH.mix(TH.gradient(th, tri(0.75 + fx.hue)), 0xffffff, 0.3);
+	for cy in 0..h {
+		let py = 1.0 - (cy as f64 + 0.5) / h as f64;
+		for cx in 0..w {
+			let gx = x + cx;
+			let gy = y + cy;
+			if gx < 0 || gy < 0 || gx >= f.w || gy >= f.h {
+				continue;
+			}
+			let px = (cx as f64 + 0.5) / w as f64;
+			match glow_at(fx, px, py, centred) {
+				(kb, kr) => {
+					if kb < 0.012 && kr < 0.012 {
+						continue;
+					}
+					let i = gy * f.w + gx;
+					if bg >= 0 {
+						let b0 = match f.bg[i] >= 0 { true => f.bg[i], false => bg };
+						f.bg[i] = TH.mix(TH.mix(b0, bloom_c, clamp(kb, 0.0, 0.45)), ring_c, clamp(kr * 0.5, 0.0, 0.5));
+					}
+					if kr > 0.05 && f.ch[i] != " " && f.fg[i] >= 0 {
+						f.fg[i] = TH.mix(f.fg[i], 0xffffff, clamp(kr * 0.7, 0.0, 0.7));
+					}
+				}
+			}
+		}
+	}
+	return f;
+}
+
 /* pop: bars out from the centre, bass in the middle, caps, sparks */
 pure fn draw_pop(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, h: i64, bg: i64) -> own SC.Frame {
 	let n = fx.levels.len();
@@ -769,7 +935,14 @@ pure fn draw_pop(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, 
 				count = bars - 1;
 				used = count * (bw + gap) - gap;
 			}
-			let off = x + (w - used) / 2;
+			/* a hard kick shakes the bars sideways by a column, kept inside the area */
+			var off = x + (w - used) / 2 + shake_dx(fx);
+			if off < x {
+				off = x;
+			}
+			if off + used > x + w {
+				off = x + w - used;
+			}
 			for j in 0..count {
 				let jj = j + skip;
 				let slot = match jj < n { true => n - 1 - jj, false => jj - n };
@@ -783,7 +956,8 @@ pure fn draw_pop(f: own SC.Frame, th: TH.Theme, fx: Fx, x: i64, y: i64, w: i64, 
 			}
 		}
 	}
-	return draw_particles(f, th, fx, x, y, w, h, bg);
+	f = draw_particles(f, th, fx, x, y, w, h, bg);
+	return light(f, th, fx, x, y, w, h, bg, true);
 }
 
 /* draw mode `vis` from the Fx into the rectangle (x, y, w, h); `base` is the theme's base colour (reflections fade to it) */
@@ -859,7 +1033,8 @@ draw(f, th, vis, fx, x, y, w, h, bg) {
 	}
 	/* the particles fly over the bars' part: the top half in mirror */
 	let ph = match vis == "mirror" { true => (h + 1) / 2, false => h };
-	return draw_particles(f, th, fx, x, y, w, ph, bg);
+	f = draw_particles(f, th, fx, x, y, w, ph, bg);
+	return light(f, th, fx, x, y, w, h, bg, false);
 }
 
 /* draw rows a plugin visualizer returned, centred, in the accent colour */
