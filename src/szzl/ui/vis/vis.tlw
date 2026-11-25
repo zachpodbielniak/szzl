@@ -97,8 +97,10 @@ struct Fx {
 	peak_vels: own [f64<1/s>],
 	/* the loudest recent level (the automatic gain divides by it) */
 	agc: f64,
-	/* the running average of the bass energy, and how long since the last beat (s) */
+	/* the bass energy's running mean and variance, its value at the last step, and how long since the last beat (s) */
 	bass_avg: f64,
+	bass_var: f64,
+	bass_prev: f64,
 	since_beat: f64<s>,
 	/* 1 on a beat, decaying; the colour offset each beat moves */
 	beat: f64,
@@ -107,8 +109,6 @@ struct Fx {
 	/* the bloom (1 on a beat, fading more slowly than the flash), the smoothed loudness, the shake (1 on a hard kick) and the shockwaves */
 	glow: f64,
 	energy: f64,
-	/* the running average of the beats' strength: the light measures a beat against the track's usual ones */
-	hit_avg: f64,
 	shake: f64,
 	waves: own [Wave],
 	/* seconds since the first step (stars twinkle by it), and the area's height / width in square units */
@@ -202,8 +202,8 @@ level(bands, x, w) {
 
 /* an Fx at rest with no slots; step() sizes it */
 pure new :: () -> own Fx
-new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, since_beat = 1.0<s>,
-	beat = 0.0, hue = 0.0, particles = [], glow = 0.0, energy = 0.0, hit_avg = 0.5, shake = 0.0, waves = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
+new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, bass_var = 0.0, bass_prev = 0.0, since_beat = 1.0<s>,
+	beat = 0.0, hue = 0.0, particles = [], glow = 0.0, energy = 0.0, shake = 0.0, waves = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
 	show_flash = true, show_glow = true, show_shake = true }
 
 /* the placeholder that holds app.visfx while it is stepped (`replace(app.visfx, VIS.vacant())`) */
@@ -256,10 +256,10 @@ pure fn clamp<unit u>(v: f64<u>, lo: f64<u>, hi: f64<u>) -> f64<u> {
 	return v;
 }
 
-/* the bass energy: the mean of the lowest bands */
+/* the bass energy: the mean of the lowest two bands (0 to about 690 Hz of 64 over 22 kHz: the kick and the bass) */
 pure bass :: [f64] -> f64
 bass(bands) {
-	let n = match bands.len() < 6 { true => bands.len(), false => 6 };
+	let n = match bands.len() < 2 { true => bands.len(), false => 2 };
 	if n == 0 {
 		return 0.0;
 	}
@@ -488,35 +488,43 @@ step(fx, bands, n, now, gain_pct, centred) {
 	if fx.agc < 0.35 {
 		fx.agc = 0.35;
 	}
-	/* beats: the bass jumping well above its recent average */
+	/*
+	 * beats: the bass rising past its running mean by more than 1.25 of
+	 * its running spread (the standard deviation), at most about seven
+	 * times a second. The bands are dB above the floor scaled 0..1, where
+	 * the bass of loud, compressed music never falls much below 0.45 and
+	 * a kick lifts it by only a few hundredths, so a beat is measured
+	 * against how much the bass usually moves, not against a share of
+	 * its level (which only a quiet start could pass). The strength is
+	 * how far past that the kick goes: 0.3 .. 1, typically about 0.6.
+	 */
 	let e = bass(bands) * gain;
 	fx.since_beat += dt;
+	let sd = M.sqrt(fx.bass_var);
+	let d = e - fx.bass_avg;
 	var hit = 0.0;
-	if bands.len() > 0 && e > fx.bass_avg * 1.22 + 0.03 && e > 0.18 && fx.since_beat > 0.14<s> {
-		hit = clamp((e - fx.bass_avg) / (fx.bass_avg + 0.1), 0.3, 1.0);
+	if bands.len() > 0 && e > 0.12 && e > fx.bass_prev && d > sd * 1.25 + 0.012 && fx.since_beat > 0.14<s> {
+		hit = clamp(d / (sd * 3.0 + 0.02), 0.3, 1.0);
 		fx.beat = clamp(fx.beat + hit, 0.0, 1.0);
 		fx.since_beat = 0.0<s>;
 		fx.hue += 0.09 + hit * 0.08;
 		if fx.hue > 4.0 {
 			fx.hue -= 4.0;
 		}
-		/*
-		 * the light's punch: the beat against the track's usual ones, so
-		 * a typical kick is a solid hit (about 0.65) on any track, not
-		 * only while the average is still low at its start, and the
-		 * harder ones stand out
-		 */
-		let power = clamp(hit / clamp(fx.hit_avg, 0.3, 1.0) * 0.65, 0.3, 1.0);
-		fx.hit_avg += (hit - fx.hit_avg) * 0.2;
-		fx.glow = clamp(fx.glow + power * 0.9, 0.0, 1.0);
-		if fx.show_shake && power > 0.55 {
-			fx.shake = clamp(fx.shake + power, 0.0, 1.0);
+		/* every kick flares the bloom and sends a ring; the harder half shakes pop */
+		fx.glow = clamp(fx.glow + hit * 0.9, 0.0, 1.0);
+		if fx.show_shake && hit > 0.6 {
+			fx.shake = clamp(fx.shake + hit, 0.0, 1.0);
 		}
-		if fx.show_glow && power > 0.4 {
-			shockwave(fx, centred, power);
+		if fx.show_glow {
+			shockwave(fx, centred, hit);
 		}
 	}
-	fx.bass_avg += (e - fx.bass_avg) * clamp(dt * 3.0<1/s>, 0.0, 1.0);
+	/* the mean and variance follow the bass over about 0.4 s */
+	let a = clamp(dt * 2.5<1/s>, 0.0, 1.0);
+	fx.bass_avg += d * a;
+	fx.bass_var += (d * d - fx.bass_var) * a;
+	fx.bass_prev = e;
 	fx.beat *= M.exp(-dt * 6.5<1/s>);
 	fx.glow *= M.exp(-dt * 2.8<1/s>);
 	fx.shake *= M.exp(-dt * 9.0<1/s>);
@@ -586,7 +594,7 @@ step(fx, bands, n, now, gain_pct, centred) {
 	smoulder(fx, centred, dt);
 	if hit > 0.0 && fx.show_sparks {
 		spawn(fx, centred, hit);
-		if centred && hit > 0.55 && n > 0 {
+		if centred && hit > 0.7 && n > 0 {
 			burst(fx, hit);
 		}
 	}

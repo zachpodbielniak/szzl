@@ -4,6 +4,7 @@ import szzl.theme.theme as TH;
 import szzl.ui.screen as SC;
 import szzl.ui.vis.vis as VIS;
 import szzl.core.units;
+import tallow.math as M;
 
 /* 64 bands: a loud bass end falling off toward the treble, scaled by `k` */
 fn bands(k: f64) -> own [f64] {
@@ -91,9 +92,10 @@ test "a kick after quiet is a beat: flash, colour shift and sparks" {
 	assert(count(fx, VIS.SPARK) > 0);
 	/* a strong kick in pop also bursts from the centre */
 	assert(count(fx, VIS.BURST) >= 14);
-	/* without sparks asked for, neither is made */
-	var calm = run(VIS.new(), bands(0.15), 20, 60);
+	/* without sparks asked for, neither is made (not even on the warm-up's first sound) */
+	var calm = VIS.new();
 	calm.show_sparks = false;
+	calm = run(calm, bands(0.15), 20, 60);
 	calm = run(calm, bands(0.95), 20, 4);
 	assert(count(calm, VIS.SPARK) == 0 && count(calm, VIS.BURST) == 0);
 }
@@ -239,9 +241,10 @@ test "a kick lights the bass end, sends a shockwave outward and shakes pop" {
 	}
 	assert(near > far);
 	/* nothing is lit, waved or shaken without glow and shake asked for */
-	var calm = run(VIS.new(), bands(0.15), 20, 60);
+	var calm = VIS.new();
 	calm.show_glow = false;
 	calm.show_shake = false;
+	calm = run(calm, bands(0.15), 20, 60);
 	calm = run(calm, bands(0.95), 20, 4);
 	assert(calm.waves.len() == 0 && VIS.shake_dx(calm) == 0);
 }
@@ -307,4 +310,37 @@ test "shockwaves and the shake keep coming on a steady track, not only at its st
 			assert(shaken > 0);
 		}
 	}
+}
+
+/*
+ * a loud, compressed track as GStreamer's spectrum gives it (dB above
+ * -70 dB, scaled 0..1): the bass never falls below about 0.43 and a kick
+ * every half second lifts it only to about 0.55. How many beats land in
+ * each of the `secs` seconds' last quarter.
+ */
+fn loud_track_beats(secs: i64) -> i64 {
+	var fx = VIS.new();
+	fx.aspect = 0.4;
+	var beats = 0;
+	let frames = secs * 60;
+	let kick = [0.5, 0.56, 0.55, 0.52];
+	for i in 0..frames {
+		let ph = i % 30;
+		var k = 0.45 + 0.015 * M.sin(i as f64 * 0.7);
+		if ph < 4 {
+			k = kick[ph];
+		}
+		fx = run(fx, bands(k), 20, 1);
+		if i >= frames * 3 / 4 && fx.since_beat == 0.0<s> {
+			beats += 1;
+		}
+	}
+	return beats;
+}
+
+test "a loud, compressed track keeps beating all the way through, not only while the average warms up" {
+	/* 15 s of kicks every half second at the end of a minute: nearly all 30 are beats */
+	let beats = loud_track_beats(60);
+	assert(beats >= 25);
+	assert(beats <= 35);
 }
