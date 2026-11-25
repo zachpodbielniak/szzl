@@ -275,3 +275,36 @@ test "the light tints the background on a beat and leaves it alone at rest or tr
 		assert(b == base);
 	}
 }
+
+/* a steady track: a kick every half second over a busy floor, for `secs` seconds; how many shockwaves were born and frames shaken in the last half */
+fn steady(secs: i64) -> (i64, i64) {
+	var fx = VIS.new();
+	fx.aspect = 0.4;
+	var born = 0;
+	var shaken = 0;
+	let frames = secs * 60;
+	for i in 0..frames {
+		let k = match i % 30 < 3 { true => 0.75, false => 0.45 };
+		let before = fx.waves.len();
+		fx = run(fx, bands(k), 20, 1);
+		if i > frames / 2 {
+			if fx.waves.len() > before {
+				born += 1;
+			}
+			if VIS.shake_dx(fx) != 0 {
+				shaken += 1;
+			}
+		}
+	}
+	return (born, shaken);
+}
+
+test "shockwaves and the shake keep coming on a steady track, not only at its start" {
+	match steady(20) {
+		(born, shaken) => {
+			/* 10 s of kicks every half second: most of the 20 send a ring, and some frames shake */
+			assert(born >= 12);
+			assert(shaken > 0);
+		}
+	}
+}
