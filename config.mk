@@ -81,8 +81,14 @@ TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
 # the smoke runs work from the tree without LD_LIBRARY_PATH).
 # tallow-suet-1.0 Requires tallow-rt-1.0, so the shared libtallow-rt is
 # linked and the process holds one copy of the runtime.
+# A .pc file alone does not make an install: a stale one (an older
+# version, or one whose headers were removed, as an OS image can ship)
+# would win over a working tree, so the installed packages count only
+# when they are at least TALLOW_MIN and tallow-rt.h is where they say.
 TALLOW_PC_DIR := $(abspath $(TALLOW_DIR)/build/release)
-ifeq ($(shell pkg-config --exists tallow-rt-1.0 tallow-suet-1.0 && echo yes),yes)
+TALLOW_PC_OK := $(shell pkg-config --atleast-version=$(TALLOW_MIN) tallow-rt-1.0 tallow-suet-1.0 && \
+	test -f "$$(pkg-config --variable=includedir tallow-rt-1.0)/tallow-rt.h" && echo yes)
+ifeq ($(TALLOW_PC_OK),yes)
 TALLOW_INSTALLED := yes
 TALLOW_PKG_CONFIG := pkg-config
 else

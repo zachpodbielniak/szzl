@@ -3,8 +3,8 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs development build
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T12:00:00-0500
-#+version: 0.2.0
+#+updated: 2026-11-25T00:00:00-0500
+#+version: 0.2.10
 
 * Overview
 GNU make with three files: =config.mk= (every option, version, paths, flags, dependencies, =show-config=, =print-deps=), =rules.mk= (how each file is made, install, clean) and =Makefile= (the targets people type). The pipeline:
@@ -52,7 +52,7 @@ szzl requires tallow >= =TALLOW_MIN= (0.35.2: =tallow fuzz= on unit-carrying par
 
 szzl links two tallow libraries: libtallow-rt (the runtime every rendered program uses) and libtallow-suet (=tallow-suet-1.0=, the VM Tallow plugins run on). Found two ways:
 Both through pkg-config (=TALLOW_PKG_CONFIG= in =config.mk=):
-- *Installed* (=pkg-config --exists tallow-rt-1.0 tallow-suet-1.0=): plain =pkg-config=. =make show-config= says =installed: yes=.
+- *Installed* (=pkg-config --atleast-version=TALLOW_MIN tallow-rt-1.0 tallow-suet-1.0=, and =tallow-rt.h= in the =includedir= the =.pc= names): plain =pkg-config=. =make show-config= says =installed: yes=. A stale =.pc= (an older tallow, or one whose headers are gone, as an OS image can ship) does not count, so the source tree is used instead of failing at =tallow-rt.h=.
 - *A source tree* (=TALLOW_DIR=, built with =make -C $(TALLOW_DIR)=): =PKG_CONFIG_PATH= gets the tree's =build/release= (made absolute) in front, where tallow 0.25.1 writes =tallow-rt-1.0-uninstalled.pc= and =tallow-suet-1.0-uninstalled.pc=; pkg-config prefers them to the =.pc= files beside them (which name the install prefix). They give the headers in the tree's =src/=, the shared libraries in =build/release= and an rpath to it, so =build/*/szzl= and every test binary run from the tree without =LD_LIBRARY_PATH=.
 Both ways link the shared libtallow-rt (until 0.1.1 the tree's static =libtallow-rt-1.0.a=): =tallow-suet-1.0= =Requires= =tallow-rt-1.0=, and one copy of the runtime per process keeps its GTypes registered once (tallow's =docs/reference/runtime.org=, "one runtime per process"). =make check-deps= checks both packages through the same pkg-config. A binary built against a tree needs that tree at run time; install tallow (=make -C ../tallow install=) before installing szzl elsewhere.
 
