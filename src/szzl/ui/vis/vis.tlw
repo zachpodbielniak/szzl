@@ -107,6 +107,8 @@ struct Fx {
 	/* the bloom (1 on a beat, fading more slowly than the flash), the smoothed loudness, the shake (1 on a hard kick) and the shockwaves */
 	glow: f64,
 	energy: f64,
+	/* the running average of the beats' strength: the light measures a beat against the track's usual ones */
+	hit_avg: f64,
 	shake: f64,
 	waves: own [Wave],
 	/* seconds since the first step (stars twinkle by it), and the area's height / width in square units */
@@ -201,7 +203,7 @@ level(bands, x, w) {
 /* an Fx at rest with no slots; step() sizes it */
 pure new :: () -> own Fx
 new() = Fx { levels = [], vels = [], peaks = [], peak_vels = [], agc = 0.35, bass_avg = 0.0, since_beat = 1.0<s>,
-	beat = 0.0, hue = 0.0, particles = [], glow = 0.0, energy = 0.0, shake = 0.0, waves = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
+	beat = 0.0, hue = 0.0, particles = [], glow = 0.0, energy = 0.0, hit_avg = 0.5, shake = 0.0, waves = [], clock = 0.0<s>, aspect = 0.25, density = 1.0, seed = 20261113, last_us = 0<us>, show_peaks = true, show_sparks = true,
 	show_flash = true, show_glow = true, show_shake = true }
 
 /* the placeholder that holds app.visfx while it is stepped (`replace(app.visfx, VIS.vacant())`) */
@@ -498,12 +500,20 @@ step(fx, bands, n, now, gain_pct, centred) {
 		if fx.hue > 4.0 {
 			fx.hue -= 4.0;
 		}
-		fx.glow = clamp(fx.glow + hit * 0.9, 0.0, 1.0);
-		if fx.show_shake && hit > 0.6 {
-			fx.shake = clamp(fx.shake + hit, 0.0, 1.0);
+		/*
+		 * the light's punch: the beat against the track's usual ones, so
+		 * a typical kick is a solid hit (about 0.65) on any track, not
+		 * only while the average is still low at its start, and the
+		 * harder ones stand out
+		 */
+		let power = clamp(hit / clamp(fx.hit_avg, 0.3, 1.0) * 0.65, 0.3, 1.0);
+		fx.hit_avg += (hit - fx.hit_avg) * 0.2;
+		fx.glow = clamp(fx.glow + power * 0.9, 0.0, 1.0);
+		if fx.show_shake && power > 0.55 {
+			fx.shake = clamp(fx.shake + power, 0.0, 1.0);
 		}
-		if fx.show_glow && hit > 0.45 {
-			shockwave(fx, centred, hit);
+		if fx.show_glow && power > 0.4 {
+			shockwave(fx, centred, power);
 		}
 	}
 	fx.bass_avg += (e - fx.bass_avg) * clamp(dt * 3.0<1/s>, 0.0, 1.0);
@@ -858,7 +868,7 @@ glow_at(fx, px, py, centred) {
 	let cx = match centred { true => 0.5, false => 0.04 };
 	let bx = (px - cx) / asp;
 	let bd = M.sqrt(bx * bx + py * py);
-	let bloom = clamp((fx.energy * 0.16 + fx.glow * 0.34) * M.exp(-bd * 1.5), 0.0, 1.0);
+	let bloom = clamp((fx.energy * 0.22 + fx.glow * 0.42) * M.exp(-bd * 1.5), 0.0, 1.0);
 	var ring = 0.0;
 	for wv in fx.waves {
 		let dx = (px - wv.x) / asp;
