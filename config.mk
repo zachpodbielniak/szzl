@@ -8,7 +8,7 @@
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
 VERSION_MINOR := 2
-VERSION_MICRO := 12
+VERSION_MICRO := 13
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the plugin contract (Lua and Tallow plugins alike); bumped only by an
 # incompatible plugin API change
@@ -50,7 +50,7 @@ Q := @
 endif
 
 # ── Tallow toolchain ─────────────────────────────────────────────────
-# szzl needs tallow >= TALLOW_MIN (0.35.2: tallow fuzz on unit-carrying
+# szzl needs tallow >= TALLOW_MIN (0.36.0: tallow.extras.tui; 0.35.2: tallow fuzz on unit-carrying
 # parameters, so szzl.core.units is fuzzed directly; 0.35.0: scaled units (ms, us, ns of s)
 # with .to<U>(), unit-generic functions; 0.34.0: old() and quantifiers in
 # contracts, sized and UTF-8 generation in tallow fuzz, --c-include for
@@ -64,12 +64,15 @@ endif
 # own params, @changes and a pure Buf; 0.24: the deferred sandbox; 0.23:
 # libtallow-suet host bindings for Tallow plugins; 0.22: pure fn types, own
 # params in pure code, the borrow checker, capabilities, `build -g`; 0.16:
-# tallow.lua). An installed tallow
-# is used when present; otherwise the source tree at TALLOW_DIR (built with
-# `make -C $(TALLOW_DIR)`).
-TALLOW_MIN := 0.35.2
+# tallow.lua; 0.36.0: the terminal layer, tallow.extras.tui). An installed
+# tallow is used when it is at least TALLOW_MIN; otherwise the source tree
+# at TALLOW_DIR (built with `make -C $(TALLOW_DIR)`).
+TALLOW_MIN := 0.36.0
 TALLOW_DIR ?= ../tallow
-TALLOW ?= $(shell command -v tallow 2>/dev/null || echo $(TALLOW_DIR)/build/release/tallow)
+TALLOW_ON_PATH := $(shell command -v tallow 2>/dev/null)
+TALLOW_ON_PATH_OK := $(shell v=$$($(TALLOW_ON_PATH) --version 2>/dev/null | awk '{print $$2}'); \
+	[ -n "$$v" ] && [ "$$(printf '%s\n' $(TALLOW_MIN) $$v | sort -V | head -1)" = "$(TALLOW_MIN)" ] && echo yes)
+TALLOW ?= $(if $(TALLOW_ON_PATH_OK),$(TALLOW_ON_PATH),$(TALLOW_DIR)/build/release/tallow)
 TALLOW_VERSION := $(shell $(TALLOW) --version 2>/dev/null | awk '{print $$2}')
 
 # the runtime and libtallow-suet (the VM Tallow plugins run on), both

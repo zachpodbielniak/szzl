@@ -1,8 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.ui: key decoding, cell text, the screen diff, whole frames */
-import szzl.ui.input as IN;
-import szzl.ui.text as TX;
-import szzl.ui.screen as SC;
+import tallow.extras.tui.input as IN;
+import tallow.extras.tui.text as TX;
+import tallow.extras.tui.screen as SC;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.units;

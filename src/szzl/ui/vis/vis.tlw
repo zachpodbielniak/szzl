@@ -50,7 +50,7 @@ module szzl.ui.vis.vis;
 import tallow.math as M;
 import szzl.core.units;
 import szzl.theme.theme as TH;
-import szzl.ui.screen as SC;
+import tallow.extras.tui.screen as SC;
 
 /* the kinds of particle */
 let SPARK = 0;

@@ -20,7 +20,7 @@ import szzl.playlist.yaml_playlist as YP;
 import szzl.radio.browser as RB;
 import szzl.radio.station as RS;
 import szzl.ui.state as US;
-import szzl.ui.text as TX;
+import tallow.extras.tui.text as TX;
 
 struct Row {
 	text: own str,
