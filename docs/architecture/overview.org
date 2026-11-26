@@ -51,10 +51,7 @@ src/szzl/
   radio/     browser.tlw       Radio Browser requests, URLs and the (pure) response decoder
              station.tlw       stations, favourites file
   theme/     theme.tlw         theme files, built-in Mocha, gradients
-  ui/        term.tlw          raw mode, size, signals (over src/c/szzl-term.h)
-             screen.tlw        cell buffer and diff flush
-             text.tlw          UTF-8 cells and widths (pure, over src/c/szzl-text.h)
-             input.tlw         bytes -> key names
+  ui/        (term, screen, text, input: tallow's tallow.extras.tui)
              keymap.tlw        defaults + keys.*
              state.tlw         views, overlays, cursors, input
              views.tlw         rows of each view, select / add
@@ -73,7 +70,7 @@ src/szzl/
   mpd/       protocol.tlw (pure: quoting, answers, songs, status, where MPD is)
              client.tlw (the GIO connection, requests, refresh), mpd.tlw (the App's side: target, poll, send,
              following MPD on the main screen, the tap on its fifo)
-src/c/       szzl-term.h szzl-http.h szzl-ipc.h szzl-mpris.h szzl-text.h
+src/c/       szzl-http.h szzl-ipc.h szzl-mpris.h szzl-suet.h
 #+end_example
 
 * The App

@@ -13,18 +13,17 @@ szzl is Tallow except where Tallow (0.35.0, =TALLOW_MIN=) cannot express somethi
 These need C functions with fixed addresses or file-scope state, which =inline c= (a function body) cannot provide. szzl renders to one C file, so the headers use =static=.
 | Header | Holds | Why | Removed by |
 |--------+-------+-----+------------|
-| =szzl-term.h= | saved termios, raw flag, signal flags; restore, signal handlers, =atexit= hook | handlers and =atexit= need C functions and globals | tallow terminal/signal support in its runtime |
 | =szzl-http.h= | one async GET with libsoup's callback API calling a Tallow closure | =await= results cannot be matched with =ok=/=err= (E0417), so a failed request in a fiber is lost | matching awaited results in tallow |
 | =szzl-ipc.h= | the GSocketService, per-client async line reading, client ids, writing, the client side | per-connection C callbacks and bookkeeping; same await limitation for =read_line_async= | the above plus callback-friendly GIO streams |
 | =szzl-mpris.h= | GDBus introspection XML, the =GDBusInterfaceVTable=, property building, signals | GDBus needs a C vtable struct of callbacks | tallow building C vtables from closures |
 | =szzl-suet.h= | one Tallow plugin's =TallowSuet= with its state (a =GValue=), busy count, event queue and closures; the host-function trampoline (=GValue= arguments → GVariant → JSON → a Tallow closure, its GVariant-text reply → a =GValue=); =tallow_suet_call= with GVariant-text arguments and a JSON result; splitting a =(State, str)= result in the VM (=tallow_suet_value_get_child=); an entry point's types (=tallow_suet_get_function_signature=) | libtallow-suet's host functions are C function pointers over =GValue= arrays and =tallow_suet_call= takes and fills =GValue=s: Tallow has no =GValue= and cannot make a C function pointer from a closure (and the =TallowSuet-1.0= GIR's callback and =GValue= array would need both). Decisions stay in Tallow (=szzl.plugin.suet.*=) | GValue/GVariant in tallow's prelude and closures as C callbacks; or a libtallow-suet entry point taking a closure-friendly signature |
-| =szzl-text.h= | UTF-8 text split into terminal cells, and its width in cells (GLib Unicode tables) | no code-point iteration in the prelude; as C functions they can be declared =pure extern fn= (an =inline c= block never is pure), which keeps every widget that measures text pure | code points and =g_unichar_iswide= / =iszerowidth= in tallow's prelude, pure |
 All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=), taking their own references; the Tallow side keeps ownership of what it passes (an =inline c= binding is still freed by Tallow).
+
+The terminal (raw mode, signal flags, the restore and =atexit= hook, cell widths) used to be =szzl-term.h=, =szzl-text.h= and =inline c= in =ui/term.tlw=: since szzl 0.2.13 it is tallow's own =tallow.extras.tui= (tallow 0.36.0), shared with smokepoint, with its C in that module's =inline c= blocks.
 
 * inline c blocks
 | Where | Does | Why |
 |-------+------+-----|
-| =ui/term.tlw= | raw mode, =TIOCGWINSZ=, non-blocking reads, full writes, signal flags | no termios/ioctl in tallow |
 | =player/tags.tlw= | message type, error text, state change, buffering, tag list fields, spectrum magnitudes | =GST_MESSAGE_TYPE= is a macro; tag lists and =GstValueList= need typed C getters |
 | =player/engine.tlw= | =g_object_set= of playbin =uri=/=volume=/=mute=/=audio-filter=/=audio-sink= and EQ =bandN=; =gst_bin_get_by_name=; making playbin with =ref_sink=; position/duration queries; seek | element-specific properties are not in the GIR; floating refs |
 | =player/engine.tlw= =parse_bin= | =gst_parse_bin_from_description= | the result is a floating reference (=transfer floating=): tallow 0.22 takes it as borrowed (E0601) and =.ref()= would not sink it, so =gst_object_ref_sink= stays in C |
@@ -32,7 +31,6 @@ All call into Tallow through closures (=TlwClosure= ABI: =cb->fn(cb->env, …)=)
 | =radio/browser.tlw= | calls =szzl_http_get= | see =szzl-http.h= |
 | =core/app.tlw= =slot= | the App instance slot (a static holding a reference) | no module-level mutable state in tallow; =@lua= functions take no App |
 | =core/log.tlw= | the log settings static and the =fopen=/=fprintf= append | no module state; no append in the prelude's =write_file= |
-| =ui/input.tlw= | formatting =C-%c= | convenience |
 | =ipc/server.tlw=, =mpris/mpris.tlw= | calls into the helpers | see above |
 | =plugin/suet/host.tlw= | calls into =szzl-suet.h= and the =tallow_suet_*= setters (limits, capabilities, GIR, include directory, the =szzl= module), reads the struct's flags, hands an entry point's types to the pure =signature_problem= | see =szzl-suet.h= |
 
@@ -92,5 +90,5 @@ Closed by tallow 0.25 (szzl's workarounds removed):
 
 - =match= with only a =_= arm left an unused temporary in the C: fixed by 0.22 (only a legitimately unused parameter remains).
 - =pow= on =f64= needed =tallow.math= or C: the =**= operator (0.15); =ui/vis/vis.tlw= uses it.
-- Cell splitting was an =inline c= block: it is a =pure extern fn= over =szzl-text.h= now, so text measuring is pure.
+- Cell splitting was an =inline c= block: it is a =pure extern fn= now (in tallow's =tallow.extras.tui.text= since szzl 0.2.13), so text measuring is pure.
 - JSON through json-glib's GIR: replaced by the pure =szzl.core.json= (json-glib stays a dependency of yaml-glib).

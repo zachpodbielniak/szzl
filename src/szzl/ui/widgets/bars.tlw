@@ -15,8 +15,8 @@ import szzl.mpd.mpd as MPD;
 import szzl.library.track as TR;
 import szzl.theme.theme as TH;
 import szzl.ui.keymap as KM;
-import szzl.ui.screen as SC;
-import szzl.ui.text as TX;
+import tallow.extras.tui.screen as SC;
+import tallow.extras.tui.text as TX;
 
 /* a theme colour */
 pure col :: A.App -> str -> i64

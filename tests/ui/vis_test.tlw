@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.ui.vis.vis: the motion (springs, peaks, beats, sparks) and the drawing */
 import szzl.theme.theme as TH;
-import szzl.ui.screen as SC;
+import tallow.extras.tui.screen as SC;
 import szzl.ui.vis.vis as VIS;
 import szzl.core.units;
 import tallow.math as M;

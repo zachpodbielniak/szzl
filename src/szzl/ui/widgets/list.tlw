@@ -7,9 +7,9 @@
 module szzl.ui.widgets.list;
 
 import szzl.core.app as A;
-import szzl.ui.screen as SC;
+import tallow.extras.tui.screen as SC;
 import szzl.ui.state as US;
-import szzl.ui.text as TX;
+import tallow.extras.tui.text as TX;
 import szzl.ui.views as VW;
 import szzl.ui.widgets.bars as B;
 

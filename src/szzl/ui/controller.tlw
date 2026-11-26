@@ -25,10 +25,10 @@ module szzl.ui.controller;
 import szzl.core.app as A;
 import szzl.config.config as C;
 import szzl.core.commands as CM;
-import szzl.ui.input as IN;
+import tallow.extras.tui.input as IN;
 import szzl.ui.render as R;
 import szzl.ui.state as US;
-import szzl.ui.text as TX;
+import tallow.extras.tui.text as TX;
 
 /*
  * the effect of one key: Run a command line (showing a successful,

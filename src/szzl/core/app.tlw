@@ -32,7 +32,7 @@ import szzl.player.eq as EQ;
 import szzl.player.tags as TG;
 import szzl.theme.theme as TH;
 import szzl.ui.state as US;
-import szzl.ui.screen as SC;
+import tallow.extras.tui.screen as SC;
 import szzl.radio.station as RS;
 import szzl.plugin.host as PH;
 import szzl.plugin.registry as RG;

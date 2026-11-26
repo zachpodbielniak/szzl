@@ -117,7 +117,7 @@ While the MPD panel (=M=) is open, keys drive MPD instead of szzl's player; each
 :PROPERTIES:
 :CUSTOM_ID: key-names
 :END:
-Key names are produced by the decoder in =src/szzl/ui/input.tlw=; use the same names in =keys:= and =szzl.bind()=.
+Key names are produced by the decoder in tallow's =tallow.extras.tui.input=; use the same names in =keys:= and =szzl.bind()=.
 | Name | Key |
 |------+-----|
 | =a= =A= =1= =?= =/= =é= | a printable character, as itself (case matters) |

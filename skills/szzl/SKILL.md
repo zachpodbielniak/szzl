@@ -96,7 +96,7 @@ Stateless plugins drop `init` and the `s` parameter; `visualize(name, w, h, band
 ### 6. The source tree
 
 ```bash
-make check-deps && make && make tests      # zero warnings, all tests and make fuzz (tallow >= 0.35.2 with libtallow-suet)
+make check-deps && make && make tests      # zero warnings, all tests and make fuzz (tallow >= 0.36.0 with libtallow-suet)
 make fuzz FUZZ_RUNS=2000                   # tallow fuzz over every contract, longer
 make verify                                # tallow verify on the integer contracts (needs z3 or cvc5)
 make clean DEBUG=1 && make DEBUG=1 ASAN=1 UBSAN=1 tests   # memory and UB checks

@@ -83,7 +83,7 @@ Then =M-x dape RET szzl RET=, =dape-breakpoint-toggle= on a line, =szzl ctl …=
 * Logs and other aids
 - =log.level: debug= (or =--set log.level=debug=) writes every command and event to =$XDG_STATE_HOME/szzl/szzl.log=.
 - =G_MESSAGES_DEBUG=all= shows GLib debug messages; =GST_DEBUG=3= (or =GST_DEBUG=playbin3:5=) GStreamer's.
-- =szzl.ui.screen.dump= turns a frame into plain text; the UI tests compare frames that way.
+- =tallow.extras.tui.screen.dump= turns a frame into plain text; the UI tests compare frames that way.
 - =TLW_BC_STATS=1 tallow check …= prints what tallow's borrow checker did; =tallow explain E0613= explains a diagnostic.
 
 Back to [[file:00_index.org][Development]].

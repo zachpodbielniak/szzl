@@ -10,7 +10,7 @@
  * own parser reading Y.quote back.
  */
 import fuzz_support as FS;
-import szzl.ui.text as TX;
+import tallow.extras.tui.text as TX;
 import szzl.core.uri as U;
 import szzl.core.json as J;
 import szzl.ipc.protocol as PR;
