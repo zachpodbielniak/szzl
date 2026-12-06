@@ -355,7 +355,7 @@ test "which-key: a waiting prefix lists the keys that follow and what they do" {
 	let app = app_();
 	app.screen = SC.new(120, 30);
 	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
-	assert(KM.next_keys(app.keymap, "C-x").join(" ") == "C-c C-f C-s M R");
+	assert(KM.next_keys(app.keymap, "C-x").join(" ") == "C-c C-f C-s E M R T");
 	app.ui.pending = "C-a".dup();
 	var f = SC.dump(R.frame(app, inp));
 	assert(f.contains("C-a · AI music"));
@@ -515,4 +515,26 @@ test "the radio's keys are under C-x R: r searches, t tags, f and F favourites" 
 	let f = SC.dump(R.frame(app, inp));
 	assert(f.contains("C-x R · radio"));
 	assert(f.contains("Radio search"));
+}
+
+test "the equalizer and themes are under C-x E and C-x T; the visualizer keeps v and V" {
+	let app = app_();
+	for k in ["e", "E", "t"] {
+		assert(show(CT.action(app, k)) == "nothing");
+	}
+	assert(show(CT.action(app, "v")) == "run vis.next false");
+	assert(show(CT.action(app, "V")) == "run ui.zen false");
+	app.ui.pending = "C-x E".dup();
+	assert(show(CT.action(app, "e")) == "run ui.eq false");
+	assert(show(CT.action(app, "n")) == "run eq.next false");
+	assert(show(CT.action(app, "f")) == "run eq.set flat false");
+	app.ui.pending = "C-x T".dup();
+	assert(show(CT.action(app, "t")) == "run ui.themes false");
+	assert(show(CT.action(app, "n")) == "run theme.next false");
+	app.screen = SC.new(120, 30);
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
+	app.ui.pending = "C-x".dup();
+	let f = SC.dump(R.frame(app, inp));
+	assert(f.contains("+equalizer"));
+	assert(f.contains("+themes"));
 }

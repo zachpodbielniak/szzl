@@ -29,7 +29,7 @@ defaults() = [
 	("S-right", "player.seek_forward_large"), ("S-left", "player.seek_back_large"),
 	("+", "volume.up"), ("=", "volume.up"), ("-", "volume.down"), ("m", "volume.mute"),
 	("z", "playback.shuffle"), ("r", "playback.repeat"),
-	("e", "eq.next"), ("E", "ui.eq"), ("v", "vis.next"), ("V", "ui.zen"), ("t", "ui.themes"),
+	("v", "vis.next"), ("V", "ui.zen"),
 	("j", "cursor.down"), ("down", "cursor.down"), ("wheel-down", "cursor.down"), ("wheel-up", "cursor.up"), ("k", "cursor.up"), ("up", "cursor.up"),
 	("g", "cursor.top"), ("home", "cursor.top"), ("G", "cursor.bottom"), ("end", "cursor.bottom"),
 	("C-d", "cursor.page_down"), ("pgdn", "cursor.page_down"), ("C-u", "cursor.page_up"), ("pgup", "cursor.page_up"),
@@ -50,7 +50,10 @@ defaults() = [
 	/* radio under C-x R */
 	("C-x R r", "ui.prompt radio.search Radio search"), ("C-x R t", "ui.prompt radio.tag Radio tag"),
 	("C-x R c", "ui.prompt radio.country Radio country (ISO code)"), ("C-x R p", "radio.top"),
-	("C-x R f", "radio.favorite"), ("C-x R F", "radio.favorites"), ("C-x R v", "view.radio")
+	("C-x R f", "radio.favorite"), ("C-x R F", "radio.favorites"), ("C-x R v", "view.radio"),
+	/* the equalizer under C-x E, themes under C-x T */
+	("C-x E e", "ui.eq"), ("C-x E n", "eq.next"), ("C-x E f", "eq.set flat"),
+	("C-x T t", "ui.themes"), ("C-x T n", "theme.next")
 ]
 
 /* what a prefix's keys are about, shown by the which-key popup for a key that leads on */
@@ -61,6 +64,8 @@ labels() {
 	m["C-x"] = "files, queue, quit".dup();
 	m["C-x M"] = "MPD".dup();
 	m["C-x R"] = "radio".dup();
+	m["C-x E"] = "equalizer".dup();
+	m["C-x T"] = "themes".dup();
 	return m;
 }
 

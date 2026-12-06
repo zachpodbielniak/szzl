@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-A theme is a small YAML file of semantic colours in the Catppuccin style (background layers, surfaces, muted and plain text, two accents, three states and a spectrum gradient). Catppuccin Mocha is the default and is compiled into the binary, so szzl always has a theme. Themes switch live: =t= opens a picker that previews as you move, =theme.set NAME= and =theme.next= change it, =ui.theme= sets it at start. szzl draws in 24-bit colour.
+A theme is a small YAML file of semantic colours in the Catppuccin style (background layers, surfaces, muted and plain text, two accents, three states and a spectrum gradient). Catppuccin Mocha is the default and is compiled into the binary, so szzl always has a theme. Themes switch live: =C-x T t= opens a picker that previews as you move, =theme.set NAME= and =theme.next= change it, =ui.theme= sets it at start. szzl draws in 24-bit colour.
 
 * Pages
 - [[file:format.org][Format]] :: every colour role and what it paints.

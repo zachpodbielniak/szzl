@@ -13,7 +13,7 @@
    cp /usr/local/share/szzl/themes/catppuccin-mocha.yaml ~/.config/szzl/themes/midnight.yaml
    #+end_src
 2. Edit the colours. Keep the layers ordered: =crust= darkest (on dark themes), then =mantle=, =base=, =surface0= … so bars, the main area and selections stay distinct. Text roles should go from =overlay0= (faintest) to =text= (strongest).
-3. Try it live: run szzl, press =t=, move to =midnight= (it previews), or =:theme.set midnight=. After editing the file, =:theme.set midnight= again reloads it.
+3. Try it live: run szzl, press =C-x T t=, move to =midnight= (it previews), or =:theme.set midnight=. After editing the file, =:theme.set midnight= again reloads it.
 4. Keep it: =ui.theme: midnight= in =config.yaml=.
 
 * A minimal theme

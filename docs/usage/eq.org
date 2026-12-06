@@ -7,7 +7,7 @@
 #+version: 0.1.0
 
 * Overview
-szzl uses GStreamer's =equalizer-10bands= (from gstreamer1-plugins-good) in the audio filter, so the equalizer applies to every source, local or streamed. Presets live in =src/szzl/player/eq.tlw=. =e= cycles presets, =E= opens the picker (each preset with its ten gains), =eq.set NAME= picks one, =audio.eq_preset= sets the start preset. The side pane draws the active curve.
+szzl uses GStreamer's =equalizer-10bands= (from gstreamer1-plugins-good) in the audio filter, so the equalizer applies to every source, local or streamed. Presets live in =src/szzl/player/eq.tlw=. =C-x E n= cycles presets, =C-x E e= opens the picker (each preset with its ten gains), =C-x E f= goes back to flat, =eq.set NAME= picks one, =audio.eq_preset= sets the start preset. The side pane draws the active curve.
 
 * Bands
 | Band | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |

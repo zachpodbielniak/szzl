@@ -30,7 +30,7 @@ audio:
   eq_preset: custom
   eq_custom: [4, 3, 1, 0, -1, 0, 1, 2, 3, 3]
 #+end_src
-Bands: 29, 59, 119, 237, 474, 947 Hz, 1.9, 3.8, 7.5 and 15 kHz. =e= cycles presets, =E= opens the picker, =eq.set NAME= chooses one.
+Bands: 29, 59, 119, 237, 474, 947 Hz, 1.9, 3.8, 7.5 and 15 kHz. =C-x E n= cycles presets, =C-x E e= opens the picker, =C-x E f= goes back to flat, =eq.set NAME= chooses one.
 
 * Seeking
 =player.seek_forward= / =player.seek_back= (=→= =←=) move =audio.seek_step= seconds, the =_large= variants (=S-→= =S-←=) =audio.seek_step_large=. Seeks are flushing key-unit seeks. Live streams cannot seek ("this stream cannot seek").

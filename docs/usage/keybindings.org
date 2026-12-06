@@ -30,7 +30,6 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | =m= | =volume.mute= | mute or unmute |
 | =z= | =playback.shuffle= | shuffle on, off or toggle |
 | =r= | =playback.repeat= | set or cycle the repeat mode |
-| =e= | =eq.next= | the next equalizer preset |
 
 ** Moving and selecting
 | Keys | Command line | Does |
@@ -78,10 +77,8 @@ Under =C-x R= (before 0.2.22 they were =R=, =T=, =f= and =F=); =2= shows the rad
 ** Look
 | Keys | Command line | Does |
 |------+--------------+------|
-| =E= | =ui.eq= | pick an equalizer preset |
 | =v= | =vis.next= | the next visualizer |
 | =V= | =ui.zen= | the full-screen visualizer |
-| =t= | =ui.themes= | pick a theme (previews as you move) |
 | =b= | =ui.side_pane= | show or hide the side pane |
 
 ** Interface
@@ -108,6 +105,16 @@ Under =C-x R= (before 0.2.22 they were =R=, =T=, =f= and =F=); =2= shows the rad
 | =C-x C-f= | =ui.find file.open Find file= | find a file: a file or playlist plays now, a directory opens in the file browser ([[#minibuffer][the file prompt]]) |
 | =C-x C-s= | =ui.find --new queue.save Write queue to= | write the queue to a playlist file, starting in the playlists directory |
 | =C-x C-c= | =app.quit= | quit |
+
+** C-x E: equalizer, C-x T: themes
+Before 0.2.23 these were =e=, =E= and =t=.
+| Keys | Command line | Does |
+|------+--------------+------|
+| =C-x E e= | =ui.eq= | pick an equalizer preset |
+| =C-x E n= | =eq.next= | the next equalizer preset |
+| =C-x E f= | =eq.set flat= | back to flat |
+| =C-x T t= | =ui.themes= | pick a theme (previews as you move) |
+| =C-x T n= | =theme.next= | the next theme |
 
 ** C-x M: MPD
 | Keys | Command line | Does |
