@@ -28,4 +28,4 @@ Nord and Tokyo Night start their spectrum in cyan (frost / cyan) instead of gree
 szzl themes                 # names
 szzl -t nord ~/Music        # one run
 #+end_src
-In szzl, =t= opens the picker: moving previews each theme live, =enter= keeps it for the session, =esc= goes back. To keep a theme, set =ui.theme= in the config.
+In szzl, =C-x T t= opens the picker (=C-x T n= steps to the next theme): moving previews each theme live, =enter= keeps it for the session, =esc= goes back. To keep a theme, set =ui.theme= in the config.

@@ -8,7 +8,7 @@
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
 VERSION_MINOR := 2
-VERSION_MICRO := 22
+VERSION_MICRO := 23
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the plugin contract (Lua and Tallow plugins alike); bumped only by an
 # incompatible plugin API change
