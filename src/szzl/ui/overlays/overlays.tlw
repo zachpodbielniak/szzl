@@ -2,10 +2,13 @@
 /*
  * szzl.ui.overlays.overlays - boxes drawn over the main screen: help
  * (keys and commands), the theme and EQ pickers, track info, the MPD
- * panel, and the palette's completions above the status line.
+ * panel, the AI flow panel, and the palette's completions above the
+ * status line.
  */
 module szzl.ui.overlays.overlays;
 
+import szzl.ai.genres as GN;
+import szzl.ai.view as AV;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
@@ -62,6 +65,11 @@ list_rows(app, fw, fh) {
 	}
 	if ov == "mpd" {
 		match mpd_rect(fw, fh) {
+			(x, y, bw, bh) => return bh - 7,
+		}
+	}
+	if ov == "flow" {
+		match flow_rect(fw, fh) {
 			(x, y, bw, bh) => return bh - 7,
 		}
 	}
@@ -349,6 +357,119 @@ pure fn mpd_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
 	return f;
 }
 
+/* where the flow panel sits in a fw x fh frame: (x, y, width, height); tall enough for every genre */
+pure flow_rect :: i64 -> i64 -> (i64, i64, i64, i64)
+flow_rect(fw, fh) {
+	var bw = 80;
+	var bh = GN.all().len() + 8;
+	if bw > fw - 2 {
+		bw = fw - 2;
+	}
+	if bh > fh - 2 {
+		bh = fh - 2;
+	}
+	return ((fw - bw) / 2, (fh - bh) / 2, bw, bh);
+}
+
+/*
+ * the AI flow panel: the genre playing and what the model is doing, the
+ * settings that shape the tunes, then every genre with how many tunes it
+ * already has; the keys are in the footer (szzl.ui.controller flow_action
+ * maps them to ai.* and player.* commands)
+ */
+pure fn flow_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
+	let fw = f.w;
+	let fh = f.h;
+	var x = 0;
+	var y = 0;
+	var bw = 0;
+	var bh = 0;
+	match flow_rect(fw, fh) {
+		(rx, ry, rw, rh) => {
+			x = rx;
+			y = ry;
+			bw = rw;
+			bh = rh;
+		}
+	}
+	if bw < 30 || bh < 8 {
+		return f;
+	}
+	let uni = f.unicode;
+	f = frame(f, app, x, y, bw, bh, "AI flow · ${C.get(app.cfg, "ai.url")}");
+	let bg = B.col(app, "mantle");
+	let iw = bw - 4;
+	let ix = x + 2;
+	let ai = app.ai;
+	let is_sung = AV.sung(app);
+	/* the flow: its genre and kind, or how to start one */
+	match GN.find(ai.genre) {
+		some g => {
+			let glyph = match uni { true => "▶", false => ">" };
+			f = SC.text(f, ix, y + 1, 2, glyph, B.col(app, "success"), bg, SC.BOLD);
+			f = SC.text(f, ix + 2, y + 1, iw - 2, "${g.name} · ${AV.kind(is_sung)}", B.col(app, "text"), bg, SC.BOLD);
+			var work = "${ai.made} made · ${AV.waiting(app)} waiting".dup();
+			if ai.stage.len() > 0 {
+				work = "${work} · ${ai.stage}";
+			}
+			f = SC.text(f, ix + 2, y + 2, iw - 2, work, B.col(app, "subtext0"), bg, 0);
+		}
+		none => {
+			f = SC.text(f, ix, y + 1, iw, "No flow playing: pick a genre and press enter", B.col(app, "text"), bg, SC.BOLD);
+			f = SC.text(f, ix, y + 2, iw, "Endless music in one genre, made on this machine by the local music model.", B.col(app, "subtext0"), bg, 0);
+		}
+	}
+	if ai.trouble.len() > 0 {
+		f = SC.text(f, ix, y + 3, iw, ai.trouble, B.col(app, "error"), bg, 0);
+	}
+	/* the settings that shape the tunes */
+	let settings = "${mode(uni, ai.lyrics, "lyrics")}   ${mode(uni, C.get_bool(app.cfg, "ai.lm"), "planning")}   ${C.get_int(app.cfg, "ai.duration")} s tunes   ${C.get_int(app.cfg, "ai.ahead")} ahead";
+	f = SC.text(f, ix, y + 4, iw, settings, B.col(app, "subtext0"), bg, 0);
+	for i in 1..bw - 1 {
+		f = SC.put(f, x + i, y + 5, match uni { true => "─", false => "-" }, B.col(app, "surface1"), bg, 0);
+	}
+	/* the genres */
+	let lines = app.ui.items;
+	let top = y + 6;
+	let rows = bh - 7;
+	let scroll = US.scroll_for(app.ui.item_cursor, app.ui.item_scroll, rows);
+	for r in 0..rows {
+		let k = scroll + r;
+		if k >= lines.len() {
+			break;
+		}
+		var rbg = bg;
+		var attr = 0;
+		if k == app.ui.item_cursor {
+			rbg = B.col(app, "surface0");
+			attr = SC.BOLD;
+			f = SC.fill(f, x + 1, top + r, bw - 2, 1, " ", B.col(app, "text"), rbg);
+		}
+		let id = AV.panel_id(lines[k]);
+		var name = id.dup();
+		match GN.find(id) {
+			some g => {
+				name = g.name.dup();
+			}
+			none => {}
+		}
+		var fg = B.col(app, "text");
+		var mark = "  ".dup();
+		if id == ai.genre {
+			mark = match uni { true => "▶ ".dup(), false => "> ".dup() };
+			fg = B.col(app, "accent");
+			attr = SC.BOLD;
+		}
+		let count = AV.count_text(lines[k]);
+		let cw = TX.width(count);
+		f = SC.text(f, ix, top + r, 26, "${mark}${name}", fg, rbg, attr);
+		f = SC.text(f, ix + 26, top + r, iw - 27 - cw, id, B.col(app, "overlay1"), rbg, 0);
+		f = SC.text(f, ix + iw - cw, top + r, cw, count, B.col(app, "overlay1"), rbg, 0);
+	}
+	f = SC.text(f, ix, y + bh - 1, iw, " enter play · s stop · L lyrics · n next · space pause · esc close ", B.col(app, "overlay1"), bg, 0);
+	return f;
+}
+
 /* draw whatever overlay is open */
 pure draw :: own SC.Frame -> A.App -> own SC.Frame
 draw(f, app) {
@@ -380,6 +501,8 @@ draw(f, app) {
 		f = list_box(f, app, "equalizer · ${EQ.BANDS}", lines, app.ui.item_cursor, 60, lines.len() + 2, "enter apply · esc close");
 	} else if ov == "mpd" {
 		f = mpd_panel(f, app);
+	} else if ov == "flow" {
+		f = flow_panel(f, app);
 	} else if ov == "info" {
 		let lines = info_lines(app);
 		f = list_box(f, app, "info", lines, -1, 80, lines.len() + 2, "esc close");

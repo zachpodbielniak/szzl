@@ -1024,12 +1024,13 @@ Two prefixes are not single keys but maps whose entries you choose. Any key unde
 - Default :: the built-in keymap ([[file:../usage/keybindings.org][keybindings]])
 - Since :: 0.1.0
 
-Each entry binds one key (in the key-name syntax of [[file:../usage/keybindings.org::#key-names][keybindings]]) to a whole command line, so arguments are allowed. Entries replace the default for that key; the value =none= (or an empty value) removes the binding. =config.set keys.X CMD= and plugins' =szzl.bind()= change bindings at run time.
+Each entry binds one key, or a sequence of keys separated by spaces (="C-a f"=, [[file:../usage/keybindings.org::#sequences][key sequences]]), in the key-name syntax of [[file:../usage/keybindings.org::#key-names][keybindings]], to a whole command line, so arguments are allowed. Entries replace the default for that key; the value =none= (or an empty value) removes the binding. =config.set keys.X CMD= and plugins' =szzl.bind()= change bindings at run time.
 
 #+begin_src yaml
 keys:
   F: "radio.search \"lofi\""
   "C-n": player.next
+  "C-a l": "ai.play lofi"
   q: none
 #+end_src
 

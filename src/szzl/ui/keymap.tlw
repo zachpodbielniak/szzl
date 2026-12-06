@@ -10,7 +10,11 @@
  *   keys:
  *     F: "radio.search \"lofi\""
  *     "C-n": player.next
+ *     "C-a r": "radio.tag jazz"
  *     q: none
+ *
+ * A binding may be a sequence of keys separated by spaces, emacs style
+ * ("C-a f"): its first keys are a prefix that waits for the rest.
  */
 module szzl.ui.keymap;
 
@@ -35,7 +39,7 @@ defaults() = [
 	("1", "view.queue"), ("2", "view.radio"), ("3", "view.browse"), ("tab", "view.next"), ("S-tab", "view.prev"),
 	("R", "ui.prompt radio.search Radio search"), ("T", "ui.prompt radio.tag Radio tag"), ("f", "radio.favorite"),
 	("F", "radio.favorites"), ("o", "ui.prompt queue.add Add path or URL"), ("w", "ui.prompt queue.save Save queue as"),
-	("i", "ui.info"), ("b", "ui.side_pane"), ("M", "ui.mpd"),
+	("i", "ui.info"), ("b", "ui.side_pane"), ("M", "ui.mpd"), ("C-a f", "ui.flow"),
 	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
 	("C-l", "ui.redraw"), ("q", "app.quit"), ("C-c", "app.quit")
 ]
@@ -61,6 +65,28 @@ build(cfg) {
 		}
 	}
 	return m;
+}
+
+/* the key sequence after `k` when `pending` keys were typed before it ("C-a" then "f": "C-a f") */
+pure seq_of :: str -> str -> own str
+	ensures result.ends_with(k)
+seq_of(pending, k) {
+	if pending.len() == 0 {
+		return k.dup();
+	}
+	return "${pending} ${k}";
+}
+
+/* `seq` is the start of a longer binding ("C-a" of "C-a f"), so it waits for more keys */
+pure is_prefix :: {str: str} -> str -> bool
+is_prefix(km, seq) {
+	let start = "${seq} ";
+	for k in km.keys() {
+		if k.starts_with(start) {
+			return true;
+		}
+	}
+	return false;
 }
 
 /* the keys bound to a command line, shortest first ("n", ">") */

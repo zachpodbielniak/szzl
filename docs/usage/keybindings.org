@@ -3,7 +3,7 @@
 #+authors: Zach Podbielniak
 #+categories: szzl docs usage keys
 #+created: 2026-11-12T00:00:00-0500
-#+updated: 2026-11-13T00:00:00-0500
+#+updated: 2026-12-06T00:00:00-0500
 #+version: 0.1.0
 
 * Overview
@@ -87,6 +87,7 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | =w= | =ui.prompt queue.save Save queue as= | asks "Save queue as", then runs queue.save with the answer |
 | =i= | =ui.info= | details of the selected or playing track |
 | =M= | =ui.mpd= | the MPD panel ([[file:mpd.org][MPD]]) |
+| =C-a f= | =ui.flow= | the AI flow panel: pick a genre of endless local AI music ([[file:ai.org][AI music]]) |
 | =/= | =ui.search= | filter the current list as you type |
 | =:= =C-k= | =ui.palette= | the command line (tab completes) |
 | =?= | =ui.help= | keys and commands |
@@ -112,6 +113,31 @@ While the MPD panel (=M=) is open, keys drive MPD instead of szzl's player; each
 | =x= =delete= | =mpd.delete= | remove the selected song from MPD's queue |
 | =R= | =mpd.connect= | reconnect |
 | =esc= =q= =M= | | close the panel |
+
+** In the AI flow panel
+While the flow panel (=C-a f=) is open, keys pick a genre and drive the flow ([[file:ai.org][AI music]]).
+| Keys | Command line | Does |
+|------+--------------+------|
+| =j= =k= =g= =G= arrows, =C-d= =C-u= | | move over the genres |
+| =enter= =l= | =ai.play GENRE= | play the genre under the cursor (replaces the queue) |
+| =s= | =ai.stop= | stop making tunes |
+| =L= | =ai.lyrics= | sung tunes or instrumentals |
+| =n= | =player.next= | the next tune |
+| =space= | =player.toggle= | pause or play |
+| =esc= =q= | | close the panel |
+
+* Key sequences
+:PROPERTIES:
+:CUSTOM_ID: sequences
+:END:
+A binding may be several keys separated by spaces, emacs style: =C-a f= is =C-a= and then =f=. The first keys are a prefix: pressing =C-a= runs nothing and the status line shows =C-a -= until the next key. A key that completes a binding runs it; =esc= drops the prefix; a key that continues no binding ends it and the status line says so (=C-a x is not bound=). A prefix only waits on the main screen: in an overlay or a prompt keys go there. The only default sequence is =C-a f=, but any can be added (and any length):
+#+begin_src yaml
+keys:
+  "C-a r": "radio.tag jazz"
+  "C-a l": "ai.play lofi"
+  "C-a d": "ai.play deephouse"
+#+end_src
+A key bound on its own and as a prefix is a binding first: bind =C-a= alone and =C-a f= can no longer be typed. tmux's default prefix is =C-b=, so =C-a= reaches szzl there; with =set -g prefix C-a= in tmux, press it twice (or rebind the sequence).
 
 * Key names
 :PROPERTIES:

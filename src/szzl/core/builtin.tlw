@@ -12,6 +12,7 @@ module szzl.core.builtin;
 
 import szzl.ai.flow as AIF;
 import szzl.ai.genres as GN;
+import szzl.ai.view as AV;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
@@ -64,7 +65,7 @@ pure fn switch_arg(args: [str], cur: bool) -> bool {
 
 /* move the cursor of the current view (or of the open list overlay) */
 fn move_cursor(app: A.App, delta: i64, absolute: bool) -> own str {
-	if app.ui.overlay == "themes" || app.ui.overlay == "eq" || app.ui.overlay == "help" || app.ui.overlay == "palette" || app.ui.overlay == "mpd" {
+	if app.ui.overlay == "themes" || app.ui.overlay == "eq" || app.ui.overlay == "help" || app.ui.overlay == "palette" || app.ui.overlay == "mpd" || app.ui.overlay == "flow" {
 		var c = app.ui.item_cursor + delta;
 		if absolute {
 			c = delta;
@@ -351,7 +352,7 @@ register(app) {
 		return match on { true => "on".dup(), false => "off".dup() };
 	});
 	add(app, "ai.genres", "", "the genres ai.play takes", \(a, args) -> GN.ids().join(" "));
-	add(app, "ai.status", "", "what the AI flow is doing", \(a, args) -> AIF.describe(a));
+	add(app, "ai.status", "", "what the AI flow is doing", \(a, args) -> AV.describe(a));
 
 	/* ---- radio ---- */
 	add(app, "radio.search", "<name>", "search Radio Browser by station name", \(a, args) {
@@ -681,6 +682,21 @@ register(app) {
 		let pos = MP.song_pos(a.mpd.status);
 		if pos >= 0 {
 			a.ui.item_cursor = pos;
+		}
+		return "".dup();
+	});
+	add(app, "ui.flow", "", "the AI flow panel: pick a genre, see what the model is making", \(a, args) {
+		if a.ui.overlay == "flow" {
+			US.close(a.ui);
+			return "".dup();
+		}
+		US.open(a.ui, "flow");
+		a.ui.items = AIF.panel_items(a);
+		/* the cursor starts on the genre playing */
+		for i, line in a.ui.items {
+			if AV.panel_id(line) == a.ai.genre {
+				a.ui.item_cursor = i;
+			}
 		}
 		return "".dup();
 	});

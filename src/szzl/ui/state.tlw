@@ -56,13 +56,15 @@ struct UiState {
 	zen: bool,
 	/* rows of the list the last frame drew (page up/down step) */
 	list_rows: i64,
+	/* the keys of a sequence typed so far ("C-a" of "C-a f"); "" none */
+	pending: own str,
 }
 
 pure new :: () -> own UiState
 new() = UiState { view = "queue".dup(), pos = {}, overlay = "none".dup(), input = "".dup(), prompt_label = "".dup(),
 	prompt_cmd = "".dup(), filter = {}, items = [], item_cursor = 0, item_scroll = 0, theme_before = "".dup(),
 	browse_dir = "".dup(), browse_entries = [], source_name = "".dup(), source_items = [], side_pane = true, zen = false,
-	list_rows = 10 }
+	list_rows = 10, pending = "".dup() }
 
 /*
  * the placeholder that holds app.ui while the state is moved out to be
@@ -92,7 +94,8 @@ copy(u) {
 		prompt_label = u.prompt_label.dup(), prompt_cmd = u.prompt_cmd.dup(), filter = filter, items = dup_all(u.items),
 		item_cursor = u.item_cursor, item_scroll = u.item_scroll, theme_before = u.theme_before.dup(),
 		browse_dir = u.browse_dir.dup(), browse_entries = dup_all(u.browse_entries), source_name = u.source_name.dup(),
-		source_items = dup_all(u.source_items), side_pane = u.side_pane, zen = u.zen, list_rows = u.list_rows };
+		source_items = dup_all(u.source_items), side_pane = u.side_pane, zen = u.zen, list_rows = u.list_rows,
+		pending = u.pending.dup() };
 }
 
 pure fn dup_all(xs: [str]) -> own [str] {

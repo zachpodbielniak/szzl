@@ -1,0 +1,101 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ai.view - what the AI flow looks like from outside, all pure: whether
+ * its tunes are sung, how many wait, the one line `ai.status` says, and the
+ * rows of the flow panel (C-a f, the "flow" overlay).
+ *
+ * Kept apart from szzl.ai.flow, which carries the C helper for ai-glib, so
+ * the interface and its fuzzed rules read the flow without linking ai-glib.
+ */
+module szzl.ai.view;
+
+import szzl.ai.genres as GN;
+import szzl.ai.state as AS;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.library.queue as Q;
+
+/* whether this flow's tunes are sung: lyrics on, and a model that can sing */
+pure sung :: A.App -> bool
+sung(app) = app.ai.lyrics && C.get_bool(app.cfg, "ai.lm")
+
+/* the kind of tunes a flow plays, as said to the user */
+pure kind :: bool -> own str
+kind(is_sung) {
+	if is_sung {
+		return "sung".dup();
+	}
+	return "instrumental".dup();
+}
+
+/* the URIs of the queue, in order */
+pure queue_uris :: Q.Queue -> own [str]
+queue_uris(q) {
+	var out: [str] = [];
+	for t in q.tracks {
+		out.push(t.uri.dup());
+	}
+	return out;
+}
+
+/* the flow's tunes waiting in the queue behind the one playing */
+pure waiting :: A.App -> i64
+waiting(app) = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.added)
+
+/* one line about the flow, for ai.status */
+pure describe :: A.App -> own str
+describe(app) {
+	match GN.find(app.ai.genre) {
+		some g => {
+			var line = "${g.name}, ${kind(sung(app))}: ${app.ai.made} made, ${waiting(app)} waiting";
+			if app.ai.stage.len() > 0 {
+				line = "${line}, ${app.ai.stage}";
+			}
+			if app.ai.trouble.len() > 0 {
+				line = "${line} (last problem: ${app.ai.trouble})";
+			}
+			return line;
+		}
+		none => return "off".dup(),
+	}
+}
+
+/*
+ * panel_line: one genre as the flow panel lists it, "id\tName\tcount"
+ * (count: its tunes already in its folder, -1 when unknown); the panel's
+ * items, which flow_action reads the id back from
+ */
+pure panel_line :: GN.Genre -> i64 -> own str
+	ensures result.starts_with(g.id)
+panel_line(g, count) = "${g.id}\t${g.name}\t${count}"
+
+/* the genre id of a panel line ("" for a line that is not one) */
+pure panel_id :: str -> own str
+panel_id(line) {
+	let parts = line.split("\t");
+	if parts.len() == 0 {
+		return "".dup();
+	}
+	return parts[0].dup();
+}
+
+/* the panel's tune count as shown: "", "1 tune", "12 tunes" */
+pure count_text :: str -> own str
+count_text(line) {
+	let parts = line.split("\t");
+	if parts.len() < 3 {
+		return "".dup();
+	}
+	match parts[2].parse_i64() {
+		some n => {
+			if n == 1 {
+				return "1 tune".dup();
+			}
+			if n > 1 {
+				return "${n} tunes";
+			}
+		}
+		none => {}
+	}
+	return "".dup();
+}
