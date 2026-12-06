@@ -633,22 +633,31 @@ register(app) {
 		a.ui.input = (a.ui.filter[a.ui.view] ?? "").dup();
 		return "".dup();
 	});
-	add(app, "ui.find", "<command> <label...>", "ask for a path on the bottom line, with completion (emacs style), then run command with it", \(a, args) {
-		if args.len() == 0 {
+	add(app, "ui.find", "[--new] <command> <label...>", "ask for a path on the bottom line, fuzzy-matched with completion (emacs style), then run command with it; --new: the answer may be a new name", \(a, args) {
+		/* --new: the answer may be a file that does not exist yet, so enter takes what is typed */
+		var at = 0;
+		var new_ok = false;
+		if args.len() > 0 && args[0] == "--new" {
+			at = 1;
+			new_ok = true;
+		}
+		if args.len() <= at {
 			return "error: ui.find needs a command".dup();
 		}
 		US.open(a.ui, "find");
-		a.ui.prompt_cmd = args[0].dup();
+		a.ui.prompt_new = new_ok;
+		let cmd = args[at].dup();
+		a.ui.prompt_cmd = cmd.dup();
 		var label: [str] = [];
 		for i, x in args {
-			if i > 0 {
+			if i > at {
 				label.push(x.dup());
 			}
 		}
-		a.ui.prompt_label = match label.len() > 0 { true => label.join(" "), false => args[0].dup() };
+		a.ui.prompt_label = match label.len() > 0 { true => label.join(" "), false => cmd.dup() };
 		/* it starts where the answer most likely is: the playlists for queue.save, else the browser's directory or the first library directory */
 		var start = a.ui.browse_dir.dup();
-		if args[0] == "queue.save" {
+		if cmd == "queue.save" {
 			start = P.data_dir().path_join("playlists");
 			P.ensure_dir(start);
 		} else if start.len() == 0 {

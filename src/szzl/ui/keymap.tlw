@@ -43,7 +43,7 @@ defaults() = [
 	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
 	("C-l", "ui.redraw"),
 	/* emacs: C-x C-f finds a file, C-x C-s writes the queue, C-x C-c quits */
-	("C-x C-f", "ui.find file.open Find file"), ("C-x C-s", "ui.find queue.save Write queue to"), ("C-x C-c", "app.quit"),
+	("C-x C-f", "ui.find file.open Find file"), ("C-x C-s", "ui.find --new queue.save Write queue to"), ("C-x C-c", "app.quit"),
 	/* MPD under C-x M */
 	("C-x M m", "ui.mpd"), ("C-x M p", "mpd.toggle"), ("C-x M s", "mpd.stop"), ("C-x M n", "mpd.next"),
 	("C-x M b", "mpd.prev"), ("C-x M +", "mpd.volume +5"), ("C-x M -", "mpd.volume -5"),

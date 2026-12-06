@@ -7,6 +7,7 @@ import szzl.core.units;
 import szzl.ui.controller as CT;
 import szzl.ui.keymap as KM;
 import szzl.ui.minibuffer as MB;
+import szzl.core.paths as P;
 import szzl.ui.state as US;
 import szzl.ui.render as R;
 import tallow.extras.tui.screen as SC;
@@ -336,7 +337,7 @@ test "emacs keys: C-x C-c quits and C-c no longer does; C-x M drives MPD" {
 	app.ui.pending = "C-x".dup();
 	assert(show(CT.action(app, "C-c")) == "run app.quit false");
 	assert(show(CT.action(app, "C-f")) == "run ui.find file.open Find file false");
-	assert(show(CT.action(app, "C-s")) == "run ui.find queue.save Write queue to false");
+	assert(show(CT.action(app, "C-s")) == "run ui.find --new queue.save Write queue to false");
 	assert(CT.pending_after(app, "M") == "C-x M");
 	app.ui.pending = "C-x M".dup();
 	assert(show(CT.action(app, "p")) == "run mpd.toggle false");
@@ -429,4 +430,63 @@ test "the file prompt: tab completes, C-n highlights, enter goes into a director
 	US.open(app.ui, "find");
 	type_(app, ["C-g"]);
 	assert(app.ui.overlay == "none");
+}
+
+test "the file prompt matches fuzzily: any case, words, anywhere, letters in order; best first" {
+	let names = ["Outside the Storm (2020)/".dup(), "01 - Juliette.mp3".dup(), "04 - Miami Supercop.mp3".dup(), "05 - Testarossa.mp3".dup(),
+		"09 - T-800.mp3".dup()];
+	assert(MB.rank("04 - Miami Supercop.mp3", "super") == 1);
+	assert(MB.rank("04 - Miami Supercop.mp3", "SUPER") == 1);
+	assert(MB.rank("04 - Miami Supercop.mp3", "04") == 0);
+	assert(MB.rank("04 - Miami Supercop.mp3", "ercop") == 2);
+	assert(MB.rank("04 - Miami Supercop.mp3", "msc") == 3);
+	assert(MB.rank("04 - Miami Supercop.mp3", "jazz") == -1);
+	assert(MB.rank("anything", "") == 0);
+	assert(MB.matches(names, "super").join("|") == "04 - Miami Supercop.mp3");
+	/* a word start ranks above the middle of a word: Testarossa before Juliette for "te" */
+	assert(MB.matches(names, "te").join("|") == "05 - Testarossa.mp3|01 - Juliette.mp3|Outside the Storm (2020)/");
+	assert(MB.matches(names, "").len() == names.len());
+	/* tab takes the best match; names that start with the typed part complete as far as they agree */
+	assert(MB.completed("~/AM/super", names, -1) == "~/AM/04 - Miami Supercop.mp3");
+	assert(MB.completed("~/AM/0", names, -1) == "~/AM/01 - Juliette.mp3");
+	assert(MB.completed("~/AM/09", names, -1) == "~/AM/09 - T-800.mp3");
+	/* the best match is highlighted as you type, unless the answer may be a new name */
+	assert(MB.auto_cursor("~/AM/super", ["x".dup()], false) == 0);
+	assert(MB.auto_cursor("~/AM/super", ["x".dup()], true) == -1);
+	assert(MB.auto_cursor("~/AM/", ["x".dup()], false) == -1);
+	assert(MB.auto_cursor("~/AM/zzz", [], false) == -1);
+}
+
+test "typing super in a real folder and pressing enter opens Miami Supercop" {
+	let app = app_();
+	let dir = P.data_dir().path_join("fuzzy-am1984");
+	P.ensure_dir(dir);
+	for n in ["01 - Juliette.mp3", "04 - Miami Supercop.mp3", "05 - Testarossa.mp3"] {
+		match write_file(dir.path_join(n), "") {
+			ok _ => {}
+			err e => panic(e.message),
+		}
+	}
+	US.open(app.ui, "find");
+	app.ui.prompt_cmd = "file.open".dup();
+	app.ui.input = "${dir}/";
+	app.ui.items = MB.candidates(app.ui.input, C.get_list(app.cfg, "library.extensions"));
+	app.ui.item_cursor = -1;
+	assert(app.ui.items.len() == 3);
+	for k in ["s", "u", "p", "e", "r"] {
+		CT.key(app, k);
+	}
+	assert(app.ui.items.join("|") == "04 - Miami Supercop.mp3");
+	assert(app.ui.item_cursor == 0);
+	assert(show(CT.action(app, "enter")) == "call file.open ${dir}/04 - Miami Supercop.mp3");
+	/* saving keeps a new name as typed: nothing is highlighted, enter answers with the typed path */
+	US.open(app.ui, "find");
+	app.ui.prompt_new = true;
+	app.ui.prompt_cmd = "queue.save".dup();
+	app.ui.input = "${dir}/".dup();
+	for k in ["t", "e", "s", "t"] {
+		CT.key(app, k);
+	}
+	assert(app.ui.item_cursor == -1);
+	assert(show(CT.action(app, "enter")) == "call queue.save ${dir}/test");
 }

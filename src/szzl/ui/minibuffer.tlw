@@ -6,10 +6,13 @@
  * listed above it and narrowed as you type.
  *
  * The rules are pure: where a path's directory ends (split), which
- * entries match what is typed after it (matches), what tab completes to
- * (completed: the highlighted entry, the only match, or the matches'
- * common start), what enter chooses (chosen: a highlighted directory is
- * entered, anything else is the answer), C-w taking back a path element
+ * entries match what is typed after it and in what order (matches: fuzzy,
+ * any case: "super" finds "04 - Miami Supercop.mp3"; rank says how well),
+ * what tab completes to (completed: the highlighted entry, as far as the
+ * names starting with the typed part agree, else the best match), which
+ * entry is highlighted as you type (auto_cursor: the best match, unless
+ * the answer may be a new name), what enter chooses (chosen: a
+ * highlighted directory is entered, anything else is the answer), C-w taking back a path element
  * (back_element), and "~" for the home directory (abbreviated). The one
  * effect, listing a directory, is candidates(), which the controller's
  * shell calls after each key.
@@ -28,17 +31,95 @@ split(input) {
 	}
 }
 
-/* the entries (directories end in "/") that start with `base` */
+/* c is an ASCII letter or digit */
+pure fn alnum(c: u8) -> bool = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+
+/* the letters of q appear in s in order (a subsequence) */
+pure fn in_order(s: [u8], q: [u8]) -> bool {
+	var j = 0;
+	for i in 0..s.len() {
+		if j < q.len() && s[i] == q[j] {
+			j += 1;
+		}
+	}
+	return j == q.len();
+}
+
+/*
+ * rank: how well `name` matches `q`, any case: 0 it starts with it, 1 a
+ * word in it does ("super" in "Miami Supercop"), 2 it holds it anywhere,
+ * 3 its letters appear in order ("msc"); -1 no match. An empty q matches
+ * everything at 0.
+ */
+pure rank :: str -> str -> i64
+	ensures result >= -1 && result <= 3
+	ensures q.len() > 0 || result == 0
+rank(name, q) {
+	if q.len() == 0 {
+		return 0;
+	}
+	let n = name.lower();
+	let l = q.lower();
+	if n.starts_with(l) {
+		return 0;
+	}
+	match n.find(l) {
+		some _ => {
+			/* at the start of a word: after a character that is not a letter or digit */
+			let b = n.bytes();
+			let lb = l.bytes();
+			for i in 1..b.len() {
+				if !alnum(b[i - 1]) && i + lb.len() <= b.len() && bytes_slice(b, i, i + lb.len()) == l {
+					return 1;
+				}
+			}
+			return 2;
+		}
+		none => {}
+	}
+	if in_order(n.bytes(), l.bytes()) {
+		return 3;
+	}
+	return -1;
+}
+
+/*
+ * matches: the entries (directories end in "/") that match `base`, best
+ * first (rank 0, then 1, 2, 3), keeping their order within a rank
+ * (directories first, as listed)
+ */
 pure matches :: [str] -> str -> own [str]
-	ensures forall m in result: m.starts_with(base)
+	ensures forall m in result: rank(m, base) >= 0
+	ensures result.len() <= names.len()
 matches(names, base) {
 	var out: [str] = [];
-	for n in names {
-		if n.starts_with(base) {
-			out.push(n.dup());
+	for r in 0..4 {
+		for n in names {
+			if rank(n, base) == r {
+				out.push(n.dup());
+			}
 		}
 	}
 	return out;
+}
+
+/*
+ * auto_cursor: the entry highlighted after typing: the best match (0)
+ * when something is typed after the last "/" and something matches,
+ * unless the answer may be a new name (`new_ok`: saving), where nothing
+ * is highlighted and enter takes the name as typed
+ */
+pure auto_cursor :: str -> [str] -> bool -> i64
+	ensures result == -1 || result == 0
+auto_cursor(input, items, new_ok) {
+	match split(input) {
+		(dir, base) => {
+			if new_ok || base.len() == 0 || items.len() == 0 {
+				return -1;
+			}
+			return 0;
+		}
+	}
 }
 
 /* the longest start every name shares */
@@ -56,9 +137,10 @@ pure fn common_start(names: [str]) -> own str {
 }
 
 /*
- * completed: the input after tab, with `items` the entries matching it
- * and `cursor` the highlighted one (-1: none): the highlighted entry, the
- * only match, or as far as the matches agree
+ * completed: the input after tab, with `items` the entries listed and
+ * `cursor` the highlighted one (-1: none): the highlighted entry, the
+ * only match, as far as the names starting with the typed part agree,
+ * else the best match
  */
 pure completed :: str -> [str] -> i64 -> own str
 	ensures result.len() >= input.len() || cursor >= 0
@@ -68,16 +150,26 @@ completed(input, items, cursor) {
 			if cursor >= 0 && cursor < items.len() {
 				return "${dir}${items[cursor]}";
 			}
-			/* only entries that go on from what is typed, so tab never takes typing back (a list older than the input) */
+			/* only entries that match what is typed, so tab never takes typing back (a list older than the input) */
 			let ms = matches(items, base);
 			if ms.len() == 1 {
 				return "${dir}${ms[0]}";
 			}
-			if ms.len() > 1 {
-				let common = common_start(ms);
-				if common.len() > base.len() {
-					return "${dir}${common}";
+			if ms.len() > 1 && base.len() > 0 {
+				/* names that start with it complete as far as they agree, as a shell does */
+				var starting: [str] = [];
+				for m in ms {
+					if m.starts_with(base) {
+						starting.push(m.dup());
+					}
 				}
+				if starting.len() > 0 {
+					let common = common_start(starting);
+					if common.len() > base.len() {
+						return "${dir}${common}";
+					}
+				}
+				return "${dir}${ms[0]}";
 			}
 			return input.dup();
 		}

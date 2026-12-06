@@ -102,7 +102,7 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | Keys | Command line | Does |
 |------+--------------+------|
 | =C-x C-f= | =ui.find file.open Find file= | find a file: a file or playlist plays now, a directory opens in the file browser ([[#minibuffer][the file prompt]]) |
-| =C-x C-s= | =ui.find queue.save Write queue to= | write the queue to a playlist file, starting in the playlists directory |
+| =C-x C-s= | =ui.find --new queue.save Write queue to= | write the queue to a playlist file, starting in the playlists directory |
 | =C-x C-c= | =app.quit= | quit |
 
 ** C-x M: MPD
@@ -162,13 +162,13 @@ A key bound on its own and as a prefix is a binding first: bind =C-a= alone and 
 :PROPERTIES:
 :CUSTOM_ID: minibuffer
 :END:
-=C-x C-f= and =C-x C-s= ask for a path on the bottom line, like emacs's minibuffer (=ui.find COMMAND LABEL= opens one for any command). It starts in the directory the answer most likely is in: the file browser's (else the first =library.dirs=) for =C-x C-f=, the playlists directory for =C-x C-s=. Above it, the entries of the directory being typed (subdirectories first, then music, playlist and YAML files) narrow as you type.
+=C-x C-f= and =C-x C-s= ask for a path on the bottom line, like emacs's minibuffer (=ui.find [--new] COMMAND LABEL= opens one for any command; =--new= when the answer may be a new file). It starts in the directory the answer most likely is in: the file browser's (else the first =library.dirs=) for =C-x C-f=, the playlists directory for =C-x C-s=. Above it, the entries of the directory being typed (subdirectories first, then music, playlist and YAML files) narrow as you type what follows the last =/=, fuzzily and in any case: =super= finds =04 - Miami Supercop.mp3= without its track number. The best matches come first: names that start with what you typed, then a word in them that does (=super=), then anywhere in the name (=ercop=), then its letters in order (=msc=). In =C-x C-f= the best match is highlighted as you type, so =enter= takes it; in =C-x C-s= nothing is, so =enter= writes the name you typed (a new playlist), unless you move to an existing file with =C-n=.
 | Keys | Does |
 |------+------|
-| typing | narrows the list to the entries starting with what follows the last =/= |
-| =tab= | completes: the highlighted entry, the only match, or as far as the matches agree |
+| typing | narrows the list to the entries matching what follows the last =/= (fuzzy, any case) |
+| =tab= | completes: the highlighted entry, the only match, as far as the names starting with what you typed agree, else the best match |
 | =down= =C-n= / =up= =C-p= | highlight an entry |
-| =enter= | on a highlighted directory: go into it; otherwise answer with the highlighted entry, or the path as typed (a new file name for =C-x C-s=) |
+| =enter= | on a highlighted directory: go into it; otherwise answer with the highlighted entry (in =C-x C-f= the best match), or the path as typed |
 | =C-w= | back to the start of the last path element (=~/Music/Jazz/= to =~/Music/=) |
 | =backspace=, =C-u= | delete a character, the whole path |
 | =esc=, =C-g= | cancel |

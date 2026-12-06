@@ -590,6 +590,7 @@ key(app, k) {
 	app.dirty = true;
 	let act = action(app, k);
 	let pending = pending_after(app, k);
+	let input_before = app.ui.input.dup();
 	/* move the UI state out of the App (the placeholder holds the field), step it, put it back */
 	let before = replace(app.ui, US.vacant());
 	app.ui = next_ui(before, app.reg, k);
@@ -597,7 +598,10 @@ key(app, k) {
 	/* the file prompt lists the entries of the directory being typed (the one effect of a key there) */
 	if app.ui.overlay == "find" {
 		app.ui.items = MB.candidates(app.ui.input, C.get_list(app.cfg, "library.extensions"));
-		if app.ui.item_cursor >= app.ui.items.len() {
+		if app.ui.input != input_before {
+			/* what was typed changed: the best match is highlighted, so enter takes it */
+			app.ui.item_cursor = MB.auto_cursor(app.ui.input, app.ui.items, app.ui.prompt_new);
+		} else if app.ui.item_cursor >= app.ui.items.len() {
 			app.ui.item_cursor = -1;
 		}
 	}
