@@ -12,11 +12,11 @@ szzl searches [[https://www.radio-browser.info][Radio Browser]] (tens of thousan
 * Searching
 | Key | Command | Searches |
 |-----+---------+----------|
-| =R= | =radio.search NAME= | station names |
-| =T= | =radio.tag TAG= | tags (jazz, lofi, ambient, news, classical …) |
-| | =radio.country CODE= | a country (ISO 3166: DE, US, JP) |
-| | =radio.top= | the most voted stations |
-| =F= | =radio.favorites= | your favourites |
+| =C-x R r= | =radio.search NAME= | station names |
+| =C-x R t= | =radio.tag TAG= | tags (jazz, lofi, ambient, news, classical …) |
+| =C-x R c= | =radio.country CODE= | a country (ISO 3166: DE, US, JP) |
+| =C-x R p= | =radio.top= | the most voted stations |
+| =C-x R F= | =radio.favorites= | your favourites |
 Results replace the radio view: each row shows name · country · codec bitrate · tags, the votes on the right, =★= for favourites and =▶= for the playing station. Only one search runs at a time; the view title says "searching …" meanwhile, and errors (no network, HTTP status) appear on the status line.
 
 * Playing
@@ -26,7 +26,7 @@ Results replace the radio view: each row shows name · country · codec bitrate 
 Stations that send ICY metadata (most MP3/AAC Icecast and Shoutcast streams) update the song as it changes: the now-playing line shows "Station | Artist - Song", the side pane shows =stn= and =song=, and a =track.title= event goes to plugins, IPC subscribers and MPRIS. The station name falls back to the stream's =icy-name= when it had none.
 
 * Favourites
-=f= toggles the selected station (radio view) or the playing station as a favourite; the file is written at once. =F= lists them. The last station played is also remembered there; with =playback.resume_radio: true= szzl queues it when started without arguments.
+=C-x R f= toggles the selected station (radio view) or the playing station as a favourite; the file is written at once. =C-x R F= lists them. The last station played is also remembered there; with =playback.resume_radio: true= szzl queues it when started without arguments.
 #+begin_src yaml
 # ~/.local/share/szzl/radio.yaml (written by szzl)
 last:

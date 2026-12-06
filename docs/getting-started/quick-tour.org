@@ -48,7 +48,7 @@ Below 60x16 the title bar, visualizer and side pane go; below 20x6 only the now-
 The whole table is in [[file:../usage/keybindings.org][keybindings]].
 
 * Radio
-=R= asks for a station name, =T= for a tag (jazz, lofi, news); results appear in the radio view, =enter= plays, =f= marks a favourite, =F= lists favourites. Stream titles update live in the now-playing line. See [[file:../usage/radio.org][radio]].
+=C-x R r= asks for a station name, =C-x R t= for a tag (jazz, lofi, news); results appear in the radio view, =enter= plays, =C-x R f= marks a favourite, =C-x R F= lists favourites (=C-x R= alone shows them all). Stream titles update live in the now-playing line. See [[file:../usage/radio.org][radio]].
 
 * The command line
 =:= opens a prompt that runs any [[file:../usage/commands.org][command]] with arguments, for example =:radio.country JP=, =:theme.set nord=, =:queue.save evening.m3u=, =:config.set ui.fps 60=. Completions appear above the prompt.

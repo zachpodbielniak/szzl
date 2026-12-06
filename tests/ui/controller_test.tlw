@@ -276,9 +276,9 @@ test "key sequences: C-a waits, C-a f runs, esc or an unbound key drops it" {
 	app.ui.pending = "C-a".dup();
 	assert(show(CT.action(app, "f")) == "run ui.flow false");
 	assert(CT.pending_after(app, "f") == "");
-	/* f on its own is still radio.favorite */
+	/* f on its own is unbound (the radio's keys are under C-x R) */
 	app.ui.pending = "".dup();
-	assert(show(CT.action(app, "f")) == "run radio.favorite false");
+	assert(show(CT.action(app, "f")) == "nothing");
 	/* an unbound continuation says so and ends the sequence; esc drops it */
 	app.ui.pending = "C-a".dup();
 	assert(show(CT.action(app, "x")) == "say C-a x is not bound");
@@ -355,7 +355,7 @@ test "which-key: a waiting prefix lists the keys that follow and what they do" {
 	let app = app_();
 	app.screen = SC.new(120, 30);
 	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
-	assert(KM.next_keys(app.keymap, "C-x").join(" ") == "C-c C-f C-s M");
+	assert(KM.next_keys(app.keymap, "C-x").join(" ") == "C-c C-f C-s M R");
 	app.ui.pending = "C-a".dup();
 	var f = SC.dump(R.frame(app, inp));
 	assert(f.contains("C-a · AI music"));
@@ -489,4 +489,30 @@ test "typing super in a real folder and pressing enter opens Miami Supercop" {
 	}
 	assert(app.ui.item_cursor == -1);
 	assert(show(CT.action(app, "enter")) == "call queue.save ${dir}/test");
+}
+
+test "the radio's keys are under C-x R: r searches, t tags, f and F favourites" {
+	let app = app_();
+	for k in ["R", "T", "F"] {
+		assert(show(CT.action(app, k)) == "nothing");
+	}
+	assert(CT.pending_after(app, "C-x") == "C-x");
+	app.ui.pending = "C-x".dup();
+	assert(CT.pending_after(app, "R") == "C-x R");
+	app.ui.pending = "C-x R".dup();
+	assert(show(CT.action(app, "r")) == "run ui.prompt radio.search Radio search false");
+	assert(show(CT.action(app, "t")) == "run ui.prompt radio.tag Radio tag false");
+	assert(show(CT.action(app, "p")) == "run radio.top false");
+	assert(show(CT.action(app, "f")) == "run radio.favorite false");
+	assert(show(CT.action(app, "F")) == "run radio.favorites false");
+	assert(show(CT.action(app, "v")) == "run view.radio false");
+	/* which-key names the group, and shows the search under r */
+	app.screen = SC.new(120, 30);
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
+	app.ui.pending = "C-x".dup();
+	assert(SC.dump(R.frame(app, inp)).contains("+radio"));
+	app.ui.pending = "C-x R".dup();
+	let f = SC.dump(R.frame(app, inp));
+	assert(f.contains("C-x R · radio"));
+	assert(f.contains("Radio search"));
 }

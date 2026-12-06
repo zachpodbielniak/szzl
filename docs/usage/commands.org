@@ -203,6 +203,6 @@ Commands for a Music Player Daemon szzl talks to ([[file:mpd.org][MPD]]); withou
 - =queue.remove=, =queue.next_toggle= without an index act on the selected row of the queue view; in other views =queue.next_toggle= adds the selected row instead.
 - =queue.save NAME= without a =/= saves to =$XDG_DATA_HOME/szzl/playlists/NAME= (=.yaml= is added unless the name ends in a playlist extension); the extension picks the format.
 - =radio.favorite= toggles the selected station in the radio view, else the playing station.
-- =ui.prompt CMD LABEL…= opens a prompt labelled LABEL and runs =CMD ANSWER= on enter; the default keys =R=, =T=, =o= and =w= use it.
+- =ui.prompt CMD LABEL…= opens a prompt labelled LABEL and runs =CMD ANSWER= on enter; the default keys =C-x R r=, =C-x R t=, =C-x R c=, =o= and =w= use it.
 - =config.set= validates like the config file and rebuilds the keymap; it lasts until szzl exits. =config.reload= rereads the file.
 - =status= returns the same JSON object as =szzl status=.
