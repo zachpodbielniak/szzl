@@ -39,7 +39,7 @@ make && make tests
 ./build/release/szzl ctl radio.tag jazz      # from another terminal
 #+end_src
 
-Inside: =space= play/pause, =n= / =p= next/previous, =R= radio search, =3= browse files, =t= themes, =v= visualizer, =:= command line, =?= every key and command.
+Inside: =space= play/pause, =n= / =p= next/previous, =C-x R r= radio search, =3= browse files, =t= themes, =v= visualizer, =:= command line, =?= every key and command.
 
 * Documentation
 The docs are org-mode under [[file:docs/00_index.org][docs/]]: getting started, the complete configuration reference, keys and commands, themes, the plugin API, the IPC protocol and Emacs integration, architecture, development and the roadmap.

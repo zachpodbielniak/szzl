@@ -66,10 +66,14 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 ** Radio
 | Keys | Command line | Does |
 |------+--------------+------|
-| =R= | =ui.prompt radio.search Radio search= | asks "Radio search", then runs radio.search with the answer |
-| =T= | =ui.prompt radio.tag Radio tag= | asks "Radio tag", then runs radio.tag with the answer |
-| =f= | =radio.favorite= | toggle the selected (or playing) station as a favourite |
-| =F= | =radio.favorites= | show favourite stations |
+Under =C-x R= (before 0.2.22 they were =R=, =T=, =f= and =F=); =2= shows the radio view.
+| =C-x R r= | =ui.prompt radio.search Radio search= | asks "Radio search", then runs radio.search with the answer |
+| =C-x R t= | =ui.prompt radio.tag Radio tag= | asks "Radio tag", then runs radio.tag with the answer |
+| =C-x R c= | =ui.prompt radio.country Radio country (ISO code)= | asks for a country code (DE, US, JP), then lists its stations |
+| =C-x R p= | =radio.top= | the most voted stations |
+| =C-x R f= | =radio.favorite= | toggle the selected (or playing) station as a favourite |
+| =C-x R F= | =radio.favorites= | show favourite stations |
+| =C-x R v= | =view.radio= | show the radio results |
 
 ** Look
 | Keys | Command line | Does |
