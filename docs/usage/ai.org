@@ -24,7 +24,7 @@ szzl does not install or start the model: build =ace-server= and fetch its model
 ai:
   url: http://127.0.0.1:8080
   key_file: ""          # a file with a bearer key, when the server asks for one
-  folder: ~/Music
+  folder: ~/Music/szzl-ai
   lyrics: false
   language: en
 #+end_src
@@ -103,12 +103,12 @@ They are ordinary commands ([[file:commands.org][Commands]]): bind one to a key 
 =ai.stop=, another =ai.play=, =ai.lyrics= and quitting szzl call off the job in flight (the server's job is cancelled too; on quit szzl waits up to 3 seconds for the server to hear it, so the model does not go on making a tune nobody will hear). Your queue rules still hold: shuffle, repeat and play-next work on the flow's tunes like any others.
 
 * Where tunes are kept
-In a folder per genre under =ai.folder=: =~/Music/Deep House/=. A tune's file is named for when it was made, then its tempo and key when the model said them, and ends in =-instrumental= when nobody sings in it:
+In a folder per genre under =ai.folder= (=~/Music/szzl-ai= by default): =~/Music/szzl-ai/Deep House/=. A tune's file is named for when it was made, then its tempo and key when the model said them, and ends in =-instrumental= when nobody sings in it:
 #+begin_src text
-~/Music/Deep House/20261206-201500-122bpm-F-minor.mp3
-~/Music/Lo-fi/20261206-203000-84bpm-C-major-instrumental.mp3
+~/Music/szzl-ai/Deep House/20261206-201500-122bpm-F-minor.mp3
+~/Music/szzl-ai/Lo-fi/20261206-203000-84bpm-C-major-instrumental.mp3
 #+end_src
-A second tune made in the same second gets =_2=. Its ID3 title is its hook, the line it sings most, or for an instrumental two words of its genre ("Dusty Notebook", "Neon Boulevard"); szzl shows it once the file plays. A file without =-instrumental= at its end counts as sung, whoever made it.
+Before szzl 0.2.18 the default was =~/Music= itself, so tunes made then are in =~/Music/<Genre>/=, next to your other music. Move those folders into =~/Music/szzl-ai/= to have them replayed (=ai.replay=), or set =ai.folder: ~/Music= to keep using them where they are. A second tune made in the same second gets =_2=. Its ID3 title is its hook, the line it sings most, or for an instrumental two words of its genre ("Dusty Notebook", "Neon Boulevard"); szzl shows it once the file plays. A file without =-instrumental= at its end counts as sung, whoever made it.
 
 * Troubleshooting
 - =ai: cannot reach http://127.0.0.1:8080= :: =ace-server= is not running, or listens elsewhere: check =ai.url= (=curl http://127.0.0.1:8080/props= answers when it is up).

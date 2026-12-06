@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.ai.flow: the AI flow's requests, folder listing and commands */
 import szzl.ai.flow as AIF;
+import szzl.ai.view as AV;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.builtin as BLT;
@@ -66,4 +67,18 @@ test "a genre of your own is listed, found and played like a built-in one" {
 	assert(A.run_line(a, "ai.play \"Thrash Metal\"") == "thrash");
 	assert(A.run_line(a, "ai.status").starts_with("Thrash Metal, instrumental"));
 	assert(A.run_line(a, "ai.stop") == "off");
+}
+
+test "tunes are kept apart from the rest of the music: ~/Music/szzl-ai/<Genre> by default" {
+	let a = app();
+	assert(C.get(a.cfg, "ai.folder") == "~/Music/szzl-ai");
+	match AV.find(a, "deephouse") {
+		some g => assert(AIF.folder(a, g).ends_with("/Music/szzl-ai/Deep House")),
+		none => assert(false),
+	}
+	C.set(a.cfg, "ai.folder", "/srv/tunes");
+	match AV.find(a, "dnb") {
+		some g => assert(AIF.folder(a, g) == "/srv/tunes/Drum & Bass"),
+		none => assert(false),
+	}
 }
