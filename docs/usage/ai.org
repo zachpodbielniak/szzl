@@ -48,6 +48,19 @@ An =ace-server= started without the language model (=--lm=) can only render inst
 | =cinematic= | Cinematic |
 Each tune is described to the model as the genre's sound (or, sung, its kind of song) and two of nine details picked at random ("jazzy Rhodes piano chords", "rainy evening mood"), so no two are alike.
 
+* The flow panel
+=C-a f= (=ui.flow=) opens it, like the MPD panel: the genre playing and what the model is doing (tunes made and waiting, composing or rendering, the last problem), the settings that shape the tunes (lyrics, planning, length, how many wait), and every genre with how many tunes its folder already holds. The cursor starts on the genre playing.
+| Keys | Does |
+|------+------|
+| =j= =k= arrows | move over the genres |
+| =enter= =l= | play the genre under the cursor (=ai.play=, replaces the queue) |
+| =s= | stop making tunes (=ai.stop=) |
+| =L= | sung or instrumental (=ai.lyrics=) |
+| =n= | the next tune |
+| =space= | pause or play |
+| =esc= =q= | close |
+=C-a f= is a key sequence: =C-a=, then =f= ([[file:keybindings.org::#sequences][key sequences]]).
+
 * Commands
 | Command | Arguments | Does |
 |---------+-----------+------|
@@ -56,7 +69,8 @@ Each tune is described to the model as the genre's sound (or, sung, its kind of 
 | =ai.lyrics= | =[on\vert{}off]= | sung tunes or instrumentals from the next tune on: the flow's tunes waiting in the queue give way (toggles without an argument) |
 | =ai.genres= |  | the genre ids |
 | =ai.status= |  | the genre, how many tunes were made and wait, what the model is doing, the last problem |
-They are ordinary commands ([[file:commands.org][Commands]]): bind one to a key (=keys: { F5: "ai.play lofi" }=), run it from the =:= palette, =szzl ctl ai.play jazz=, the socket or a plugin.
+| =ui.flow= |  | the flow panel (=C-a f=) |
+They are ordinary commands ([[file:commands.org][Commands]]): bind one to a key or a sequence (=keys: { "C-a l": "ai.play lofi" }=), run it from the =:= palette, =szzl ctl ai.play jazz=, the socket or a plugin.
 
 * How a flow plays
 1. =ai.play= stops playback, clears the queue and starts the flow.

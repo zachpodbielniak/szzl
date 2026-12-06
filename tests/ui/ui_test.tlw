@@ -12,6 +12,9 @@ import szzl.ui.render as R;
 import szzl.mpd.client as MPDC;
 import szzl.mpd.mpd as MPD;
 import szzl.mpd.protocol as MP;
+import szzl.ai.genres as GN;
+import szzl.ai.view as AV;
+import szzl.ui.state as US;
 
 test "plain keys, control keys and space" {
 	let k = IN.decode("a \x01\r\x7f:");
@@ -211,4 +214,36 @@ test "the full-screen button sits in the visualizer's corner and in zen" {
 	match R.zen_button(app, R.layout(app, 100, 30)) {
 		(x, y, w) => assert(w == 0),
 	}
+}
+
+test "the flow panel lists every genre with its tunes, and shows the flow playing" {
+	let app = A.new(C.defaults());
+	app.screen = SC.new(100, 30);
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
+	US.open(app.ui, "flow");
+	var items: [str] = [];
+	for g in GN.all() {
+		var n = 0;
+		if g.id == "jazz" {
+			n = 12;
+		}
+		items.push(AV.panel_line(g, n));
+	}
+	app.ui.items = items;
+	var f = SC.dump(R.frame(app, inp));
+	assert(f.contains("AI flow · http://127.0.0.1:8080"));
+	assert(f.contains("No flow playing"));
+	assert(f.contains("Deep House"));
+	assert(f.contains("Cinematic"));
+	assert(f.contains("12 tunes"));
+	assert(f.contains("enter play"));
+	app.ai.genre = "jazz".dup();
+	app.ai.made = 3;
+	app.ai.stage = "composing".dup();
+	f = SC.dump(R.frame(app, inp));
+	assert(f.contains("Jazz · instrumental"));
+	assert(f.contains("3 made · 0 waiting · composing"));
+	assert(AV.count_text(AV.panel_line(GN.all()[0], 1)) == "1 tune");
+	assert(AV.count_text(AV.panel_line(GN.all()[0], 0)) == "");
+	assert(AV.panel_id("dnb\tDrum & Bass\t4") == "dnb");
 }

@@ -7,8 +7,13 @@
  * backspace and C-u edit, C-w deletes a word. A list overlay (help,
  * themes, eq, info) moves with j/k and the arrows, enter picks, esc or q
  * closes. The MPD panel moves its cursor the same way and turns the
- * other keys into mpd.* command lines (mpd_action). Otherwise the key is
- * looked up in the keymap and its command line runs.
+ * other keys into mpd.* command lines (mpd_action); the AI flow panel
+ * likewise into ai.* and player.* ones (flow_action). Otherwise the key is
+ * looked up in the keymap and its command line runs. A binding may be a
+ * sequence ("C-a f"): a key that starts one is held in the UI state as
+ * `pending` (pending_after) and the status line shows it until the
+ * sequence completes, esc drops it, or a key that continues no binding
+ * ends it.
  *
  * Functional core, imperative shell: for a key, two pure functions say
  * what happens. next_ui() takes the UI state before the key as an owned
@@ -25,6 +30,8 @@ module szzl.ui.controller;
 import szzl.core.app as A;
 import szzl.config.config as C;
 import szzl.core.commands as CM;
+import szzl.ai.view as AV;
+import szzl.ui.keymap as KM;
 import tallow.extras.tui.input as IN;
 import szzl.ui.render as R;
 import szzl.ui.state as US;
@@ -308,6 +315,56 @@ mpd_key_line(key, vol_step, seek_step) {
 	};
 }
 
+/* ---- the AI flow panel ---- */
+
+/* the UI after a key in the flow panel: the cursor moves over the genres */
+pure fn flow_ui(u: own US.UiState, key: str) -> own US.UiState {
+	if closes(key) {
+		return US.closed(u);
+	}
+	let delta = step_of(key);
+	if delta != 0 {
+		u.item_cursor = moved(u.item_cursor, delta, u.items.len());
+	}
+	return u;
+}
+
+/*
+ * the command line a key runs in the flow panel ("" none), for the genre
+ * `id` under the cursor: enter (or l) plays it, s stops the flow, L turns
+ * lyrics on or off, n skips to the next tune, space pauses
+ */
+pure flow_key_line :: str -> str -> own str
+flow_key_line(key, id) {
+	if (key == "enter" || key == "l") && id.len() > 0 {
+		return "ai.play ${id}";
+	}
+	return match key {
+		"s" => "ai.stop".dup(),
+		"L" => "ai.lyrics".dup(),
+		"n" => "player.next".dup(),
+		"space" => "player.toggle".dup(),
+		_ => "".dup(),
+	};
+}
+
+/* what a key in the flow panel does */
+pure fn flow_action(app: A.App, key: str) -> own Action {
+	if closes(key) {
+		return Nothing;
+	}
+	var id = "".dup();
+	let c = app.ui.item_cursor;
+	if c >= 0 && c < app.ui.items.len() {
+		id = AV.panel_id(app.ui.items[c]);
+	}
+	let line = flow_key_line(key, id);
+	if line.len() == 0 {
+		return Nothing;
+	}
+	return Run { line = line, say = false };
+}
+
 /* what a key in the MPD panel does */
 pure fn mpd_action(app: A.App, key: str) -> own Action {
 	if closes_mpd(key) {
@@ -331,6 +388,9 @@ next_ui(u, reg, k) {
 	if u.overlay == "mpd" {
 		return mpd_ui(u, k);
 	}
+	if u.overlay == "flow" {
+		return flow_ui(u, k);
+	}
 	if u.overlay != "none" {
 		return list_ui(u, k);
 	}
@@ -349,8 +409,15 @@ action(app, k) {
 	if app.ui.overlay == "mpd" {
 		return mpd_action(app, k);
 	}
+	if app.ui.overlay == "flow" {
+		return flow_action(app, k);
+	}
 	if app.ui.overlay != "none" {
 		return list_action(app, k);
+	}
+	/* the next key of a sequence goes to the keymap, whatever it is */
+	if app.ui.pending.len() > 0 {
+		return keymap_action(app, k);
 	}
 	if k == "esc" {
 		return match app.ui.zen {
@@ -377,13 +444,48 @@ action(app, k) {
 		/* pasted text outside a prompt: treat it as locations to add */
 		return Call { cmd = "queue.add".dup(), args = k[6..].trim().split("\n") };
 	}
-	match app.keymap[k] {
+	return keymap_action(app, k);
+}
+
+/* the binding of key k, after the keys of a sequence typed before it */
+pure fn keymap_action(app: A.App, k: str) -> own Action {
+	let pending = app.ui.pending;
+	if pending.len() > 0 && k == "esc" {
+		return Repaint;
+	}
+	let seq = KM.seq_of(pending, k);
+	match app.keymap[seq] {
 		some line => {
 			/* config.* and status results are worth showing; the others speak through events */
 			return Run { line = line.dup(), say = line.starts_with("config.") || line.starts_with("status") };
 		}
-		none => return Nothing,
+		none => {}
 	}
+	if KM.is_prefix(app.keymap, seq) {
+		/* the status line shows the sequence so far (pending_after keeps it) */
+		return Repaint;
+	}
+	if pending.len() > 0 {
+		return Say { text = "${seq} is not bound" };
+	}
+	return Nothing;
+}
+
+/*
+ * pending_after: the keys of a sequence held after key k: the sequence so
+ * far while it is the start of a binding, "" when it completed one, was
+ * dropped with esc, continued none, or the key went to an overlay
+ */
+pure pending_after :: A.App -> str -> own str
+pending_after(app, k) {
+	if US.typing(app.ui) || app.ui.overlay != "none" || k == "esc" {
+		return "".dup();
+	}
+	let seq = KM.seq_of(app.ui.pending, k);
+	if app.keymap.has(seq) || !KM.is_prefix(app.keymap, seq) {
+		return "".dup();
+	}
+	return seq;
 }
 
 /* carry out an action (the shell) */
@@ -419,9 +521,11 @@ key :: A.App -> str -> ()
 key(app, k) {
 	app.dirty = true;
 	let act = action(app, k);
+	let pending = pending_after(app, k);
 	/* move the UI state out of the App (the placeholder holds the field), step it, put it back */
 	let before = replace(app.ui, US.vacant());
 	app.ui = next_ui(before, app.reg, k);
+	app.ui.pending = pending;
 	perform(app, act);
 }
 

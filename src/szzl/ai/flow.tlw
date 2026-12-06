@@ -27,6 +27,7 @@ import GLib from gir;
 import szzl.ai.genres as GN;
 import szzl.ai.state as AS;
 import szzl.ai.tune as TU;
+import szzl.ai.view as AV;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.json as J;
@@ -104,10 +105,6 @@ tunes_of(names, sung) {
 
 /* ---- the App's side ---- */
 
-/* whether this flow's tunes are sung: lyrics on, and a model that can sing */
-pure sung :: A.App -> bool
-sung(app) = app.ai.lyrics && C.get_bool(app.cfg, "ai.lm")
-
 /* where a genre's tunes are kept: ai.folder/<Genre name> */
 folder :: A.App -> GN.Genre -> own str
 folder(app, g) = P.expand_home(C.get(app.cfg, "ai.folder")).path_join(g.name)
@@ -120,17 +117,24 @@ gather(app, g) {
 	}
 	let dir = folder(app, g);
 	var paths: [str] = [];
-	for n in tunes_of(SCN.list_dir(dir, ["mp3"]), sung(app)) {
+	for n in tunes_of(SCN.list_dir(dir, ["mp3"]), AV.sung(app)) {
 		paths.push(dir.path_join(n));
 	}
 	return AS.shuffled(paths, GLib.random_int_range(1, 2147483647) as i64);
 }
 
-/* the URIs of the queue, in order */
-pure fn queue_uris(q: Q.Queue) -> own [str] {
+/* the flow panel's items: every genre with how many tunes its folder holds (AV.panel_line) */
+panel_items :: A.App -> own [str]
+panel_items(app) {
 	var out: [str] = [];
-	for t in q.tracks {
-		out.push(t.uri.dup());
+	for g in GN.all() {
+		var n = 0;
+		for name in SCN.list_dir(folder(app, g), ["mp3"]) {
+			if !name.ends_with("/") && name.lower().ends_with(".mp3") {
+				n += 1;
+			}
+		}
+		out.push(AV.panel_line(g, n));
 	}
 	return out;
 }
@@ -152,7 +156,7 @@ play(app, id) {
 			A.stop(app);
 			Q.clear(app.queue);
 			A.emit(app, QueueChange);
-			A.notify(app, "ai: ${g.name}, ${kind(sung(app))}");
+			A.notify(app, "ai: ${g.name}, ${AV.kind(AV.sung(app))}");
 			pump(app);
 			return "".dup();
 		}
@@ -195,7 +199,7 @@ set_lyrics(app, on) {
 	match genre_of(app) {
 		some g => {
 			cancel_jobs();
-			let uris = queue_uris(app.queue);
+			let uris = AV.queue_uris(app.queue);
 			var i = uris.len() - 1;
 			var dropped = 0;
 			while i > app.queue.nav.pos {
@@ -223,25 +227,6 @@ set_lyrics(app, on) {
 	app.dirty = true;
 }
 
-/* one line about the flow, for ai.status */
-pure describe :: A.App -> own str
-describe(app) {
-	match GN.find(app.ai.genre) {
-		some g => {
-			let waiting = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.added);
-			var line = "${g.name}, ${kind(sung(app))}: ${app.ai.made} made, ${waiting} waiting";
-			if app.ai.stage.len() > 0 {
-				line = "${line}, ${app.ai.stage}";
-			}
-			if app.ai.trouble.len() > 0 {
-				line = "${line} (last problem: ${app.ai.trouble})";
-			}
-			return line;
-		}
-		none => return "off".dup(),
-	}
-}
-
 /* a tune could not be made: say so the second time, try again after a pause */
 fn trouble(app: A.App, why: str) {
 	AS.failed(app.ai, why, A.now_us());
@@ -249,14 +234,6 @@ fn trouble(app: A.App, why: str) {
 		A.warn(app, "ai: ${why} (trying again in a while)");
 	}
 	app.dirty = true;
-}
-
-/* the kind of tunes a flow plays, as said to the user */
-pure fn kind(is_sung: bool) -> own str {
-	if is_sung {
-		return "sung".dup();
-	}
-	return "instrumental".dup();
 }
 
 /* put a tune in the queue as the flow's (`made` by the model, or an earlier one), starting playback when nothing plays */
@@ -325,7 +302,7 @@ fn composed(app: A.App, error: str, text: str) {
 	}
 	match genre_of(app) {
 		some g => {
-			let is_sung = sung(app);
+			let is_sung = AV.sung(app);
 			match TU.plan_of(text) {
 				ok plan => {
 					/* whether a tune is sung is the model's to decide, so one written without words is written again */
@@ -353,7 +330,7 @@ fn composed(app: A.App, error: str, text: str) {
 
 /* make one new tune */
 fn make(app: A.App, g: GN.Genre) {
-	let is_sung = sung(app);
+	let is_sung = AV.sung(app);
 	let caption = GN.caption(g, GLib.random_int() as i64, GLib.random_int() as i64, is_sung);
 	let seconds = TU.seconds_of(C.get_int(app.cfg, "ai.duration"));
 	if !C.get_bool(app.cfg, "ai.lm") {
@@ -379,7 +356,7 @@ pump(app) {
 	if app.ai.genre.len() == 0 || app.ai.stage.len() > 0 || A.now_us() < app.ai.retry_at {
 		return;
 	}
-	let waiting = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.added);
+	let waiting = AS.upcoming(AV.queue_uris(app.queue), app.queue.nav.pos, app.ai.added);
 	let ahead = C.get_int(app.cfg, "ai.ahead");
 	match AS.step(app.ai, waiting, ahead, A.now_us()) {
 		FromLibrary => {

@@ -165,6 +165,7 @@ Commands for a Music Player Daemon szzl talks to ([[file:mpd.org][MPD]]); withou
 | =ui.eq= |  | pick an equalizer preset |
 | =ui.info= |  | details of the selected or playing track |
 | =ui.mpd= |  | the MPD panel: MPD's song, queue and controls ([[file:mpd.org][MPD]]) |
+| =ui.flow= |  | the AI flow panel: pick a genre, see what the model is making ([[file:ai.org][AI music]]) |
 | =ui.zen= |  | the full-screen visualizer |
 | =ui.side_pane= | =[on\vert{}off]= | show or hide the side pane |
 | =ui.redraw= |  | repaint the whole screen |

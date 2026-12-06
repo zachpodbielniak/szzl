@@ -250,6 +250,11 @@ status_line(f, app, now, y, w) {
 		f = SC.put(f, x, y, caret, col(app, "accent"), bg, 0);
 		return f;
 	}
+	/* a key sequence waiting for its next key, as emacs shows it: "C-a -" */
+	if app.ui.pending.len() > 0 {
+		f = SC.text(f, 1, y, w - 2, "${app.ui.pending} -", col(app, "accent"), bg, SC.BOLD);
+		return f;
+	}
 	if app.status.len() > 0 && now < app.status_until {
 		var c = col(app, "subtext1");
 		if app.status_error {
