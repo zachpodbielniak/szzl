@@ -1,3 +1,6 @@
 [submodule "deps/yaml-glib"]
 	path = deps/yaml-glib
 	url = https://gitlab.com/copyleft-games/yaml-glib.git
+[submodule "deps/ai-glib"]
+	path = deps/ai-glib
+	url = https://gitlab.com/zachpodbielniak/ai-glib.git
