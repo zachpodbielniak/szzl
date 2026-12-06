@@ -482,9 +482,14 @@ which_text(app, line) {
 		return line.dup();
 	}
 	if (words[0] == "ui.find" || words[0] == "ui.prompt") && words.len() > 2 {
+		/* the label follows the command (and ui.find's --new) */
+		var first = 2;
+		if words[1] == "--new" {
+			first = 3;
+		}
 		var label: [str] = [];
 		for i, w in words {
-			if i > 1 {
+			if i >= first {
 				label.push(w.dup());
 			}
 		}
