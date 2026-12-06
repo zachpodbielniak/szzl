@@ -200,6 +200,8 @@ tui(app, locations) {
 	});
 	app.loop_.run();
 	TERM.leave();
+	/* the music model's job in flight is called off before szzl exits */
+	AIF.shutdown(app);
 	LOG.info("szzl stopped");
 	return 0;
 }
@@ -213,5 +215,6 @@ daemon(app, locations) {
 		return tick(a);
 	});
 	app.loop_.run();
+	AIF.shutdown(app);
 	return 0;
 }

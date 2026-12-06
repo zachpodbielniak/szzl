@@ -64,7 +64,7 @@ They are ordinary commands ([[file:commands.org][Commands]]): bind one to a key 
 3. When they run out, the model makes new ones. A tune is made in two jobs: /compose/, where the model's language model writes the song out (its tempo, key, lyrics and notes), and /render/, where the notes become an MP3. Asked for a sung tune the model sometimes writes no words; it is asked again, up to six times.
 4. Each new tune is saved and appended to the queue; when nothing was playing (the first tune, or the music ran out) it starts playing.
 5. A tune that cannot be made (the server is down, the job failed) is tried again after 3 seconds, then every 30 seconds; from the second failure in a row the status line says why. =ai.status= keeps the last problem.
-=ai.stop=, another =ai.play= and =ai.lyrics= call off the job in flight (the server's job is cancelled too). Your queue rules still hold: shuffle, repeat and play-next work on the flow's tunes like any others.
+=ai.stop=, another =ai.play=, =ai.lyrics= and quitting szzl call off the job in flight (the server's job is cancelled too; on quit szzl waits up to 3 seconds for the server to hear it, so the model does not go on making a tune nobody will hear). Your queue rules still hold: shuffle, repeat and play-next work on the flow's tunes like any others.
 
 * Where tunes are kept
 In a folder per genre under =ai.folder=: =~/Music/Deep House/=. A tune's file is named for when it was made, then its tempo and key when the model said them, and ends in =-instrumental= when nobody sings in it:

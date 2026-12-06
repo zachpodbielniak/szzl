@@ -15,6 +15,8 @@
 #   - every request carried the key as a bearer token, and /synth got the
 #     plan /lm wrote (its audio_codes)
 #   - ai.status counts the tune; ai.stop turns the flow off
+#   - quitting szzl with a job in flight (the fake holds it "running")
+#     cancels that job on the server before szzl exits
 # It skips (exit 0) without python3. Nothing outside one temporary
 # directory is touched; it is removed at exit, and both processes stopped.
 #
@@ -85,6 +87,8 @@ ai_test () {
 	local tune=""
 	local i
 	local status
+	local lm_before
+	local cancels
 
 	command -v python3 >/dev/null || skip "no python3 for the fake ace-server"
 	here="$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")"
@@ -99,7 +103,7 @@ ai_test () {
 	export TLW_CAPS_QUIET=1
 
 	# the fake model, on a port the kernel picks
-	python3 -I "${here}/fake-ace-server.py" "${TMP_DIR}/port" "${TMP_DIR}/ace.log" &
+	python3 -I "${here}/fake-ace-server.py" "${TMP_DIR}/port" "${TMP_DIR}/ace.log" "${TMP_DIR}/hold" &
 	SERVER_PID=$!
 	for (( i = 0; i < 100; i++ ))
 	do
@@ -180,10 +184,35 @@ ai_test () {
 	[[ "$(ctl ai.stop)" == *off* ]] || fail "ai.stop did not stop the flow"
 	[[ "$(ctl ai.status)" == *off* ]] || fail "ai.status after ai.stop is not off"
 
+	# quitting with a job in flight calls it off on the server
+	: >"${TMP_DIR}/hold"
+	lm_before="$(grep -c '^POST /lm ' "${TMP_DIR}/ace.log")"
+	ctl ai.play jazz >/dev/null || fail "ai.play jazz failed"
+	for (( i = 0; i < 100; i++ ))
+	do
+		if (( $(grep -c '^POST /lm ' "${TMP_DIR}/ace.log") > lm_before ))
+		then
+			break
+		fi
+		sleep 0.1
+	done
+	(( $(grep -c '^POST /lm ' "${TMP_DIR}/ace.log") > lm_before )) || fail "ai.play jazz asked the model for nothing"
+	cancels="$(grep -c 'cancel=1' "${TMP_DIR}/ace.log" || true)"
 	ctl app.quit >/dev/null 2>&1 || true
+	for (( i = 0; i < 100; i++ ))
+	do
+		if ! kill -0 "${DAEMON_PID}" 2>/dev/null
+		then
+			break
+		fi
+		sleep 0.1
+	done
+	kill -0 "${DAEMON_PID}" 2>/dev/null && fail "the daemon did not quit"
 	wait "${DAEMON_PID}" 2>/dev/null || true
 	DAEMON_PID=""
-	echo "ai-test: ok (a sung tune made, named, titled and counted; the key sent; lyrics retried)"
+	(( $(grep -c 'cancel=1' "${TMP_DIR}/ace.log" || true) > cancels )) \
+		|| fail "quitting left the model's job running (no cancel reached the server)"
+	echo "ai-test: ok (a sung tune made, named, titled and counted; the key sent; lyrics retried; a job in flight cancelled on quit)"
 }
 
 ai_test "$@"

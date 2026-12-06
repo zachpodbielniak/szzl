@@ -15,7 +15,10 @@
  * Callbacks are Tallow closures (TlwClosure ABI, cb->fn(cb->env, ...)),
  * called exactly once. szzl_ai_cancel_all() calls off every job in
  * flight: its callback still runs, with an error, and the Tallow side
- * drops answers that belong to a flow it has left.
+ * drops answers that belong to a flow it has left. On quit,
+ * szzl_ai_drain() runs the main context until those calls are done (ai-glib
+ * tells the server to cancel before it calls back), so szzl does not exit
+ * with the model still working for it.
  * docs/development/tallow-gaps.org lists this helper.
  */
 #ifndef SZZL_AI_H
@@ -36,6 +39,25 @@ typedef struct {
 	gchar *path;
 	gchar *title;
 } SzzlAiCall;
+
+/*
+ * szzl_ai_inflight:
+ * @delta: +1 when a call starts, -1 when it ends, 0 to ask
+ *
+ * How many compose and render calls have not called back yet. A
+ * function-local static, as szzl_ai_cancellable().
+ *
+ * Returns: the count after @delta
+ */
+static gint
+szzl_ai_inflight(
+	gint delta
+){
+	static gint count = 0;
+
+	count += delta;
+	return count;
+}
 
 /*
  * szzl_ai_cancellable:
@@ -70,6 +92,7 @@ szzl_ai_call_free(
 	g_free(call->path);
 	g_free(call->title);
 	g_free(call);
+	szzl_ai_inflight(-1);
 }
 
 /*
@@ -216,6 +239,7 @@ szzl_ai_compose(
 	}
 	call = g_new0(SzzlAiCall, 1);
 	call->cb = tlw_closure_ref(cb);
+	szzl_ai_inflight(1);
 	ai_acestep_client_compose_async(szzl_ai_client(url, key_file), req, szzl_ai_cancellable(FALSE),
 		szzl_ai_composed, call);
 	g_object_unref(req);
@@ -370,6 +394,7 @@ szzl_ai_render(
 	call->cb = tlw_closure_ref(cb);
 	call->path = g_strdup(path);
 	call->title = g_strdup(title);
+	szzl_ai_inflight(1);
 	ai_acestep_client_render_async(szzl_ai_client(url, key_file), req, szzl_ai_cancellable(FALSE),
 		szzl_ai_rendered, call);
 	g_object_unref(req);
@@ -386,6 +411,45 @@ szzl_ai_cancel_all(void)
 {
 	g_cancellable_cancel(szzl_ai_cancellable(FALSE));
 	szzl_ai_cancellable(TRUE);
+}
+
+/* a timeout that only wakes the main context */
+static gboolean
+szzl_ai_wake(
+	gpointer data
+){
+	(void)data;
+	return G_SOURCE_REMOVE;
+}
+
+/*
+ * szzl_ai_drain:
+ * @timeout_ms: the longest to wait
+ *
+ * Runs the default main context until every compose and render has called
+ * back (after szzl_ai_cancel_all(), once the server heard the cancel), or
+ * until @timeout_ms passed. Called after the main loop has ended.
+ *
+ * Returns: %TRUE when none is left in flight
+ */
+static gboolean
+szzl_ai_drain(
+	guint timeout_ms
+){
+	GMainContext *ctx = g_main_context_default();
+	gint64 deadline = g_get_monotonic_time() + (gint64)timeout_ms * 1000;
+
+	while (szzl_ai_inflight(0) > 0 && g_get_monotonic_time() < deadline) {
+		/* wake at least every 50 ms to look at the deadline */
+		GSource *wake = g_timeout_source_new(50);
+
+		g_source_set_callback(wake, szzl_ai_wake, NULL, NULL);
+		g_source_attach(wake, ctx);
+		g_main_context_iteration(ctx, TRUE);
+		g_source_destroy(wake);
+		g_source_unref(wake);
+	}
+	return szzl_ai_inflight(0) == 0;
 }
 
 #endif /* SZZL_AI_H */
