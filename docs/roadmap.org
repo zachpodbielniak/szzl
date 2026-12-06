@@ -50,7 +50,7 @@ cliamp (Go) inspired szzl; this table tracks where szzl stands.
 | Podcasts | yes | planned (0.4.0) |
 | Lyrics | yes | planned (0.4.0) |
 | MPRIS | yes | yes |
-| MPD control | no | yes (=M= panel and =mpd.*= commands, 0.2.3) |
+| MPD control | no | yes (=C-x M m= panel, =C-x M= keys and =mpd.*= commands, 0.2.3) |
 | AI music made locally | no | yes (=ai.*= commands: endless genres on a local ACE-Step model through ai-glib, 0.2.14) |
 | IPC / remote control | JSON socket | JSON lines socket, =szzl ctl=, subscribe |
 | Daemon mode | yes | yes |

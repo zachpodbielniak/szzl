@@ -203,4 +203,4 @@ close(u) {
 
 /* is a typing overlay open (keys go to the input, not the keymap) */
 pure typing :: UiState -> bool
-typing(u) = u.overlay == "palette" || u.overlay == "search" || u.overlay == "prompt"
+typing(u) = u.overlay == "palette" || u.overlay == "search" || u.overlay == "prompt" || u.overlay == "find"

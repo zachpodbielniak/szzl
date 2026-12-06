@@ -32,6 +32,7 @@ import szzl.config.config as C;
 import szzl.core.commands as CM;
 import szzl.ai.view as AV;
 import szzl.ui.keymap as KM;
+import szzl.ui.minibuffer as MB;
 import tallow.extras.tui.input as IN;
 import szzl.ui.render as R;
 import szzl.ui.state as US;
@@ -145,9 +146,66 @@ pure fn moved(cursor: i64, delta: i64, n: i64) -> i64
 
 /* ---- typing overlays: palette, search, prompt ---- */
 
+/*
+ * the UI after a key in the file prompt (C-x C-f, C-x C-s): tab completes
+ * (szzl.ui.minibuffer), up / down / C-n / C-p highlight an entry, enter
+ * on a highlighted directory goes into it, C-w takes back a path element;
+ * the shell (key) lists the entries for the new input
+ */
+pure fn find_ui(u: own US.UiState, key: str) -> own US.UiState {
+	if cancels(key) {
+		return US.closed(u);
+	}
+	if key == "enter" {
+		match MB.chosen(u.input, u.items, u.item_cursor) {
+			(path, descend) => {
+				if descend {
+					u.input = path.dup();
+					u.item_cursor = -1;
+					return u;
+				}
+			}
+		}
+		return US.closed(u);
+	}
+	if key == "tab" {
+		u.input = MB.completed(u.input, u.items, u.item_cursor);
+		u.item_cursor = -1;
+		return u;
+	}
+	let n = u.items.len();
+	if (key == "down" || key == "C-n") && n > 0 {
+		u.item_cursor = (u.item_cursor + 1) % n;
+		return u;
+	}
+	if (key == "up" || key == "C-p") && n > 0 {
+		u.item_cursor = match u.item_cursor <= 0 { true => n - 1, false => u.item_cursor - 1 };
+		return u;
+	}
+	if key == "backspace" {
+		u.input = backspace(u.input);
+	} else if key == "C-u" {
+		u.input = "".dup();
+	} else if key == "C-w" {
+		u.input = MB.back_element(u.input);
+	} else {
+		let t = IN.typed(key);
+		if t.len() == 0 {
+			return u;
+		}
+		u.input = "${u.input}${t}";
+	}
+	/* the input changed: nothing is highlighted until the list is moved over again */
+	u.item_cursor = -1;
+	return u;
+}
+
 /* the UI after a key in palette / search / prompt: u is the state before it, changed in place */
 pure fn typing_ui(u: own US.UiState, reg: CM.Registry, key: str) -> own US.UiState {
 	let ov = u.overlay.dup();
+	if ov == "find" {
+		return find_ui(u, key);
+	}
 	if cancels(key) {
 		if ov == "search" {
 			let view = u.view.dup();
@@ -221,6 +279,16 @@ pure fn typing_action(app: A.App, key: str) -> own Action {
 	if ov == "prompt" {
 		return Call { cmd = app.ui.prompt_cmd.dup(), args = [text] };
 	}
+	if ov == "find" {
+		match MB.chosen(app.ui.input, app.ui.items, app.ui.item_cursor) {
+			(path, descend) => {
+				if descend || path.len() == 0 {
+					return Nothing;
+				}
+				return Call { cmd = app.ui.prompt_cmd.dup(), args = [path.dup()] };
+			}
+		}
+	}
 	return Nothing;
 }
 
@@ -267,7 +335,7 @@ pure fn list_action(app: A.App, key: str) -> own Action {
 /* ---- the MPD panel ---- */
 
 /* is the key "close the MPD panel" */
-pure fn closes_mpd(key: str) -> bool = closes(key) || key == "M"
+pure fn closes_mpd(key: str) -> bool = closes(key)
 
 /* the UI after a key in the MPD panel: the cursor moves over MPD's queue */
 pure fn mpd_ui(u: own US.UiState, key: str) -> own US.UiState {
@@ -526,6 +594,13 @@ key(app, k) {
 	let before = replace(app.ui, US.vacant());
 	app.ui = next_ui(before, app.reg, k);
 	app.ui.pending = pending;
+	/* the file prompt lists the entries of the directory being typed (the one effect of a key there) */
+	if app.ui.overlay == "find" {
+		app.ui.items = MB.candidates(app.ui.input, C.get_list(app.cfg, "library.extensions"));
+		if app.ui.item_cursor >= app.ui.items.len() {
+			app.ui.item_cursor = -1;
+		}
+	}
 	perform(app, act);
 }
 

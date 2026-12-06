@@ -17,6 +17,7 @@ import szzl.library.track as TR;
 import szzl.mpd.protocol as MP;
 import szzl.player.eq as EQ;
 import tallow.extras.tui.screen as SC;
+import szzl.ui.keymap as KM;
 import szzl.ui.state as US;
 import tallow.extras.tui.text as TX;
 import szzl.ui.views as VW;
@@ -469,10 +470,173 @@ pure fn flow_panel(f: own SC.Frame, app: A.App) -> own SC.Frame {
 	return f;
 }
 
+/*
+ * which_text: what a binding does, in a few words, for the which-key
+ * popup: a prompt's own label ("Find file"), else its command's help,
+ * else the command line itself
+ */
+pure which_text :: A.App -> str -> own str
+which_text(app, line) {
+	let words = CM.split_line(line);
+	if words.len() == 0 {
+		return line.dup();
+	}
+	if (words[0] == "ui.find" || words[0] == "ui.prompt") && words.len() > 2 {
+		var label: [str] = [];
+		for i, w in words {
+			if i > 1 {
+				label.push(w.dup());
+			}
+		}
+		return label.join(" ");
+	}
+	match app.reg.cmds[words[0]] {
+		some c => {
+			if words.len() > 1 {
+				return "${c.help} (${line})";
+			}
+			return c.help.dup();
+		}
+		none => return line.dup(),
+	}
+}
+
+/* the which-key entries after the keys typed so far: (key, what it does), groups shown as "+name" */
+pure which_entries :: A.App -> own [(str, str)]
+which_entries(app) {
+	var out: [(str, str)] = [];
+	let seq = app.ui.pending;
+	let names = KM.labels();
+	for k in KM.next_keys(app.keymap, seq) {
+		let full = "${seq} ${k}";
+		match app.keymap[full] {
+			some line => out.push((k.dup(), which_text(app, line))),
+			none => {
+				let n = match names[full] { some l => l.dup(), none => "more".dup() };
+				out.push((k.dup(), "+${n}"));
+			}
+		}
+	}
+	return out;
+}
+
+/*
+ * which-key: while a key sequence waits for its next key, the keys that
+ * can follow and what each does, in columns above the status line
+ * (emacs's which-key); groups lead on to more keys
+ */
+pure fn which_key(f: own SC.Frame, app: A.App) -> own SC.Frame {
+	let entries = which_entries(app);
+	if entries.len() == 0 {
+		return f;
+	}
+	let fw = f.w;
+	let col_w = 36;
+	var cols = fw / col_w;
+	if cols < 1 {
+		cols = 1;
+	}
+	var rows = (entries.len() + cols - 1) / cols;
+	if rows > f.h - 4 {
+		rows = f.h - 4;
+	}
+	if rows < 1 {
+		return f;
+	}
+	let bg = B.col(app, "mantle");
+	let top = f.h - 2 - rows - 1;
+	/* a rule with the sequence so far, like the minibuffer's echo */
+	let uni = f.unicode;
+	f = SC.fill(f, 0, top, fw, 1, match uni { true => "─", false => "-" }, B.col(app, "surface1"), bg);
+	let names = KM.labels();
+	var title = app.ui.pending.dup();
+	match names[app.ui.pending] {
+		some l => {
+			title = "${title} · ${l}";
+		}
+		none => {}
+	}
+	f = SC.text(f, 2, top, fw - 4, " ${title} ", B.col(app, "accent"), bg, SC.BOLD);
+	f = SC.fill(f, 0, top + 1, fw, rows, " ", B.col(app, "text"), bg);
+	for i, e in entries {
+		let c = i / rows;
+		let r = i % rows;
+		if c >= cols {
+			break;
+		}
+		match e {
+			(k, what) => {
+				let x = 1 + c * col_w;
+				let y = top + 1 + r;
+				f = SC.text(f, x, y, 10, k, B.col(app, "accent"), bg, SC.BOLD);
+				let kw = TX.width(k);
+				let arrow = match uni { true => "→", false => "->" };
+				f = SC.text(f, x + kw + 1, y, 3, arrow, B.col(app, "overlay1"), bg, 0);
+				let fg = match what.starts_with("+") { true => B.col(app, "warning"), false => B.col(app, "text") };
+				f = SC.text(f, x + kw + 1 + TX.width(arrow) + 1, y, col_w - kw - 4 - TX.width(arrow), what, fg, bg, 0);
+			}
+		}
+	}
+	return f;
+}
+
+/* the file prompt's entries above its input line: the highlighted one marked, directories in the accent */
+pure fn find_list(f: own SC.Frame, app: A.App) -> own SC.Frame {
+	let items = app.ui.items;
+	let fw = f.w;
+	let bg = B.col(app, "surface0");
+	var n = items.len();
+	if n > 10 {
+		n = 10;
+	}
+	if n > f.h - 4 {
+		n = f.h - 4;
+	}
+	if items.len() == 0 {
+		let y = f.h - 3;
+		f = SC.fill(f, 0, y, fw, 1, " ", B.col(app, "text"), bg);
+		f = SC.text(f, 2, y, fw - 4, "[no match]", B.col(app, "overlay1"), bg, SC.ITALIC);
+		return f;
+	}
+	/* the window follows the highlighted entry */
+	var first = 0;
+	if app.ui.item_cursor >= n {
+		first = app.ui.item_cursor - n + 1;
+	}
+	for i in 0..n {
+		let k = first + i;
+		if k >= items.len() {
+			break;
+		}
+		let y = f.h - 3 - n + 1 + i;
+		var rbg = bg;
+		var attr = 0;
+		if k == app.ui.item_cursor {
+			rbg = B.col(app, "surface1");
+			attr = SC.BOLD;
+		}
+		f = SC.fill(f, 0, y, fw, 1, " ", B.col(app, "text"), rbg);
+		let fg = match items[k].ends_with("/") { true => B.col(app, "accent"), false => B.col(app, "text") };
+		f = SC.text(f, 2, y, fw - 4, items[k], fg, rbg, attr);
+	}
+	if items.len() > n {
+		let more = "[${items.len() - n} more]";
+		let my = f.h - 3;
+		f = SC.text(f, fw - 2 - TX.width(more), my, TX.width(more), more, B.col(app, "overlay1"), bg, 0);
+	}
+	return f;
+}
+
 /* draw whatever overlay is open */
 pure draw :: own SC.Frame -> A.App -> own SC.Frame
 draw(f, app) {
 	let ov = app.ui.overlay;
+	if ov == "none" && app.ui.pending.len() > 0 {
+		return which_key(f, app);
+	}
+	if ov == "find" {
+		return find_list(f, app);
+	}
 	if ov == "help" {
 		/* the items are the help lines (szzl.ui.render.prepare fills them) */
 		let fh = f.h;

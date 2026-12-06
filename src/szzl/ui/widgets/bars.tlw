@@ -235,11 +235,11 @@ status_line(f, app, now, y, w) {
 	let bg = col(app, "mantle");
 	f = SC.fill(f, 0, y, w, 1, " ", col(app, "text"), bg);
 	let ov = app.ui.overlay;
-	if ov == "palette" || ov == "search" || ov == "prompt" {
+	if ov == "palette" || ov == "search" || ov == "prompt" || ov == "find" {
 		var label = ":".dup();
 		if ov == "search" {
 			label = "/".dup();
-		} else if ov == "prompt" {
+		} else if ov == "prompt" || ov == "find" {
 			label = "${app.ui.prompt_label}: ";
 		}
 		f = SC.text(f, 1, y, w - 2, label, col(app, "accent"), bg, SC.BOLD);

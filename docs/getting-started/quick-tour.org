@@ -23,7 +23,7 @@
 - Title bar :: name, queue size, shuffle/repeat/mute flags, theme.
 - Now playing :: state (▶ ⏸ ■), "Artist - Title" (or "Station | song" for radio), time played and length, or =live= for streams.
 - Visualizer :: the spectrum (=v= cycles pop, bars, mirror, wave, dots, none and plugin visualizers; =V= fills the screen).
-- MPD :: =M= opens the MPD panel to control a Music Player Daemon ([[file:../usage/mpd.org][MPD]]).
+- MPD :: =C-x M m= opens the MPD panel (=C-x M p= plays or pauses MPD, =C-x M s= stops it) to control a Music Player Daemon ([[file:../usage/mpd.org][MPD]]).
 - Seek bar :: progress; a calm line with "● live · codec · kb/s" for streams.
 - Left pane :: the current view with tabs; =▶= marks the playing row, a number the play-next order, =★= a favourite station.
 - Signal chain :: source, volume, EQ curve, shuffle, repeat, visualizer, theme, plugins, then details of the track.
