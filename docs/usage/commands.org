@@ -92,7 +92,7 @@ Endless music made on this machine by a local model ([[file:ai.org][AI music]]).
 | =ai.play= | =<genre>= | endless music in a genre, made by the local music model (replaces the queue) |
 | =ai.stop= |  | stop making tunes (what is queued keeps playing) |
 | =ai.lyrics= | =[on\vert{}off]= | sing the AI tunes with lyrics the model writes: on, off or toggle |
-| =ai.genres= |  | the genres =ai.play= takes |
+| =ai.genres= |  | the genres =ai.play= takes, yours (=ai.genres.*=) included |
 | =ai.status= |  | what the AI flow is doing |
 ** Views
 | Command | Arguments | Does |
