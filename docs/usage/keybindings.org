@@ -86,7 +86,7 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 | =o= | =ui.prompt queue.add Add path or URL= | asks "Add path or URL", then runs queue.add with the answer |
 | =w= | =ui.prompt queue.save Save queue as= | asks "Save queue as", then runs queue.save with the answer |
 | =i= | =ui.info= | details of the selected or playing track |
-| =M= | =ui.mpd= | the MPD panel ([[file:mpd.org][MPD]]) |
+| =C-x M m= | =ui.mpd= | the MPD panel ([[file:mpd.org][MPD]]; the other =C-x M= keys below) |
 | =C-a f= | =ui.flow= | the AI flow panel: pick a genre of endless local AI music ([[file:ai.org][AI music]]) |
 | =/= | =ui.search= | filter the current list as you type |
 | =:= =C-k= | =ui.palette= | the command line (tab completes) |
@@ -96,10 +96,29 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 ** Other
 | Keys | Command line | Does |
 |------+--------------+------|
-| =q= =C-c= | =app.quit= | quit szzl |
+| =q= =C-x C-c= | =app.quit= | quit szzl (=C-c= no longer quits) |
+
+** C-x: files, queue, quit (emacs)
+| Keys | Command line | Does |
+|------+--------------+------|
+| =C-x C-f= | =ui.find file.open Find file= | find a file: a file or playlist plays now, a directory opens in the file browser ([[#minibuffer][the file prompt]]) |
+| =C-x C-s= | =ui.find queue.save Write queue to= | write the queue to a playlist file, starting in the playlists directory |
+| =C-x C-c= | =app.quit= | quit |
+
+** C-x M: MPD
+| Keys | Command line | Does |
+|------+--------------+------|
+| =C-x M m= | =ui.mpd= | the MPD panel |
+| =C-x M p= | =mpd.toggle= | MPD: play or pause |
+| =C-x M s= | =mpd.stop= | MPD: stop |
+| =C-x M n= / =C-x M b= | =mpd.next= / =mpd.prev= | MPD: next / previous song |
+| =C-x M += / =C-x M -= | =mpd.volume +5= / =mpd.volume -5= | MPD's volume |
+| =C-x M z= / =C-x M r= | =mpd.random= / =mpd.repeat= | MPD's random and repeat |
+| =C-x M c= | =mpd.connect= | reconnect to MPD |
+These work from the main screen whether or not the panel is open; inside the panel its own single keys below do the same.
 
 ** In the MPD panel
-While the MPD panel (=M=) is open, keys drive MPD instead of szzl's player; each runs an =mpd.*= command ([[file:mpd.org][MPD]]). They are fixed, like the other overlays' keys.
+While the MPD panel (=C-x M m=) is open, keys drive MPD instead of szzl's player; each runs an =mpd.*= command ([[file:mpd.org][MPD]]). They are fixed, like the other overlays' keys.
 | Keys | Command line | Does |
 |------+--------------+------|
 | =j= =k= =g= =G= arrows, =C-d= =C-u= | | move over MPD's queue |
@@ -112,7 +131,7 @@ While the MPD panel (=M=) is open, keys drive MPD instead of szzl's player; each
 | =z= =r= =y= =c= | =mpd.random= =mpd.repeat= =mpd.single= =mpd.consume= | toggle MPD's modes |
 | =x= =delete= | =mpd.delete= | remove the selected song from MPD's queue |
 | =R= | =mpd.connect= | reconnect |
-| =esc= =q= =M= | | close the panel |
+| =esc= =q= | | close the panel |
 
 ** In the AI flow panel
 While the flow panel (=C-a f=) is open, keys pick a genre and drive the flow ([[file:ai.org][AI music]]).
@@ -130,7 +149,7 @@ While the flow panel (=C-a f=) is open, keys pick a genre and drive the flow ([[
 :PROPERTIES:
 :CUSTOM_ID: sequences
 :END:
-A binding may be several keys separated by spaces, emacs style: =C-a f= is =C-a= and then =f=. The first keys are a prefix: pressing =C-a= runs nothing and the status line shows =C-a -= until the next key. A key that completes a binding runs it; =esc= drops the prefix; a key that continues no binding ends it and the status line says so (=C-a x is not bound=). A prefix only waits on the main screen: in an overlay or a prompt keys go there. The only default sequence is =C-a f=, but any can be added (and any length):
+A binding may be several keys separated by spaces, emacs style: =C-a f= is =C-a= and then =f=. The first keys are a prefix: pressing =C-a= runs nothing and the status line shows =C-a -= until the next key. While it waits, a which-key popup above the status line lists every key that can follow and what it does (a prompt's own label, else the command's help); a key that leads on to more keys shows its group, =+MPD=. A key that completes a binding runs it; =esc= drops the prefix; a key that continues no binding ends it and the status line says so (=C-a x is not bound=). A prefix only waits on the main screen: in an overlay or a prompt keys go there. The default sequences are =C-a f= and the =C-x= ones above; any can be added (and any length):
 #+begin_src yaml
 keys:
   "C-a r": "radio.tag jazz"
@@ -138,6 +157,22 @@ keys:
   "C-a d": "ai.play deephouse"
 #+end_src
 A key bound on its own and as a prefix is a binding first: bind =C-a= alone and =C-a f= can no longer be typed. tmux's default prefix is =C-b=, so =C-a= reaches szzl there; with =set -g prefix C-a= in tmux, press it twice (or rebind the sequence).
+
+* The file prompt
+:PROPERTIES:
+:CUSTOM_ID: minibuffer
+:END:
+=C-x C-f= and =C-x C-s= ask for a path on the bottom line, like emacs's minibuffer (=ui.find COMMAND LABEL= opens one for any command). It starts in the directory the answer most likely is in: the file browser's (else the first =library.dirs=) for =C-x C-f=, the playlists directory for =C-x C-s=. Above it, the entries of the directory being typed (subdirectories first, then music, playlist and YAML files) narrow as you type.
+| Keys | Does |
+|------+------|
+| typing | narrows the list to the entries starting with what follows the last =/= |
+| =tab= | completes: the highlighted entry, the only match, or as far as the matches agree |
+| =down= =C-n= / =up= =C-p= | highlight an entry |
+| =enter= | on a highlighted directory: go into it; otherwise answer with the highlighted entry, or the path as typed (a new file name for =C-x C-s=) |
+| =C-w= | back to the start of the last path element (=~/Music/Jazz/= to =~/Music/=) |
+| =backspace=, =C-u= | delete a character, the whole path |
+| =esc=, =C-g= | cancel |
+=~= is your home directory.
 
 * Key names
 :PROPERTIES:
@@ -165,7 +200,7 @@ While =:= (palette), =/= (search) or a prompt (=R=, =T=, =o=, =w=) is open, keys
 | Key | Does |
 |-----+------|
 | =enter= | run / accept |
-| =esc=, =C-c=, =C-g= | cancel (in =/= this also clears the filter) |
+| =esc=, =C-g=, =C-c= | cancel (in =/= this also clears the filter) |
 | =backspace= | delete a character |
 | =C-u= | clear the input |
 | =C-w= | delete the last word |

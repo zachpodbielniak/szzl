@@ -39,10 +39,54 @@ defaults() = [
 	("1", "view.queue"), ("2", "view.radio"), ("3", "view.browse"), ("tab", "view.next"), ("S-tab", "view.prev"),
 	("R", "ui.prompt radio.search Radio search"), ("T", "ui.prompt radio.tag Radio tag"), ("f", "radio.favorite"),
 	("F", "radio.favorites"), ("o", "ui.prompt queue.add Add path or URL"), ("w", "ui.prompt queue.save Save queue as"),
-	("i", "ui.info"), ("b", "ui.side_pane"), ("M", "ui.mpd"), ("C-a f", "ui.flow"),
+	("i", "ui.info"), ("b", "ui.side_pane"), ("C-a f", "ui.flow"),
 	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
-	("C-l", "ui.redraw"), ("q", "app.quit"), ("C-c", "app.quit")
+	("C-l", "ui.redraw"), ("q", "app.quit"),
+	/* emacs: C-x C-f finds a file, C-x C-s writes the queue, C-x C-c quits */
+	("C-x C-f", "ui.find file.open Find file"), ("C-x C-s", "ui.find queue.save Write queue to"), ("C-x C-c", "app.quit"),
+	/* MPD under C-x M */
+	("C-x M m", "ui.mpd"), ("C-x M p", "mpd.toggle"), ("C-x M s", "mpd.stop"), ("C-x M n", "mpd.next"),
+	("C-x M b", "mpd.prev"), ("C-x M +", "mpd.volume +5"), ("C-x M -", "mpd.volume -5"),
+	("C-x M z", "mpd.random"), ("C-x M r", "mpd.repeat"), ("C-x M c", "mpd.connect")
 ]
+
+/* what a prefix's keys are about, shown by the which-key popup for a key that leads on */
+pure labels :: () -> own {str: str}
+labels() {
+	var m: {str: str} = {};
+	m["C-a"] = "AI music".dup();
+	m["C-x"] = "files, queue, quit".dup();
+	m["C-x M"] = "MPD".dup();
+	return m;
+}
+
+/* the keys that can follow `seq` in a binding ("C-x" -> ["C-c", "C-f", "C-s", "M"]), sorted, each once */
+pure next_keys :: {str: str} -> str -> own [str]
+	ensures forall k in result: is_prefix(km, seq)
+next_keys(km, seq) {
+	let start = "${seq} ";
+	var seen: {str: bool} = {};
+	for k in km.keys() {
+		if k.starts_with(start) {
+			let rest = k[start.len()..];
+			var next = rest.dup();
+			match rest.find(" ") {
+				some i => {
+					next = rest[0..i];
+				}
+				none => {}
+			}
+			if next.len() > 0 {
+				seen[next] = true;
+			}
+		}
+	}
+	var out: [str] = [];
+	for k in seen.keys() {
+		out.push(k.dup());
+	}
+	return out;
+}
 
 /* the defaults with the config's keys.* applied */
 pure build :: C.Config -> own {str: str}

@@ -15,6 +15,6 @@
 - [[file:visualizer.org][Visualizer]] :: the modes and the zen screen.
 - [[file:eq.org][Equalizer]] :: presets and bands.
 - [[file:ai.org][AI music]] :: endless music in a genre, made on this machine by a local model (ACE-Step on =ace-server=, through ai-glib).
-- [[file:mpd.org][MPD]] :: controlling a Music Player Daemon from szzl: the =M= panel and the =mpd.*= commands.
+- [[file:mpd.org][MPD]] :: controlling a Music Player Daemon from szzl: the =C-x M m= panel, the =C-x M= keys and the =mpd.*= commands.
 
 Back to [[file:../00_index.org][the documentation index]].

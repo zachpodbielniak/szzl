@@ -25,7 +25,7 @@ TERM.write_out(escapes)
 szzl's terminal layer lives in tallow since szzl 0.2.13: =tallow.extras.tui.{term,screen,text,input}= (tallow 0.36.0), shared with smokepoint. What follows describes those modules as szzl uses them.
 
 - =enter= :: saves termios, sets raw mode (no echo, no canonical mode, no signals from keys, no output processing, non-blocking reads), switches to the alternate screen, hides the cursor and enables bracketed paste. Restores are registered with =atexit= and in handlers for SIGSEGV, SIGABRT, SIGBUS, SIGFPE, so a crash never leaves the shell in raw mode.
-- Signals :: SIGINT, SIGTERM and SIGHUP set a flag the frame timer reads (and quits); SIGWINCH sets a resize flag; SIGPIPE is ignored. In raw mode Ctrl+C is a key (=C-c=, bound to =app.quit=).
+- Signals :: SIGINT, SIGTERM and SIGHUP set a flag the frame timer reads (and quits); SIGWINCH sets a resize flag; SIGPIPE is ignored. In raw mode Ctrl+C is a key (=C-c=, unbound since 0.2.19; =C-x C-c= quits, as in emacs).
 - Size :: =TIOCGWINSZ= each frame; a change resizes the screen and repaints.
 - I/O :: =read_input= drains stdin without blocking (NUL arrives as 0x80 → =C-space=); =write_out= writes a whole frame, retrying on EINTR.
 

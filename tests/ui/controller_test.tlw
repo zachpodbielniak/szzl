@@ -6,6 +6,7 @@ import szzl.core.builtin as BLT;
 import szzl.core.units;
 import szzl.ui.controller as CT;
 import szzl.ui.keymap as KM;
+import szzl.ui.minibuffer as MB;
 import szzl.ui.state as US;
 import szzl.ui.render as R;
 import tallow.extras.tui.screen as SC;
@@ -130,9 +131,12 @@ test "text editing helpers" {
 	assert(CT.step_of("G") > 0 && CT.step_of("k") == -1 && CT.step_of("x") == 0);
 }
 
-test "the MPD panel: M opens it, keys become mpd.* commands, esc / q / M close it" {
+test "the MPD panel: C-x M m opens it, keys become mpd.* commands, esc / q close it" {
 	let app = app_();
-	assert(show(CT.action(app, "M")) == "run ui.mpd false");
+	assert(show(CT.action(app, "M")) == "nothing");
+	app.ui.pending = "C-x M".dup();
+	assert(show(CT.action(app, "m")) == "run ui.mpd false");
+	app.ui.pending = "".dup();
 	US.open(app.ui, "mpd");
 	app.ui.items = ["a\t1:00".dup(), "b\t2:00".dup(), "c\t3:00".dup()];
 	assert(show(CT.action(app, "space")) == "run mpd.toggle false");
@@ -152,7 +156,7 @@ test "the MPD panel: M opens it, keys become mpd.* commands, esc / q / M close i
 	type_(app, ["k"]);
 	assert(app.ui.item_cursor == 1);
 	assert(app.ui.overlay == "mpd");
-	type_(app, ["M"]);
+	type_(app, ["q"]);
 	assert(app.ui.overlay == "none");
 	US.open(app.ui, "mpd");
 	assert(show(CT.action(app, "esc")) == "nothing");
@@ -241,7 +245,6 @@ test "overlays open and draw in zen too: the MPD panel, help, the palette's inpu
 	app.screen = SC.new(100, 30);
 	app.ui.zen = true;
 	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
-	assert(show(CT.action(app, "M")) == "run ui.mpd false");
 	US.open(app.ui, "mpd");
 	R.prepare(app);
 	assert(SC.dump(R.frame(app, inp)).contains("R reconnect"));
@@ -325,4 +328,101 @@ test "the flow panel: enter plays the genre under the cursor, keys run ai.* and 
 	US.open(app.ui, "flow");
 	app.ui.items = [];
 	assert(show(CT.action(app, "enter")) == "nothing");
+}
+
+test "emacs keys: C-x C-c quits and C-c no longer does; C-x M drives MPD" {
+	let app = app_();
+	assert(show(CT.action(app, "C-c")) == "nothing");
+	app.ui.pending = "C-x".dup();
+	assert(show(CT.action(app, "C-c")) == "run app.quit false");
+	assert(show(CT.action(app, "C-f")) == "run ui.find file.open Find file false");
+	assert(show(CT.action(app, "C-s")) == "run ui.find queue.save Write queue to false");
+	assert(CT.pending_after(app, "M") == "C-x M");
+	app.ui.pending = "C-x M".dup();
+	assert(show(CT.action(app, "p")) == "run mpd.toggle false");
+	assert(show(CT.action(app, "s")) == "run mpd.stop false");
+	assert(show(CT.action(app, "n")) == "run mpd.next false");
+	assert(show(CT.action(app, "b")) == "run mpd.prev false");
+	assert(show(CT.action(app, "+")) == "run mpd.volume +5 false");
+	/* a key under q still quits on its own */
+	app.ui.pending = "".dup();
+	assert(show(CT.action(app, "q")) == "run app.quit false");
+}
+
+test "which-key: a waiting prefix lists the keys that follow and what they do" {
+	let app = app_();
+	app.screen = SC.new(120, 30);
+	let inp = R.Inputs { now = 0<us>, vis_rows = [] };
+	assert(KM.next_keys(app.keymap, "C-x").join(" ") == "C-c C-f C-s M");
+	app.ui.pending = "C-a".dup();
+	var f = SC.dump(R.frame(app, inp));
+	assert(f.contains("C-a · AI music"));
+	assert(f.contains("the AI flow panel"));
+	app.ui.pending = "C-x".dup();
+	f = SC.dump(R.frame(app, inp));
+	assert(f.contains("Find file"));
+	assert(f.contains("Write queue to"));
+	assert(f.contains("+MPD"));
+	app.ui.pending = "C-x M".dup();
+	f = SC.dump(R.frame(app, inp));
+	assert(f.contains("C-x M · MPD"));
+	assert(f.contains("MPD: play or pause"));
+	/* nothing pending: no popup */
+	app.ui.pending = "".dup();
+	assert(!SC.dump(R.frame(app, inp)).contains("· AI music"));
+}
+
+/* tuples as text, for comparisons */
+fn pair(p: (str, str)) -> own str = match p {
+	(a, b) => "${a}|${b}",
+}
+
+fn choice(p: (str, bool)) -> own str = match p {
+	(a, b) => "${a} ${b}",
+}
+
+test "the file prompt: tab completes, C-n highlights, enter goes into a directory or answers" {
+	assert(pair(MB.split("~/Music/Ja")) == "~/Music/|Ja");
+	assert(pair(MB.split("Ja")) == "|Ja");
+	let items = ["Jazz/".dup(), "Jam.mp3".dup()];
+	assert(MB.matches(["Jazz/".dup(), "Rock/".dup(), "Jam.mp3".dup()], "Ja").len() == 2);
+	assert(MB.completed("~/Music/J", items, -1) == "~/Music/Ja");
+	assert(MB.completed("~/Music/J", items, 1) == "~/Music/Jam.mp3");
+	assert(MB.completed("~/Music/Jaz", ["Jazz/".dup()], -1) == "~/Music/Jazz/");
+	assert(choice(MB.chosen("~/Music/J", items, 0)) == "~/Music/Jazz/ true");
+	assert(choice(MB.chosen("~/Music/J", items, 1)) == "~/Music/Jam.mp3 false");
+	assert(choice(MB.chosen(" ~/x.m3u ", items, -1)) == "~/x.m3u false");
+	assert(MB.back_element("~/Music/Jazz/") == "~/Music/");
+	assert(MB.back_element("~/Music/Ja") == "~/Music/");
+	assert(MB.back_element("Ja") == "");
+	assert(MB.abbreviated("/home/z/Music", "/home/z", true) == "~/Music/");
+	assert(MB.abbreviated("/srv/x.m3u", "/home/z", false) == "/srv/x.m3u");
+	/* through the controller: the prompt as the keys leave it */
+	let app = app_();
+	US.open(app.ui, "find");
+	app.ui.prompt_cmd = "file.open".dup();
+	app.ui.input = "~/Music/J".dup();
+	app.ui.items = items;
+	app.ui.item_cursor = -1;
+	type_(app, ["tab"]);
+	assert(app.ui.input == "~/Music/Ja");
+	type_(app, ["C-n"]);
+	assert(app.ui.item_cursor == 0);
+	/* enter on a highlighted directory goes into it and keeps the prompt open */
+	assert(show(CT.action(app, "enter")) == "nothing");
+	type_(app, ["enter"]);
+	assert(app.ui.overlay == "find");
+	assert(app.ui.input == "~/Music/Jazz/");
+	type_(app, ["C-w"]);
+	assert(app.ui.input == "~/Music/");
+	/* enter on a file answers with it */
+	app.ui.items = ["a.flac".dup()];
+	app.ui.item_cursor = 0;
+	assert(show(CT.action(app, "enter")) == "call file.open ~/Music/a.flac");
+	type_(app, ["enter"]);
+	assert(app.ui.overlay == "none");
+	/* C-g cancels */
+	US.open(app.ui, "find");
+	type_(app, ["C-g"]);
+	assert(app.ui.overlay == "none");
 }

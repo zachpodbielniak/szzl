@@ -7,12 +7,12 @@
 #+version: 0.2.3
 
 * Overview
-szzl can drive a [[https://www.musicpd.org/][Music Player Daemon]] next to its own player. MPD plays on its own (its outputs, its library, its queue); szzl is a remote control for it: =M= opens the MPD panel with MPD's current song, progress, volume, modes and queue, and the =mpd.*= commands do the same from the palette, =szzl ctl=, the socket, plugins and your own keys. szzl's player and MPD are independent: =space= in szzl's main screen pauses szzl, =space= in the MPD panel pauses MPD.
+szzl can drive a [[https://www.musicpd.org/][Music Player Daemon]] next to its own player. MPD plays on its own (its outputs, its library, its queue); szzl is a remote control for it: =C-x M m= opens the MPD panel with MPD's current song, progress, volume, modes and queue, and the =mpd.*= commands do the same from the palette, =szzl ctl=, the socket, plugins and your own keys. szzl's player and MPD are independent: =space= in szzl's main screen pauses szzl, =space= in the MPD panel pauses MPD.
 
 No library or extra package is needed: szzl speaks MPD's text protocol itself over GIO (=src/szzl/mpd/=).
 
 * The panel
-=M= (=ui.mpd=) opens it, on the main screen or over the full-screen visualizer; =M=, =esc= or =q= closes it. While it is open szzl reads MPD's state every =mpd.refresh_ms= (500 ms), so changes made by other MPD clients (mpc, ncmpcpp, a phone app) show up too.
+=C-x M m= (=ui.mpd=) opens it, on the main screen or over the full-screen visualizer; =esc= or =q= closes it. Without the panel, =C-x M p= plays or pauses MPD, =C-x M s= stops it, =C-x M n= / =C-x M b= skip, =C-x M += / =C-x M -= change the volume, =C-x M z= / =C-x M r= toggle random and repeat and =C-x M c= reconnects ([[file:keybindings.org][keybindings]]). Before 0.2.19 the panel was =M=. While it is open szzl reads MPD's state every =mpd.refresh_ms= (500 ms), so changes made by other MPD clients (mpc, ncmpcpp, a phone app) show up too.
 #+begin_example
 ╭ MPD · localhost:6600 · 0.24.0 ─────────────────────────────╮
 │▶ Rush - Tom Sawyer                                          │

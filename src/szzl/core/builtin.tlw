@@ -28,6 +28,7 @@ import szzl.radio.browser as RB;
 import szzl.radio.station as RS;
 import szzl.theme.theme as TH;
 import szzl.ui.keymap as KM;
+import szzl.ui.minibuffer as MB;
 import szzl.ui.state as US;
 import szzl.ui.views as VW;
 import szzl.ui.vis.vis as VIS;
@@ -631,6 +632,45 @@ register(app) {
 		US.open(a.ui, "search");
 		a.ui.input = (a.ui.filter[a.ui.view] ?? "").dup();
 		return "".dup();
+	});
+	add(app, "ui.find", "<command> <label...>", "ask for a path on the bottom line, with completion (emacs style), then run command with it", \(a, args) {
+		if args.len() == 0 {
+			return "error: ui.find needs a command".dup();
+		}
+		US.open(a.ui, "find");
+		a.ui.prompt_cmd = args[0].dup();
+		var label: [str] = [];
+		for i, x in args {
+			if i > 0 {
+				label.push(x.dup());
+			}
+		}
+		a.ui.prompt_label = match label.len() > 0 { true => label.join(" "), false => args[0].dup() };
+		/* it starts where the answer most likely is: the playlists for queue.save, else the browser's directory or the first library directory */
+		var start = a.ui.browse_dir.dup();
+		if args[0] == "queue.save" {
+			start = P.data_dir().path_join("playlists");
+			P.ensure_dir(start);
+		} else if start.len() == 0 {
+			let dirs = C.get_list(a.cfg, "library.dirs");
+			start = P.expand_home(match dirs.len() > 0 { true => dirs[0], false => "~" });
+		}
+		a.ui.input = MB.abbreviated(start, P.expand_home("~"), true);
+		a.ui.items = MB.candidates(a.ui.input, C.get_list(a.cfg, "library.extensions"));
+		a.ui.item_cursor = -1;
+		return "".dup();
+	});
+	add(app, "file.open", "<path>", "open a path: a directory in the file browser, a file or playlist played now", \(a, args) {
+		let path = P.expand_home(rest(args));
+		if path.len() == 0 {
+			return "error: file.open needs a path".dup();
+		}
+		if dir_exists(path) {
+			VW.browse_to(a, path);
+			return path;
+		}
+		let n = VW.add_location(a, path, true);
+		return "${n}";
 	});
 	add(app, "ui.prompt", "<command> <label...>", "ask for text, then run command with it", \(a, args) {
 		if args.len() == 0 {

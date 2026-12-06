@@ -1,0 +1,146 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ui.minibuffer - the emacs-style file prompt (the "find" overlay):
+ * C-x C-f (find a file) and C-x C-s (write the queue to a file) ask for a
+ * path on the bottom line, with the entries of the directory being typed
+ * listed above it and narrowed as you type.
+ *
+ * The rules are pure: where a path's directory ends (split), which
+ * entries match what is typed after it (matches), what tab completes to
+ * (completed: the highlighted entry, the only match, or the matches'
+ * common start), what enter chooses (chosen: a highlighted directory is
+ * entered, anything else is the answer), C-w taking back a path element
+ * (back_element), and "~" for the home directory (abbreviated). The one
+ * effect, listing a directory, is candidates(), which the controller's
+ * shell calls after each key.
+ */
+module szzl.ui.minibuffer;
+
+import szzl.core.paths as P;
+import szzl.library.scan as SCN;
+
+/* "~/Music/Ja" -> ("~/Music/", "Ja"): everything to the last "/", and what is typed after it */
+pure split :: str -> (str, str)
+split(input) {
+	match input.rfind("/") {
+		some i => return (input[0..i + 1], input[i + 1..]),
+		none => return ("".dup(), input.dup()),
+	}
+}
+
+/* the entries (directories end in "/") that start with `base` */
+pure matches :: [str] -> str -> own [str]
+	ensures forall m in result: m.starts_with(base)
+matches(names, base) {
+	var out: [str] = [];
+	for n in names {
+		if n.starts_with(base) {
+			out.push(n.dup());
+		}
+	}
+	return out;
+}
+
+/* the longest start every name shares */
+pure fn common_start(names: [str]) -> own str {
+	if names.len() == 0 {
+		return "".dup();
+	}
+	var p = names[0].dup();
+	for m in names {
+		while !m.starts_with(p) && p.len() > 0 {
+			p = p[0..p.len() - 1];
+		}
+	}
+	return p;
+}
+
+/*
+ * completed: the input after tab, with `items` the entries matching it
+ * and `cursor` the highlighted one (-1: none): the highlighted entry, the
+ * only match, or as far as the matches agree
+ */
+pure completed :: str -> [str] -> i64 -> own str
+	ensures result.len() >= input.len() || cursor >= 0
+completed(input, items, cursor) {
+	match split(input) {
+		(dir, base) => {
+			if cursor >= 0 && cursor < items.len() {
+				return "${dir}${items[cursor]}";
+			}
+			if items.len() == 1 {
+				return "${dir}${items[0]}";
+			}
+			if items.len() > 1 {
+				let common = common_start(items);
+				if common.len() > base.len() {
+					return "${dir}${common}";
+				}
+			}
+			return input.dup();
+		}
+	}
+}
+
+/*
+ * chosen: what enter does: (path, true) when it enters a directory (the
+ * highlighted entry is one), else (the answer, false): the highlighted
+ * entry, or the input as typed
+ */
+pure chosen :: str -> [str] -> i64 -> (str, bool)
+chosen(input, items, cursor) {
+	if cursor >= 0 && cursor < items.len() {
+		match split(input) {
+			(dir, base) => {
+				let path = "${dir}${items[cursor]}";
+				return (path, items[cursor].ends_with("/"));
+			}
+		}
+	}
+	return (input.trim(), false);
+}
+
+/* C-w: back to the start of the last path element ("~/Music/Jazz/" -> "~/Music/") */
+pure back_element :: str -> own str
+	ensures result.len() <= input.len()
+back_element(input) {
+	var s = input.dup();
+	if s.ends_with("/") {
+		s = s[0..s.len() - 1];
+	}
+	match s.rfind("/") {
+		some i => return s[0..i + 1],
+		none => return "".dup(),
+	}
+}
+
+/* `path` with the home directory written "~", and a trailing "/" for a directory */
+pure abbreviated :: str -> str -> bool -> own str
+abbreviated(path, home, is_dir) {
+	var p = path.dup();
+	if home.len() > 0 && (p == home || p.starts_with("${home}/")) {
+		p = "~${p[home.len()..]}";
+	}
+	if is_dir && !p.ends_with("/") {
+		p = "${p}/";
+	}
+	return p;
+}
+
+/*
+ * candidates: the entries of the directory the input is in that match
+ * what is typed after it: subdirectories first (with "/"), then music,
+ * playlist and YAML files (`exts`); hidden ones are left out
+ */
+candidates :: str -> [str] -> own [str]
+candidates(input, exts) {
+	match split(input) {
+		(dir, base) => {
+			var d = dir.dup();
+			if d.len() == 0 {
+				d = "./".dup();
+			}
+			return matches(SCN.list_dir(P.expand_home(d), exts), base);
+		}
+	}
+}
