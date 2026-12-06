@@ -107,7 +107,7 @@ tunes_of(names, sung) {
 
 /* where a genre's tunes are kept: ai.folder/<Genre name> */
 folder :: A.App -> GN.Genre -> own str
-folder(app, g) = P.expand_home(C.get(app.cfg, "ai.folder")).path_join(g.name)
+folder(app, g) = P.expand_home(C.get(app.cfg, "ai.folder")).path_join(g.name.replace("/", "-"))
 
 /* the genre's earlier tunes of the kind being played, in a new order */
 gather :: A.App -> GN.Genre -> own [str]
@@ -127,7 +127,7 @@ gather(app, g) {
 panel_items :: A.App -> own [str]
 panel_items(app) {
 	var out: [str] = [];
-	for g in GN.all() {
+	for g in AV.genres(app) {
 		var n = 0;
 		for name in SCN.list_dir(folder(app, g), ["mp3"]) {
 			if !name.ends_with("/") && name.lower().ends_with(".mp3") {
@@ -140,7 +140,7 @@ panel_items(app) {
 }
 
 /* the genre in play, if any */
-pure fn genre_of(app: A.App) -> own ?GN.Genre = GN.find(app.ai.genre)
+pure fn genre_of(app: A.App) -> own ?GN.Genre = AV.find(app, app.ai.genre)
 
 /*
  * play: start a flow of `id` in place of the queue; "" when it started,
@@ -148,7 +148,7 @@ pure fn genre_of(app: A.App) -> own ?GN.Genre = GN.find(app.ai.genre)
  */
 play :: A.App -> str -> own str
 play(app, id) {
-	match GN.find(id) {
+	match AV.find(app, id) {
 		some g => {
 			cancel_jobs();
 			let library = gather(app, g);
@@ -287,7 +287,7 @@ fn render(app: A.App, g: GN.Genre, plan: str, bpm: i64, key: str, title: str, is
 				trouble(a, error);
 				return;
 			}
-			match GN.find(a.ai.genre) {
+			match AV.find(a, a.ai.genre) {
 				some cur => queue_tune(a, p, t, cur, true),
 				none => {}
 			}

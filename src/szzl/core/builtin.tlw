@@ -351,7 +351,7 @@ register(app) {
 		}
 		return match on { true => "on".dup(), false => "off".dup() };
 	});
-	add(app, "ai.genres", "", "the genres ai.play takes", \(a, args) -> GN.ids().join(" "));
+	add(app, "ai.genres", "", "the genres ai.play takes", \(a, args) -> GN.ids_of(AV.genres(a)).join(" "));
 	add(app, "ai.status", "", "what the AI flow is doing", \(a, args) -> AV.describe(a));
 
 	/* ---- radio ---- */

@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* tests of szzl.ai.genres: the genres: lookup, captions and names */
 import szzl.ai.genres as GN;
+import szzl.config.config as C;
+import szzl.config.yaml as Y;
 
 
 /* a genre the tests know exists */
@@ -49,4 +51,51 @@ test "a title is a mood and a thing" {
 	let x = must("synthwave");
 	assert(GN.title(x, 0, 0) == "Neon Boulevard");
 	assert(GN.title(x, -1, 11) == "Lost Skyline");
+}
+
+/* a config with genres of its own, read from YAML as szzl reads the file */
+fn config_of(yaml: str) -> own C.Config {
+	match Y.flatten_text(yaml) {
+		ok flat => return C.from_flat("test.yaml", flat),
+		err e => panic("yaml: ${e.message}"),
+	}
+}
+
+test "custom genres come from ai.genres.* in the config, with defaults for what they leave out" {
+	let cfg = config_of("ai:\n  genres:\n    thrash:\n      name: Thrash Metal\n      sound: fast palm-muted riffs, double kick drums\n      turns: [gang vocals, shredding solo, breakdown]\n      moods: [Iron, Molten]\n      things: [Anvil, Crusade]\n    doom:\n      sound: slow crushing riffs\n    broken:\n      name: No Sound\n    \"bad id!\":\n      sound: x\n");
+	assert(cfg.warnings.len() == 0);
+	let mine = GN.custom(C.under(cfg, "ai.genres."));
+	assert(mine.len() == 2);
+	/* sorted by id: doom, thrash */
+	assert(mine[0].id == "doom");
+	assert(mine[0].name == "doom");
+	assert(mine[0].song.starts_with("slow crushing riffs, with lead vocals"));
+	assert(mine[0].turns.len() == 0);
+	assert(mine[0].moods.len() == 1 && mine[0].moods[0] == "doom");
+	assert(mine[0].things.len() == 5);
+	let t = mine[1];
+	assert(t.name == "Thrash Metal");
+	assert(t.turns.len() == 3 && t.turns[2] == "breakdown");
+	assert(GN.title(t, 1, 0) == "Molten Anvil");
+	let c = GN.caption(t, 0, 0, false);
+	assert(c.starts_with("fast palm-muted riffs, double kick drums, gang vocals, "));
+	assert(c.ends_with(", instrumental"));
+	/* none or one turn: the description, and that turn */
+	assert(GN.caption(mine[0], 4, 9, false) == "slow crushing riffs, instrumental");
+	assert(GN.title(mine[0], 0, 0) == "doom Session");
+}
+
+test "your genres follow the built-in ones, and one with a built-in's id replaces it" {
+	let cfg = config_of("ai:\n  genres:\n    lofi:\n      name: My Lo-fi\n      sound: tape hiss and rain\n    thrash:\n      sound: fast riffs\n");
+	let all = GN.merged(GN.all(), GN.custom(C.under(cfg, "ai.genres.")));
+	assert(all.len() == GN.all().len() + 1);
+	assert(all[0].id == "lofi" && all[0].name == "My Lo-fi");
+	assert(all[all.len() - 1].id == "thrash");
+	match GN.find_in(all, "THRASH") {
+		some x => assert(x.sound == "fast riffs"),
+		none => assert(false),
+	}
+	assert(GN.ids_of(all).len() == all.len());
+	/* nothing of yours: the built-in ones as they are */
+	assert(GN.merged(GN.all(), []).len() == 12);
 }

@@ -11,10 +11,16 @@
  * (https://github.com/omacom/flowtunes, MIT), which made this kind of
  * endless local music first.
  *
+ * Your own genres come from the config's open map ai.genres.<id>.<field>
+ * (custom): a description is all one needs; one with a built-in's id
+ * replaces it (merged).
+ *
  * Everything here is pure: the random picks are the caller's (the flow
  * draws them from GLib's generator and passes the numbers in).
  */
 module szzl.ai.genres;
+
+import szzl.config.yaml as Y;
 
 struct Genre {
 	/* the name commands take: lofi, deephouse, dnb, ... */
@@ -139,16 +145,143 @@ ids() {
 	return out;
 }
 
-/* the genre of an id, or of a display name ("Deep House"), any case */
+/* the built-in genre of an id, or of a display name ("Deep House"), any case */
 pure find :: str -> own ?Genre
-find(id) {
+find(id) = find_in(all(), id)
+
+/* the genre of an id or a display name among `gs`, any case */
+pure find_in :: [Genre] -> str -> own ?Genre
+find_in(gs, id) {
 	let want = id.lower().trim();
-	for x in all() {
-		if x.id == want || x.name.lower() == want {
+	for x in gs {
+		if x.id.lower() == want || x.name.lower() == want {
 			return some copy(x);
 		}
 	}
 	return none;
+}
+
+/* the ids of `gs`, in order */
+pure ids_of :: [Genre] -> own [str]
+	ensures result.len() == gs.len()
+ids_of(gs) {
+	var out: [str] = [];
+	for x in gs {
+		out.push(x.id.dup());
+	}
+	return out;
+}
+
+/* the words a custom genre's titles end in when it names none ("Thrash Metal Session") */
+pure fn default_things() -> own [str] = ["Session".dup(), "Take".dup(), "Jam".dup(), "Demo".dup(), "Cut".dup()]
+
+/* a usable genre id: letters, digits, - and _ */
+pure fn plain_id(id: str) -> bool {
+	if id.len() == 0 {
+		return false;
+	}
+	for c in id.bytes() {
+		let ok = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95;
+		if !ok {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* the items of a flattened config list, empty ones dropped */
+pure fn items_of(v: str) -> own [str] {
+	var out: [str] = [];
+	for x in Y.list_of(v) {
+		let t = x.trim();
+		if t.len() > 0 {
+			out.push(t);
+		}
+	}
+	return out;
+}
+
+/*
+ * custom: the genres of the config's ai.genres.* entries, as C.under gives
+ * them ({"thrash.sound": "...", "thrash.turns": "a<US>b"}). Each id's fields:
+ * sound (required: an entry without one is left out), name (default: the
+ * id), song (default: the sound, sung), turns, moods and things (lists;
+ * the titles fall back to the name and a few plain words). Sorted by id.
+ */
+pure custom :: {str: str} -> own [Genre]
+	ensures forall x in result: x.sound.len() > 0 && x.moods.len() > 0 && x.things.len() > 0
+custom(m) {
+	var out: [Genre] = [];
+	var seen: {str: bool} = {};
+	for k in m.keys() {
+		match k.find(".") {
+			some i => {
+				let id = k[0..i];
+				if seen.has(id) || !plain_id(id) {
+					continue;
+				}
+				seen[id] = true;
+				let sound = (m["${id}.sound"] ?? "").trim();
+				if sound.len() == 0 {
+					continue;
+				}
+				var name = (m["${id}.name"] ?? "").trim();
+				if name.len() == 0 {
+					name = id.dup();
+				}
+				var song = (m["${id}.song"] ?? "").trim();
+				if song.len() == 0 {
+					song = "${sound}, with lead vocals, sung verses and chorus";
+				}
+				var moods = items_of(m["${id}.moods"] ?? "");
+				if moods.len() == 0 {
+					moods = [name.dup()];
+				}
+				var things = items_of(m["${id}.things"] ?? "");
+				if things.len() == 0 {
+					things = default_things();
+				}
+				out.push(Genre { id = id.dup(), name = name, sound = sound, song = song, turns = items_of(m["${id}.turns"] ?? ""),
+					moods = moods, things = things });
+			}
+			none => {}
+		}
+	}
+	return out;
+}
+
+/* the built-in genres with yours: one with a built-in's id takes its place, the others follow */
+pure merged :: [Genre] -> [Genre] -> own [Genre]
+	ensures result.len() >= builtin.len()
+	ensures result.len() <= builtin.len() + mine.len()
+merged(builtin, mine) {
+	var out: [Genre] = [];
+	for b in builtin {
+		var replaced = false;
+		for x in mine {
+			if x.id == b.id {
+				out.push(copy(x));
+				replaced = true;
+				break;
+			}
+		}
+		if !replaced {
+			out.push(copy(b));
+		}
+	}
+	for x in mine {
+		var known = false;
+		for b in builtin {
+			if b.id == x.id {
+				known = true;
+				break;
+			}
+		}
+		if !known {
+			out.push(copy(x));
+		}
+	}
+	return out;
 }
 
 /* n reduced into 0..len-1 for any n (a random draw may be negative) */
@@ -169,16 +302,31 @@ pure fn pick(n: i64, len: i64) -> i64
  */
 pure caption :: Genre -> i64 -> i64 -> bool -> own str
 caption(x, a, b, sung) {
-	let n = x.turns.len();
-	let first = pick(a, n);
-	/* any turn but the first one again */
-	let second = (first + 1 + pick(b, n - 1)) % n;
+	var base = x.sound.dup();
 	if sung {
-		return "${x.song}, ${x.turns[first]}, ${x.turns[second]}";
+		base = x.song.dup();
 	}
-	return "${x.sound}, ${x.turns[first]}, ${x.turns[second]}, instrumental";
+	/* two different turns when there are, one or none for a genre of yours with fewer */
+	let n = x.turns.len();
+	if n >= 2 {
+		let first = pick(a, n);
+		/* any turn but the first one again */
+		let second = (first + 1 + pick(b, n - 1)) % n;
+		base = "${base}, ${x.turns[first]}, ${x.turns[second]}";
+	} else if n == 1 {
+		base = "${base}, ${x.turns[0]}";
+	}
+	if sung {
+		return base;
+	}
+	return "${base}, instrumental";
 }
 
 /* a name of two words of the genre ("Neon Boulevard"), picked by the draws `a` and `b` */
 pure title :: Genre -> i64 -> i64 -> own str
-title(x, a, b) = "${x.moods[pick(a, x.moods.len())]} ${x.things[pick(b, x.things.len())]}"
+title(x, a, b) {
+	if x.moods.len() == 0 || x.things.len() == 0 {
+		return x.name.dup();
+	}
+	return "${x.moods[pick(a, x.moods.len())]} ${x.things[pick(b, x.things.len())]}";
+}

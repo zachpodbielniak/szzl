@@ -52,3 +52,18 @@ test "the ai commands: genres, status, an unknown genre, stop" {
 	assert(A.run_line(a, "ai.stop") == "off");
 	assert(a.ai.genre == "");
 }
+
+test "a genre of your own is listed, found and played like a built-in one" {
+	let a = app();
+	C.set(a.cfg, "ai.genres.thrash.name", "Thrash Metal");
+	C.set(a.cfg, "ai.genres.thrash.sound", "fast palm-muted riffs");
+	C.set(a.cfg, "ai.folder", "/nonexistent/szzl-test-music");
+	assert(a.cfg.warnings.len() == 0);
+	assert(A.run_line(a, "ai.genres").ends_with(" cinematic thrash"));
+	assert(AIF.panel_items(a).len() == 13);
+	/* a dead url: the flow starts and its first job fails in the background */
+	C.set(a.cfg, "ai.url", "http://127.0.0.1:9");
+	assert(A.run_line(a, "ai.play \"Thrash Metal\"") == "thrash");
+	assert(A.run_line(a, "ai.status").starts_with("Thrash Metal, instrumental"));
+	assert(A.run_line(a, "ai.stop") == "off");
+}

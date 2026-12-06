@@ -170,6 +170,18 @@ log:
   # log file (empty: $XDG_STATE_HOME/szzl/szzl.log) (str)
   file: ""
 
+# Genres of your own for the AI flow (ai.play ID): the built-in twelve plus
+# these, in the flow panel (C-a f) too. Only `sound` is required.
+# docs/usage/ai.org, "Your own genres".
+# ai:
+#   genres:
+#     thrash:
+#       name: Thrash Metal
+#       sound: thrash metal, fast palm-muted riffs, double kick drums, aggressive
+#       turns: [gang vocal chants, shredding guitar solo, mid-tempo breakdown]
+#       moods: [Iron, Molten]
+#       things: [Anvil, Crusade]
+
 # Key bindings: a key name and the command line it runs. These are added
 # to (or replace) the defaults; "none" unbinds a key. `szzl commands` lists
 # every command, docs/usage/keybindings.org every key name.

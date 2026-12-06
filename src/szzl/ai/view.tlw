@@ -15,6 +15,14 @@ import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.library.queue as Q;
 
+/* every genre: the built-in ones with yours from ai.genres.* (GN.custom, GN.merged) */
+pure genres :: A.App -> own [GN.Genre]
+genres(app) = GN.merged(GN.all(), GN.custom(C.under(app.cfg, "ai.genres.")))
+
+/* the genre of an id or a display name, yours included */
+pure find :: A.App -> str -> own ?GN.Genre
+find(app, id) = GN.find_in(genres(app), id)
+
 /* whether this flow's tunes are sung: lyrics on, and a model that can sing */
 pure sung :: A.App -> bool
 sung(app) = app.ai.lyrics && C.get_bool(app.cfg, "ai.lm")
@@ -45,7 +53,7 @@ waiting(app) = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.adde
 /* one line about the flow, for ai.status */
 pure describe :: A.App -> own str
 describe(app) {
-	match GN.find(app.ai.genre) {
+	match find(app, app.ai.genre) {
 		some g => {
 			var line = "${g.name}, ${kind(sung(app))}: ${app.ai.made} made, ${waiting(app)} waiting";
 			if app.ai.stage.len() > 0 {

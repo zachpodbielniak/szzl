@@ -6,9 +6,10 @@
  * it as YAML, and the docs check (tests/support/check-docs.sh) requires a
  * section in docs/configuration/reference.org for every key here.
  *
- * Types: str, int, bool, float, list (of str), enum:a|b|c. Two prefixes
- * are open maps rather than keys: `keys.<key>` (a binding) and
- * `plugins.settings.<plugin>.<name>` (a plugin's own setting).
+ * Types: str, int, bool, float, list (of str), enum:a|b|c. Three prefixes
+ * are open maps rather than keys: `keys.<key>` (a binding),
+ * `plugins.settings.<plugin>.<name>` (a plugin's own setting) and
+ * `ai.genres.<id>.<field>` (a genre of your own for the AI flow).
  */
 module szzl.config.schema;
 
@@ -116,7 +117,7 @@ keys() {
 /* is `name` a schema key or inside an open map */
 pure known :: [Key] -> str -> bool
 known(ks, name) {
-	if name.starts_with("keys.") || name.starts_with("plugins.settings.") {
+	if name.starts_with("keys.") || name.starts_with("plugins.settings.") || name.starts_with("ai.genres.") {
 		return true;
 	}
 	for x in ks {

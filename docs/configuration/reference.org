@@ -1017,7 +1017,7 @@ log:
 :PROPERTIES:
 :CUSTOM_ID: open-maps
 :END:
-Two prefixes are not single keys but maps whose entries you choose. Any key under them is accepted without a warning.
+Three prefixes are not single keys but maps whose entries you choose. Any key under them is accepted without a warning.
 
 *** keys.*
 - Type :: map of key name to command line
@@ -1032,6 +1032,31 @@ keys:
   "C-n": player.next
   "C-a l": "ai.play lofi"
   q: none
+#+end_src
+
+*** ai.genres.*
+- Type :: map of genre id to its fields
+- Default :: empty (the twelve built-in genres)
+- Since :: 0.2.17
+
+Genres of your own for the AI flow ([[file:../usage/ai.org::#custom-genres][AI music]]), listed after the built-in ones by =ai.genres= and in the flow panel, and played with =ai.play ID= (or its name). The id is letters, digits, =-= and =_=; one with a built-in's id (=lofi=) replaces that genre. Fields:
+| Field | Type | Default | Is |
+|-------+------+---------+----|
+| =sound= | text | (required) | how it sounds, for an instrumental: what the model is told; an entry without one is left out |
+| =name= | text | the id | the name shown, and the folder its tunes are kept in under =ai.folder= |
+| =song= | text | the sound, ", with lead vocals, sung verses and chorus" | how it sounds sung (=ai.lyrics= on with =ai.lm=) |
+| =turns= | list | none | details picked two at a time per tune, so no two are alike |
+| =moods=, =things= | lists | the name; Session, Take, Jam, Demo, Cut | the two words an instrumental is titled with ("Molten Anvil") |
+
+#+begin_src yaml
+ai:
+  genres:
+    thrash:
+      name: Thrash Metal
+      sound: thrash metal, fast palm-muted riffs, double kick drums, aggressive
+      turns: [gang vocal chants, shredding guitar solo, mid-tempo breakdown]
+      moods: [Iron, Molten, Rabid]
+      things: [Anvil, Crusade, Warhead]
 #+end_src
 
 *** plugins.settings.*

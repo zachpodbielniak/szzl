@@ -100,7 +100,7 @@ verdict(ks, name, value) {
 			return Verdict { store = true, value = v, warning = "".dup() };
 		}
 		none => {
-			/* an open map: keys.* or plugins.settings.* */
+			/* an open map: keys.*, plugins.settings.* or ai.genres.* */
 			return Verdict { store = true, value = value.dup(), warning = "".dup() };
 		}
 	}
