@@ -14,7 +14,7 @@ szzl ~/Music/night.m3u https://ice6.somafm.com/groovesalad-128-mp3
 szzl --shuffle --repeat all ~/Music
 szzl                                   # empty queue: press o to add, 3 to browse, R for radio
 #+end_src
-Quit with =q= (or =C-x C-c=). szzl needs a terminal for its interface; without one use =szzl --daemon= and control it with =szzl ctl= ([[file:../ipc/cli-client.org][client]]).
+Quit with =C-x C-c=, as in emacs (=q= and =C-c= do not quit). szzl needs a terminal for its interface; without one use =szzl --daemon= and control it with =szzl ctl= ([[file:../ipc/cli-client.org][client]]).
 
 * Files szzl uses
 | What | Where | Written by |

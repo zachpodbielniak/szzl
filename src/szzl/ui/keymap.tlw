@@ -41,7 +41,7 @@ defaults() = [
 	("F", "radio.favorites"), ("o", "ui.prompt queue.add Add path or URL"), ("w", "ui.prompt queue.save Save queue as"),
 	("i", "ui.info"), ("b", "ui.side_pane"), ("C-a f", "ui.flow"),
 	("/", "ui.search"), (":", "ui.palette"), ("?", "ui.help"), ("C-k", "ui.palette"),
-	("C-l", "ui.redraw"), ("q", "app.quit"),
+	("C-l", "ui.redraw"),
 	/* emacs: C-x C-f finds a file, C-x C-s writes the queue, C-x C-c quits */
 	("C-x C-f", "ui.find file.open Find file"), ("C-x C-s", "ui.find queue.save Write queue to"), ("C-x C-c", "app.quit"),
 	/* MPD under C-x M */

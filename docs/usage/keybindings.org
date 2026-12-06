@@ -96,7 +96,7 @@ Every key runs a command line from the keymap. The defaults (=src/szzl/ui/keymap
 ** Other
 | Keys | Command line | Does |
 |------+--------------+------|
-| =q= =C-x C-c= | =app.quit= | quit szzl (=C-c= no longer quits) |
+| =C-x C-c= | =app.quit= | quit szzl, the only key that does (=q= and =C-c= no longer quit; =q= still closes an overlay) |
 
 ** C-x: files, queue, quit (emacs)
 | Keys | Command line | Does |
