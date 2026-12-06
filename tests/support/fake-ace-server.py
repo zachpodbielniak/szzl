@@ -9,22 +9,28 @@
 # /job?id=N&result=1 gives an /lm job's plan (a JSON array) or a /synth
 # job's audio (a multipart body holding a short silent MP3), POST
 # /job?id=N&cancel=1 cancels, GET /props answers. The first /lm job asked
-# for lyrics writes none, so the client's retry is exercised. Every
-# request line and its Authorization header is appended to the log file.
+# for lyrics writes none, so the client's retry is exercised. While the
+# file HOLD_FILE exists, every job not cancelled says "running", so a
+# client can be caught with a job in flight; a cancelled job says
+# "cancelled". Every request line and its Authorization header is
+# appended to the log file.
 #
-# Usage: fake-ace-server.py PORT_FILE LOG_FILE
+# Usage: fake-ace-server.py PORT_FILE LOG_FILE HOLD_FILE
 #   writes the port it listens on (127.0.0.1, chosen by the kernel) to
 #   PORT_FILE and serves until killed.
 
 import json
+import os
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 
 class FakeAce(object):
-    def __init__(self, log_path: str):
+    def __init__(self, log_path: str, hold_path: str):
         self.log_path: str = log_path
+        self.hold_path: str = hold_path
+        self.cancelled: set[str] = set()
         self.jobs: dict[str, str] = {}
         self.worded: dict[str, bool] = {}
         self.next_id: int = 0
@@ -83,7 +89,12 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404, b'{"error":"no such job"}', "application/json")
             return
         if "result" not in query:
-            self.reply(200, b'{"status":"done"}', "application/json")
+            if job in STATE.cancelled:
+                self.reply(200, b'{"status":"cancelled"}', "application/json")
+            elif os.path.exists(STATE.hold_path):
+                self.reply(200, b'{"status":"running"}', "application/json")
+            else:
+                self.reply(200, b'{"status":"done"}', "application/json")
             return
         if STATE.jobs[job] == "/lm":
             lyrics: str = "[Instrumental]"
@@ -105,6 +116,9 @@ class Handler(BaseHTTPRequestHandler):
                    + raw.decode("utf-8", "replace"))
         url = urlparse(self.path)
         if url.path == "/job":
+            query: dict = parse_qs(url.query)
+            if "cancel" in query:
+                STATE.cancelled.add(query.get("id", [""])[0])
             self.reply(200, b"{}", "application/json")
             return
         if url.path not in ("/lm", "/synth"):
@@ -121,10 +135,10 @@ class Handler(BaseHTTPRequestHandler):
 
 def main() -> int:
     global STATE
-    if len(sys.argv) != 3:
-        print("usage: fake-ace-server.py PORT_FILE LOG_FILE", file=sys.stderr)
+    if len(sys.argv) != 4:
+        print("usage: fake-ace-server.py PORT_FILE LOG_FILE HOLD_FILE", file=sys.stderr)
         return 2
-    STATE = FakeAce(sys.argv[2])
+    STATE = FakeAce(sys.argv[2], sys.argv[3])
     server: ThreadingHTTPServer = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     with open(sys.argv[1], "w", encoding="utf-8") as port_file:
         port_file.write(str(server.server_address[1]))

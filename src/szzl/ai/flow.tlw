@@ -30,6 +30,7 @@ import szzl.ai.tune as TU;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.json as J;
+import szzl.core.log as LOG;
 import szzl.core.paths as P;
 import szzl.core.units;
 import szzl.library.queue as Q;
@@ -56,6 +57,12 @@ render_job(url, key_file, plan, path, title, done) = inline c (url, key_file, pl
 cancel_jobs :: () -> ()
 cancel_jobs() = inline c () -> () {
 	szzl_ai_cancel_all();
+}
+
+/* run the main context until no job is in flight, for at most `ms`; true when none is left */
+drain_jobs :: i64 -> bool
+drain_jobs(ms) = inline c (ms) -> bool {
+	return szzl_ai_drain((guint)ms);
 }
 
 /* ---- pure pieces ---- */
@@ -159,6 +166,22 @@ stop(app) {
 	cancel_jobs();
 	app.ai = AS.started(replace(app.ai, AS.vacant()), "", []);
 	app.dirty = true;
+}
+
+/* how long quitting waits for the server to hear that its jobs are called off */
+let QUIT_WAIT = 3<s>;
+
+/*
+ * shutdown: on quit, after the main loop ended: stop the flow and give
+ * the cancel of the job in flight time to reach the server, so the model
+ * does not go on making a tune nobody will hear
+ */
+shutdown :: A.App -> ()
+shutdown(app) {
+	stop(app);
+	if !drain_jobs(QUIT_WAIT.to<ms>() as i64) {
+		LOG.warning("ai: the music model did not answer the cancel in time");
+	}
 }
 
 /*
