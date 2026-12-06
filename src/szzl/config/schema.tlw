@@ -86,7 +86,7 @@ keys() {
 	/* ai: endless music made by a local model (szzl.ai.flow, docs/usage/ai.org) */
 	ks.push(k("ai.url", "str", "http://127.0.0.1:8080", "the local music model's server: acestep.cpp's ace-server running ACE-Step 1.5 (a trailing /v1 is ignored)"));
 	ks.push(k("ai.key_file", "str", "", "a file holding the server's bearer key (empty: none)"));
-	ks.push(k("ai.folder", "str", "~/Music", "where made tunes are kept, in a folder per genre (~/Music/Deep House)"));
+	ks.push(k("ai.folder", "str", "~/Music/szzl-ai", "where made tunes are kept, in a folder per genre (~/Music/szzl-ai/Deep House)"));
 	ks.push(k("ai.duration", "int", "180", "a tune's length in seconds (10-600)"));
 	ks.push(k("ai.ahead", "int", "2", "how many of the flow's tunes wait in the queue behind the one playing"));
 	ks.push(k("ai.lyrics", "bool", "false", "sing the tunes, with lyrics the model writes (ai.lyrics toggles it)"));

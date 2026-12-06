@@ -714,11 +714,11 @@ ai:
 
 *** ai.folder
 - Type :: =str=
-- Default :: =~/Music=
+- Default :: =~/Music/szzl-ai= (=~/Music= before 0.2.18)
 - Values :: a directory (=~= is your home)
 - Since :: 0.2.14
 
-Where made tunes are kept, in a folder per genre (=~/Music/Deep House=). With the sandbox on it must be somewhere szzl may write ([[file:../development/capabilities.org][capabilities]]): your home, =/tmp=, =/media=, =/mnt= or =/run/media=.
+Where made tunes are kept, in a folder per genre (=~/Music/szzl-ai/Deep House=). Their own folder keeps them apart from the rest of your music, whose artist folders a genre's name could match (=Doom Metal=). Before 0.2.18 the default was =~/Music= itself; set =folder: ~/Music= to keep tunes made then without moving them. With the sandbox on it must be somewhere szzl may write ([[file:../development/capabilities.org][capabilities]]): your home, =/tmp=, =/media=, =/mnt= or =/run/media=.
 
 #+begin_src yaml
 ai:

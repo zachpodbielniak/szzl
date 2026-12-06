@@ -117,8 +117,8 @@ ai:
   url: "http://127.0.0.1:8080"
   # a file holding the server's bearer key (empty: none) (str)
   key_file: ""
-  # where made tunes are kept, in a folder per genre (~/Music/Deep House) (str)
-  folder: "~/Music"
+  # where made tunes are kept, in a folder per genre (~/Music/szzl-ai/Deep House) (str)
+  folder: "~/Music/szzl-ai"
   # a tune's length in seconds (10-600) (int)
   duration: 180
   # how many of the flow's tunes wait in the queue behind the one playing (int)

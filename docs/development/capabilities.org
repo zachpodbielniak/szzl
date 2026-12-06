@@ -23,7 +23,7 @@ The set is deliberately as wide as real use needs and no wider. It does not make
 | Capability | Needed by |
 |------------+-----------|
 | =fs.read("/")= | music, playlists and themes can be anywhere you point szzl at (=queue.add /srv/music=, =/mnt/nas=); GStreamer's plugins and registry, GLib, TLS certificates, LuaJIT modules; plugins with =io= |
-| =fs("~")= | the configuration, data and state directories (config, favourites, trust, the log), the AI tunes in =ai.folder= (=~/Music= by default), the GStreamer registry cache (=~/.cache/gstreamer-1.0=), PulseAudio/PipeWire client files, playlists saved with =queue.save=, plugins with =io= |
+| =fs("~")= | the configuration, data and state directories (config, favourites, trust, the log), the AI tunes in =ai.folder= (=~/Music/szzl-ai= by default), the GStreamer registry cache (=~/.cache/gstreamer-1.0=), PulseAudio/PipeWire client files, playlists saved with =queue.save=, plugins with =io= |
 | =fs("/tmp")= | temporary files of GStreamer, Lua plugins (=os.tmpname=), playlists saved there |
 | =fs("/run/user")= | =$XDG_RUNTIME_DIR=: creating and removing the control socket (=szzl.sock=); D-Bus and the audio server live there too |
 | =fs("/run/media")=, =fs("/media")=, =fs("/mnt")= | removable and network drives: saving playlists next to the music |
