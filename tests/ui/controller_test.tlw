@@ -344,9 +344,10 @@ test "emacs keys: C-x C-c quits and C-c no longer does; C-x M drives MPD" {
 	assert(show(CT.action(app, "n")) == "run mpd.next false");
 	assert(show(CT.action(app, "b")) == "run mpd.prev false");
 	assert(show(CT.action(app, "+")) == "run mpd.volume +5 false");
-	/* a key under q still quits on its own */
+	/* only C-x C-c quits: q and C-c on their own do nothing */
 	app.ui.pending = "".dup();
-	assert(show(CT.action(app, "q")) == "run app.quit false");
+	assert(show(CT.action(app, "q")) == "nothing");
+	assert(KM.keys_for(app.keymap, "app.quit").join(" ") == "C-x C-c");
 }
 
 test "which-key: a waiting prefix lists the keys that follow and what they do" {
