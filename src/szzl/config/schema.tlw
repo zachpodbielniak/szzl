@@ -82,6 +82,16 @@ keys() {
 	ks.push(k("mpd.fifo", "str", "/tmp/mpd.fifo", "the path of MPD's fifo audio output, read for the visualizer while following MPD (empty: no visualizer for MPD)"));
 	ks.push(k("mpd.fifo_format", "str", "44100:16:2", "the format of that fifo output, as in mpd.conf (rate:bits:channels)"));
 	ks.push(k("mpd.volume_step", "int", "5", "how much the MPD panel's + and - change MPD's volume"));
+	/* ai: endless music made by a local model (szzl.ai.flow, docs/usage/ai.org) */
+	ks.push(k("ai.url", "str", "http://127.0.0.1:8080", "the local music model's server: acestep.cpp's ace-server running ACE-Step 1.5 (a trailing /v1 is ignored)"));
+	ks.push(k("ai.key_file", "str", "", "a file holding the server's bearer key (empty: none)"));
+	ks.push(k("ai.folder", "str", "~/Music", "where made tunes are kept, in a folder per genre (~/Music/Deep House)"));
+	ks.push(k("ai.duration", "int", "180", "a tune's length in seconds (10-600)"));
+	ks.push(k("ai.ahead", "int", "2", "how many of the flow's tunes wait in the queue behind the one playing"));
+	ks.push(k("ai.lyrics", "bool", "false", "sing the tunes, with lyrics the model writes (ai.lyrics toggles it)"));
+	ks.push(k("ai.language", "str", "en", "the language the lyrics are written and sung in (en, de, pt-BR, ...)"));
+	ks.push(k("ai.lm", "bool", "true", "the model writes each song out first (ACE-Step's language model); false for an instrumental-only model"));
+	ks.push(k("ai.replay", "bool", "true", "play a genre's earlier tunes from its folder, shuffled, before making new ones"));
 	/* plugins */
 	ks.push(k("plugins.enabled", "bool", "true", "load plugins (Lua and Tallow)"));
 	ks.push(k("plugins.dirs", "list", "", "extra plugin directories (the config directory's plugins/ is always searched)"));

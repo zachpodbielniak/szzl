@@ -1,0 +1,380 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ai.flow - endless music made on this machine: a flow of tunes in
+ * one genre, made by a local music model (ACE-Step 1.5 on acestep.cpp's
+ * ace-server, through ai-glib's AiAcestepClient) and played as they
+ * come.
+ *
+ * `ai.play <genre>` starts one in place of the queue. The frame timer
+ * calls pump() and the pure szzl.ai.state.step decides what happens:
+ * while fewer than `ai.ahead` of the flow's tunes wait behind the one
+ * playing, the next of the genre's earlier tunes is queued, or the model
+ * makes a new one. Making one is two jobs: compose (the model's language
+ * model writes the song out: tempo, key, lyrics and its notes; asked for
+ * a sung tune it may write none, and is asked again) and render (the
+ * notes become an MP3, saved in the genre's folder under `ai.folder`,
+ * named for when it was made, its tempo and key, its ID3 title the line
+ * it sings most or two words of its genre). A model without a language
+ * model (`ai.lm: false`) renders straight from the caption.
+ *
+ * The jobs run on ai-glib asynchronously (src/c/szzl-ai.h); an answer for
+ * a flow that has since stopped or changed is dropped by its run number.
+ * docs/usage/ai.org describes it for users.
+ */
+module szzl.ai.flow;
+
+import GLib from gir;
+import szzl.ai.genres as GN;
+import szzl.ai.state as AS;
+import szzl.ai.tune as TU;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.json as J;
+import szzl.core.paths as P;
+import szzl.core.units;
+import szzl.library.queue as Q;
+import szzl.library.scan as SCN;
+import szzl.library.track as TR;
+
+extern include "szzl-ai.h";
+
+/* ---- the C helper (src/c/szzl-ai.h) ---- */
+
+/* ask the model to write a song out; `done` gets ("", plan JSON) or (error, "") */
+compose_job :: str -> str -> str -> own (fn(str, str) -> ()) -> ()
+compose_job(url, key_file, body, done) = inline c (url, key_file, body, done) -> () {
+	szzl_ai_compose(url, key_file, body, done);
+}
+
+/* ask the model to render a plan into `path` with an ID3 `title`; `done` gets "" or the error */
+render_job :: str -> str -> str -> str -> str -> own (fn(str) -> ()) -> ()
+render_job(url, key_file, plan, path, title, done) = inline c (url, key_file, plan, path, title, done) -> () {
+	szzl_ai_render(url, key_file, plan, path, title, done);
+}
+
+/* call off every job in flight */
+cancel_jobs :: () -> ()
+cancel_jobs() = inline c () -> () {
+	szzl_ai_cancel_all();
+}
+
+/* ---- pure pieces ---- */
+
+/* the /lm request: a JSON object */
+pure lm_body :: str -> bool -> i64 -> str -> own str
+lm_body(caption, sung, seconds, language) {
+	var lyrics = "[Instrumental]";
+	if sung {
+		lyrics = "";
+	}
+	/* "pt-BR" is sung in "pt"; an empty language (an empty split) is English */
+	var lang = "en".dup();
+	let parts = language.trim().split("-");
+	if parts.len() > 0 && parts[0].len() > 0 {
+		lang = parts[0].dup();
+	}
+	return "{\"caption\":${J.quote(caption)},\"lyrics\":${J.quote(lyrics)},\"duration\":${seconds},\"vocal_language\":${J.quote(lang)}}";
+}
+
+/* the /synth request for a model without a language model: the caption and length */
+pure synth_body :: str -> i64 -> own str
+synth_body(caption, seconds) = "{\"caption\":${J.quote(caption)},\"duration\":${seconds}}"
+
+/* the tunes of a folder listing (file names, directories end in /) of the kind wanted */
+pure tunes_of :: [str] -> bool -> own [str]
+tunes_of(names, sung) {
+	var out: [str] = [];
+	for n in names {
+		if n.ends_with("/") || !n.lower().ends_with(".mp3") {
+			continue;
+		}
+		if TU.sung_of(n) == sung {
+			out.push(n.dup());
+		}
+	}
+	return out;
+}
+
+/* ---- the App's side ---- */
+
+/* whether this flow's tunes are sung: lyrics on, and a model that can sing */
+pure sung :: A.App -> bool
+sung(app) = app.ai.lyrics && C.get_bool(app.cfg, "ai.lm")
+
+/* where a genre's tunes are kept: ai.folder/<Genre name> */
+folder :: A.App -> GN.Genre -> own str
+folder(app, g) = P.expand_home(C.get(app.cfg, "ai.folder")).path_join(g.name)
+
+/* the genre's earlier tunes of the kind being played, in a new order */
+gather :: A.App -> GN.Genre -> own [str]
+gather(app, g) {
+	if !C.get_bool(app.cfg, "ai.replay") {
+		return [];
+	}
+	let dir = folder(app, g);
+	var paths: [str] = [];
+	for n in tunes_of(SCN.list_dir(dir, ["mp3"]), sung(app)) {
+		paths.push(dir.path_join(n));
+	}
+	return AS.shuffled(paths, GLib.random_int_range(1, 2147483647) as i64);
+}
+
+/* the URIs of the queue, in order */
+pure fn queue_uris(q: Q.Queue) -> own [str] {
+	var out: [str] = [];
+	for t in q.tracks {
+		out.push(t.uri.dup());
+	}
+	return out;
+}
+
+/* the genre in play, if any */
+pure fn genre_of(app: A.App) -> own ?GN.Genre = GN.find(app.ai.genre)
+
+/*
+ * play: start a flow of `id` in place of the queue; "" when it started,
+ * else the problem
+ */
+play :: A.App -> str -> own str
+play(app, id) {
+	match GN.find(id) {
+		some g => {
+			cancel_jobs();
+			let library = gather(app, g);
+			app.ai = AS.started(replace(app.ai, AS.vacant()), g.id, library);
+			A.stop(app);
+			Q.clear(app.queue);
+			A.emit(app, QueueChange);
+			A.notify(app, "ai: ${g.name}, ${kind(sung(app))}");
+			pump(app);
+			return "".dup();
+		}
+		none => return "no genre ${id} (ai.genres lists them)",
+	}
+}
+
+/* stop the flow: nothing more is made or queued; what is queued stays */
+stop :: A.App -> ()
+stop(app) {
+	cancel_jobs();
+	app.ai = AS.started(replace(app.ai, AS.vacant()), "", []);
+	app.dirty = true;
+}
+
+/*
+ * set_lyrics: turn lyrics on or off. The tune playing stays; the flow's
+ * tunes waiting behind it are of the other kind, so they leave the queue
+ * and the flow makes (or finds) new ones from the next tune on.
+ */
+set_lyrics :: A.App -> bool -> ()
+set_lyrics(app, on) {
+	app.ai.lyrics = on;
+	match genre_of(app) {
+		some g => {
+			cancel_jobs();
+			let uris = queue_uris(app.queue);
+			var i = uris.len() - 1;
+			var dropped = 0;
+			while i > app.queue.nav.pos {
+				for a in app.ai.added {
+					if a == uris[i] {
+						Q.remove(app.queue, i);
+						dropped += 1;
+						break;
+					}
+				}
+				i -= 1;
+			}
+			if dropped > 0 {
+				A.emit(app, QueueChange);
+			}
+			let library = gather(app, g);
+			let added = take(app.ai.added);
+			let made = app.ai.made;
+			app.ai = AS.started(replace(app.ai, AS.vacant()), g.id, library);
+			app.ai.added = added;
+			app.ai.made = made;
+		}
+		none => {}
+	}
+	app.dirty = true;
+}
+
+/* one line about the flow, for ai.status */
+pure describe :: A.App -> own str
+describe(app) {
+	match GN.find(app.ai.genre) {
+		some g => {
+			let waiting = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.added);
+			var line = "${g.name}, ${kind(sung(app))}: ${app.ai.made} made, ${waiting} waiting";
+			if app.ai.stage.len() > 0 {
+				line = "${line}, ${app.ai.stage}";
+			}
+			if app.ai.trouble.len() > 0 {
+				line = "${line} (last problem: ${app.ai.trouble})";
+			}
+			return line;
+		}
+		none => return "off".dup(),
+	}
+}
+
+/* a tune could not be made: say so the second time, try again after a pause */
+fn trouble(app: A.App, why: str) {
+	AS.failed(app.ai, why, A.now_us());
+	if app.ai.failures >= 2 {
+		A.warn(app, "ai: ${why} (trying again in a while)");
+	}
+	app.dirty = true;
+}
+
+/* the kind of tunes a flow plays, as said to the user */
+pure fn kind(is_sung: bool) -> own str {
+	if is_sung {
+		return "sung".dup();
+	}
+	return "instrumental".dup();
+}
+
+/* put a tune in the queue as the flow's (`made` by the model, or an earlier one), starting playback when nothing plays */
+fn queue_tune(app: A.App, path: str, title: str, g: GN.Genre, made: bool) {
+	var t = TR.from_location(path);
+	if title.len() > 0 {
+		t.title = title.dup();
+	}
+	t.album = g.name.dup();
+	t.extra["source"] = "ai".dup();
+	let uri = t.uri.dup();
+	A.enqueue(app, t, true);
+	if made {
+		AS.made_one(app.ai, uri);
+	} else {
+		app.ai.added.push(uri);
+	}
+}
+
+/* a free file name in `dir` for this tune */
+fn free_path(dir: str, name: str) -> own str {
+	var path = dir.path_join(name);
+	var n = 2;
+	while file_exists(path) {
+		path = dir.path_join(TU.numbered(name, n));
+		n += 1;
+	}
+	return path;
+}
+
+/* the time as the file name's stamp */
+fn stamp() -> own str {
+	match GLib.DateTime.new_now_local() {
+		some d => return d.format("%Y%m%d-%H%M%S") ?? "00000000-000000".dup(),
+		none => return "00000000-000000".dup(),
+	}
+}
+
+/* render a plan into the genre's folder and queue it */
+fn render(app: A.App, g: GN.Genre, plan: str, bpm: i64, key: str, title: str, is_sung: bool) {
+	app.ai.stage = "rendering".dup();
+	app.dirty = true;
+	let path = free_path(folder(app, g), TU.file_name(stamp(), bpm, key, is_sung));
+	let run = app.ai.run;
+	render_job(C.get(app.cfg, "ai.url"), P.expand_home(C.get(app.cfg, "ai.key_file")), plan, path, title,
+		\[a = app.ref(), r = run, p = path.dup(), t = title.dup()](error) {
+			if a.ai.run != r {
+				return;
+			}
+			if error.len() > 0 {
+				trouble(a, error);
+				return;
+			}
+			match GN.find(a.ai.genre) {
+				some cur => queue_tune(a, p, t, cur, true),
+				none => {}
+			}
+		});
+}
+
+/* the model wrote a song out: check it has words when it should, name it, render it */
+fn composed(app: A.App, error: str, text: str) {
+	if error.len() > 0 {
+		trouble(app, error);
+		return;
+	}
+	match genre_of(app) {
+		some g => {
+			let is_sung = sung(app);
+			match TU.plan_of(text) {
+				ok plan => {
+					/* whether a tune is sung is the model's to decide, so one written without words is written again */
+					if is_sung && TU.sung_lines(plan.lyrics) < 2 {
+						if !AS.wordless(app.ai) {
+							trouble(app, "the model wrote no lyrics");
+						}
+						return;
+					}
+					var title = "".dup();
+					if is_sung {
+						title = TU.hook_of(plan.lyrics);
+					}
+					if title.len() == 0 {
+						title = GN.title(g, GLib.random_int() as i64, GLib.random_int() as i64);
+					}
+					render(app, g, text, plan.bpm, plan.keyscale, title, is_sung);
+				}
+				err e => trouble(app, "the model's plan: ${e.message}"),
+			}
+		}
+		none => {}
+	}
+}
+
+/* make one new tune */
+fn make(app: A.App, g: GN.Genre) {
+	let is_sung = sung(app);
+	let caption = GN.caption(g, GLib.random_int() as i64, GLib.random_int() as i64, is_sung);
+	let seconds = TU.seconds_of(C.get_int(app.cfg, "ai.duration"));
+	if !C.get_bool(app.cfg, "ai.lm") {
+		/* an instrumental-only model: no song to write out first */
+		render(app, g, synth_body(caption, seconds), 0, "", GN.title(g, GLib.random_int() as i64, GLib.random_int() as i64), false);
+		return;
+	}
+	app.ai.stage = "composing".dup();
+	app.dirty = true;
+	let run = app.ai.run;
+	compose_job(C.get(app.cfg, "ai.url"), P.expand_home(C.get(app.cfg, "ai.key_file")),
+		lm_body(caption, is_sung, seconds, C.get(app.cfg, "ai.language")), \[a = app.ref(), r = run](error, text) {
+			if a.ai.run == r {
+				composed(a, error, text);
+			}
+		});
+}
+
+/* keep the flow's tunes coming: called by the frame timer */
+pump :: A.App -> ()
+pump(app) {
+	/* the frame timer calls this many times a second: leave before looking at the queue when nothing can happen */
+	if app.ai.genre.len() == 0 || app.ai.stage.len() > 0 || A.now_us() < app.ai.retry_at {
+		return;
+	}
+	let waiting = AS.upcoming(queue_uris(app.queue), app.queue.nav.pos, app.ai.added);
+	let ahead = C.get_int(app.cfg, "ai.ahead");
+	match AS.step(app.ai, waiting, ahead, A.now_us()) {
+		FromLibrary => {
+			match genre_of(app) {
+				some g => {
+					let path = app.ai.library[0].dup();
+					app.ai.library.remove(0);
+					queue_tune(app, path, "", g, false);
+				}
+				none => {}
+			}
+		}
+		Compose => {
+			match genre_of(app) {
+				some g => make(app, g),
+				none => {}
+			}
+		}
+		Idle => {}
+	}
+}

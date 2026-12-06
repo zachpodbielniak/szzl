@@ -18,6 +18,7 @@ module szzl.core.app;
 import GLib from gir;
 import Gst from gir "Gst-1.0";
 import Soup from gir "Soup-3.0";
+import szzl.ai.state as AS;
 import szzl.config.config as C;
 import szzl.core.commands as CM;
 import szzl.core.events as EV;
@@ -87,6 +88,8 @@ struct App {
 	duration_ms: i64<ms>,
 	/* the process sandbox as main left it (szzl.core.sandbox) */
 	sandbox: own SB.Status,
+	/* the AI flow: endless music made by a local model (szzl.ai.flow) */
+	ai: own AS.AiState,
 }
 
 /* the App @lua functions and signal handlers reach (set once by start) */
@@ -138,11 +141,12 @@ new(cfg) {
 	let vis = C.get(cfg, "ui.visualizer");
 	var scr = SC.new(80, 24);
 	scr.unicode = C.get_bool(cfg, "ui.unicode");
+	let ai_lyrics = C.get_bool(cfg, "ai.lyrics");
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
 		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
 		status = "".dup(), status_error = false, status_until = 0<us>, eq_preset = eqp, vis = vis, visfx = VIS.new(), mpd = MPDC.new(), mpd_next_poll = 0<us>, mpd_tap = none, mpd_tap_retry = 0<us>,
-		position_ms = -1<ms>, duration_ms = 0<ms>, sandbox = SB.off() };
+		position_ms = -1<ms>, duration_ms = 0<ms>, sandbox = SB.off(), ai = AS.new(ai_lyrics) };
 	for p in problems {
 		warn(app, p);
 	}

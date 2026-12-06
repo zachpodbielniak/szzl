@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ai.state: the AI flow's state and its step rule */
+import szzl.ai.state as AS;
+import szzl.core.units;
+
+
+test "a new flow starts clean and counts as a new run" {
+	var s = AS.new(true);
+	s.failures = 3;
+	s.stage = "composing".dup();
+	let t = AS.started(s, "lofi", ["/m/a.mp3".dup()]);
+	assert(t.run == 1);
+	assert(t.genre == "lofi");
+	assert(t.lyrics);
+	assert(t.stage == "" && t.failures == 0);
+	assert(t.library.len() == 1);
+}
+
+test "the flow keeps its tunes ahead, library first, then the model" {
+	var s = AS.started(AS.new(false), "jazz", ["/m/old.mp3".dup()]);
+	assert(AS.step(s, 0, 2, 0<us>) == AS.FromLibrary);
+	assert(AS.step(s, 2, 2, 0<us>) == AS.Idle);
+	s.library = [];
+	assert(AS.step(s, 1, 2, 0<us>) == AS.Compose);
+	s.stage = "composing".dup();
+	assert(AS.step(s, 0, 2, 0<us>) == AS.Idle);
+	let off = AS.new(false);
+	assert(AS.step(off, 0, 2, 0<us>) == AS.Idle);
+}
+
+test "a failure waits a little, then longer, and a made tune clears it" {
+	var s = AS.started(AS.new(false), "jazz", []);
+	AS.failed(s, "no answer", 1000<us>);
+	assert(s.failures == 1);
+	assert(AS.step(s, 0, 2, 1001<us>) == AS.Idle);
+	assert(AS.step(s, 0, 2, 1000<us> + 3<s>.to<us>()) == AS.Compose);
+	AS.failed(s, "no answer", 0<us>);
+	assert(s.retry_at == 30<s>.to<us>());
+	AS.made_one(s, "file:///m/a.mp3");
+	assert(s.failures == 0 && s.trouble == "" && s.made == 1);
+	assert(AS.upcoming(["file:///m/x.mp3".dup(), "file:///m/a.mp3".dup()], 0, s.added) == 1);
+	assert(AS.upcoming(["file:///m/x.mp3".dup(), "file:///m/a.mp3".dup()], 1, s.added) == 0);
+}
+
+test "a song without words is written again a few times" {
+	var s = AS.started(AS.new(true), "jazz", []);
+	var tries = 1;
+	while AS.wordless(s) {
+		tries += 1;
+	}
+	assert(tries == 6);
+}
+
+test "a shuffle keeps every tune" {
+	let xs = ["a".dup(), "b".dup(), "c".dup(), "d".dup()];
+	let ys = AS.shuffled(xs, 42);
+	assert(ys.len() == 4);
+	var seen = 0;
+	for x in xs {
+		for y in ys {
+			if x == y {
+				seen += 1;
+			}
+		}
+	}
+	assert(seen == 4);
+	assert(AS.shuffled([], 7).len() == 0);
+}

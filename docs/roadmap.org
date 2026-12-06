@@ -51,6 +51,7 @@ cliamp (Go) inspired szzl; this table tracks where szzl stands.
 | Lyrics | yes | planned (0.4.0) |
 | MPRIS | yes | yes |
 | MPD control | no | yes (=M= panel and =mpd.*= commands, 0.2.3) |
+| AI music made locally | no | yes (=ai.*= commands: endless genres on a local ACE-Step model through ai-glib, 0.2.14) |
 | IPC / remote control | JSON socket | JSON lines socket, =szzl ctl=, subscribe |
 | Daemon mode | yes | yes |
 | Lua plugins | Lua 5.1, hooks and visualizers, SHA-256 trust | LuaJIT, events, commands, keys, sources, visualizers, http, SHA-256 trust, permissions; also Tallow plugins on a sandboxed VM (0.2.0) |

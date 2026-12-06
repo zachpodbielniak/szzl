@@ -8,7 +8,7 @@
 PROJECT_NAME  := szzl
 VERSION_MAJOR := 0
 VERSION_MINOR := 2
-VERSION_MICRO := 13
+VERSION_MICRO := 14
 VERSION       := $(VERSION_MAJOR).$(VERSION_MINOR).$(VERSION_MICRO)
 # the plugin contract (Lua and Tallow plugins alike); bumped only by an
 # incompatible plugin API change
@@ -107,6 +107,31 @@ YAMLGLIB_DIR := deps/yaml-glib
 YAMLGLIB_GIR := $(GIRDIR)/YamlGlib-1.0.gir
 export TALLOW_GIR_PATH := $(abspath $(GIRDIR))
 
+# ai-glib (the AI layer: local music generation through AiAcestepClient,
+# src/c/szzl-ai.h) is the deps/ai-glib submodule, built into its own
+# build/release as a shared library and linked with an rpath to it: an
+# installed ai-glib-1.0 is used instead when pkg-config finds one at least
+# AIGLIB_MIN with all its own requirements. Its onnxruntime speaker
+# embedder is left out (szzl needs none of ai-glib's voice parts).
+AIGLIB_MIN := 0.18.0
+AIGLIB_DIR := deps/ai-glib
+AIGLIB_OUT := $(abspath $(AIGLIB_DIR))/build/release
+AIGLIB_PC_OK := $(shell pkg-config --atleast-version=$(AIGLIB_MIN) ai-glib-1.0 2>/dev/null && \
+	pkg-config --cflags --libs ai-glib-1.0 >/dev/null 2>&1 && echo yes)
+# the packages ai-glib's headers and library need
+AIGLIB_DEPS := libxml-2.0 libdex-1 gstreamer-app-1.0
+ifeq ($(AIGLIB_PC_OK),yes)
+AIGLIB_INSTALLED := yes
+AIGLIB_LIB :=
+AIGLIB_CFLAGS := $(shell pkg-config --cflags ai-glib-1.0)
+AIGLIB_LIBS := $(shell pkg-config --libs ai-glib-1.0)
+else
+AIGLIB_INSTALLED := no
+AIGLIB_LIB := $(AIGLIB_OUT)/libai-glib-1.0.so
+AIGLIB_CFLAGS := -I$(abspath $(AIGLIB_DIR))/src -I$(AIGLIB_OUT) $(shell pkg-config --cflags $(AIGLIB_DEPS) 2>/dev/null)
+AIGLIB_LIBS := -L$(AIGLIB_OUT) -lai-glib-1.0 -Wl,-rpath,$(AIGLIB_OUT) $(shell pkg-config --libs $(AIGLIB_DEPS) 2>/dev/null)
+endif
+
 TALLOW_FLAGS := -I src
 # DEBUG builds render with -g: #line directives point gdb at the .tlw lines
 ifeq ($(DEBUG),1)
@@ -138,9 +163,9 @@ DEPS_REQUIRED := glib-2.0 gobject-2.0 gio-2.0 gio-unix-2.0 json-glib-1.0 libsoup
 CFLAGS_DEPS  := $(shell pkg-config --cflags $(DEPS_REQUIRED) 2>/dev/null)
 LDFLAGS_DEPS := $(shell pkg-config --libs $(DEPS_REQUIRED) 2>/dev/null)
 
-CFLAGS  := $(CSTD) $(WARNINGS) $(OPT) $(SAN) -Isrc/c $(TALLOW_RT_CFLAGS) $(CFLAGS_DEPS) -DG_LOG_DOMAIN=\"szzl\"
+CFLAGS  := $(CSTD) $(WARNINGS) $(OPT) $(SAN) -Isrc/c $(TALLOW_RT_CFLAGS) $(CFLAGS_DEPS) $(AIGLIB_CFLAGS) -DG_LOG_DOMAIN=\"szzl\"
 LDFLAGS := $(SAN)
-LDLIBS  := $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) -lm
+LDLIBS  := $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) $(AIGLIB_LIBS) -lm
 
 # ── Sources ──────────────────────────────────────────────────────────
 TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/build_info.tlw \
@@ -179,7 +204,7 @@ PLUGIN_API_TLW := data/plugin-api/szzl.tlw
 FEDORA_DEPS_TOOLS    := gcc make pkgconf-pkg-config git gobject-introspection-devel ShellCheck
 FEDORA_DEPS_REQUIRED := glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel \
 	gstreamer1-plugins-base-devel luajit-devel libyaml-devel libffi-devel \
-	gobject-introspection-devel
+	gobject-introspection-devel libxml2-devel libdex-devel
 FEDORA_DEPS_RUNTIME  := gstreamer1-plugins-base gstreamer1-plugins-good \
 	gstreamer1-plugins-bad-free gstreamer1-plugin-libav
 
@@ -193,6 +218,7 @@ show-config:
 	@echo "TALLOW_RT:   $(TALLOW_RT_LIBS) (installed: $(TALLOW_INSTALLED))"
 	@echo "GIR path:    $(TALLOW_GIR_PATH)"
 	@echo "DEPS:        $(DEPS_REQUIRED)"
+	@echo "AI_GLIB:     $(if $(filter yes,$(AIGLIB_INSTALLED)),installed ai-glib-1.0,$(AIGLIB_DIR) (built into $(AIGLIB_OUT)))"
 
 print-deps:
 	@echo "Fedora build tools: $(FEDORA_DEPS_TOOLS)"

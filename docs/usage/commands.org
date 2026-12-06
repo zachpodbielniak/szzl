@@ -85,6 +85,15 @@ queue.add ~/Music/a.flac "https://example.com/live stream"
 | =radio.top= |  | the most voted stations |
 | =radio.favorites= |  | show favourite stations |
 | =radio.favorite= |  | toggle the selected (or playing) station as a favourite |
+** AI music
+Endless music made on this machine by a local model ([[file:ai.org][AI music]]).
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =ai.play= | =<genre>= | endless music in a genre, made by the local music model (replaces the queue) |
+| =ai.stop= |  | stop making tunes (what is queued keeps playing) |
+| =ai.lyrics= | =[on\vert{}off]= | sing the AI tunes with lyrics the model writes: on, off or toggle |
+| =ai.genres= |  | the genres =ai.play= takes |
+| =ai.status= |  | what the AI flow is doing |
 ** Views
 | Command | Arguments | Does |
 |---------+-----------+------|

@@ -1,0 +1,83 @@
+#+title: AI music
+#+description: Endless music in a genre, made on this machine by a local music model (ACE-Step 1.5 on acestep.cpp's ace-server, through ai-glib): setting the model up, the ai.* commands, where tunes are kept and how they are named
+#+authors: Zach Podbielniak
+#+categories: szzl docs usage ai music
+#+created: 2026-12-06T00:00:00-0500
+#+updated: 2026-12-06T00:00:00-0500
+#+version: 0.1.0
+
+* Overview
+Pick a genre and the music never stops. szzl has a local music model make one tune after another, each a little different from the last, and always keeps the next ones ready in the queue behind the one playing (=ai.ahead=, two by default), so a skip never waits for the model. Turn lyrics on and the tunes are sung, with words the model writes in your language (=ai.language=); leave them off for music alone.
+
+Nothing leaves your machine: the model is [[https://github.com/ace-step/ACE-Step-1.5][ACE-Step 1.5]] served by [[https://github.com/ServeurpersoCom/acestep.cpp][acestep.cpp]]'s =ace-server= (a C++/GGML port that runs on a CPU, Vulkan, CUDA or Metal), and szzl talks to it through [[https://gitlab.com/zachpodbielniak/ai-glib][ai-glib]]'s =AiAcestepClient= (the =deps/ai-glib= submodule). The idea and the genres come from [[https://github.com/omacom/flowtunes][Flowtunes]], which does the same on Omarchy; its tunes and szzl's share a naming scheme, so a folder of either plays in both.
+
+#+begin_src text
+:ai.play deephouse      endless deep house, made as it plays
+:ai.lyrics on           from the next tune on, sung
+:ai.status              Deep House, sung: 3 made, 2 waiting, composing
+:ai.stop                nothing more is made; the queue plays on
+#+end_src
+
+* Setting up the model
+szzl does not install or start the model: build =ace-server= and fetch its model files as acestep.cpp's README says, run it yourself (a podman quadlet or a systemd user unit suits it) and point =ai.url= at it. It listens on =127.0.0.1:8080= by default (=--host=, =--port=); =curl http://127.0.0.1:8080/props= answers when it is up. Then, in =~/.config/szzl/config.yaml=:
+#+begin_src yaml
+ai:
+  url: http://127.0.0.1:8080
+  key_file: ""          # a file with a bearer key, when the server asks for one
+  folder: ~/Music
+  lyrics: false
+  language: en
+#+end_src
+An =ace-server= started without the language model (=--lm=) can only render instrumentals from a description: set =ai.lm: false=. Every key is in the [[file:../configuration/reference.org::#ai][configuration reference]].
+
+* Genres
+=ai.genres= lists them; =ai.play= takes the id or the name, in any case (=ai.play "deep house"=).
+| Id | Name |
+|----+------|
+| =lofi= | Lo-fi |
+| =ambient= | Ambient |
+| =synthwave= | Synthwave |
+| =deephouse= | Deep House |
+| =techno= | Techno |
+| =dnb= | Drum & Bass |
+| =jazz= | Jazz |
+| =classical= | Classical |
+| =downtempo= | Downtempo |
+| =postrock= | Post-Rock |
+| =acoustic= | Acoustic |
+| =cinematic= | Cinematic |
+Each tune is described to the model as the genre's sound (or, sung, its kind of song) and two of nine details picked at random ("jazzy Rhodes piano chords", "rainy evening mood"), so no two are alike.
+
+* Commands
+| Command | Arguments | Does |
+|---------+-----------+------|
+| =ai.play= | =<genre>= | start a flow of the genre in place of the queue |
+| =ai.stop= |  | stop making tunes; what is queued keeps playing |
+| =ai.lyrics= | =[on\vert{}off]= | sung tunes or instrumentals from the next tune on: the flow's tunes waiting in the queue give way (toggles without an argument) |
+| =ai.genres= |  | the genre ids |
+| =ai.status= |  | the genre, how many tunes were made and wait, what the model is doing, the last problem |
+They are ordinary commands ([[file:commands.org][Commands]]): bind one to a key (=keys: { F5: "ai.play lofi" }=), run it from the =:= palette, =szzl ctl ai.play jazz=, the socket or a plugin.
+
+* How a flow plays
+1. =ai.play= stops playback, clears the queue and starts the flow.
+2. The genre's earlier tunes play first, in a new order every time (=ai.replay=): the MP3s in its folder of the kind being played, sung or instrumental, your own included.
+3. When they run out, the model makes new ones. A tune is made in two jobs: /compose/, where the model's language model writes the song out (its tempo, key, lyrics and notes), and /render/, where the notes become an MP3. Asked for a sung tune the model sometimes writes no words; it is asked again, up to six times.
+4. Each new tune is saved and appended to the queue; when nothing was playing (the first tune, or the music ran out) it starts playing.
+5. A tune that cannot be made (the server is down, the job failed) is tried again after 3 seconds, then every 30 seconds; from the second failure in a row the status line says why. =ai.status= keeps the last problem.
+=ai.stop=, another =ai.play= and =ai.lyrics= call off the job in flight (the server's job is cancelled too). Your queue rules still hold: shuffle, repeat and play-next work on the flow's tunes like any others.
+
+* Where tunes are kept
+In a folder per genre under =ai.folder=: =~/Music/Deep House/=. A tune's file is named for when it was made, then its tempo and key when the model said them, and ends in =-instrumental= when nobody sings in it:
+#+begin_src text
+~/Music/Deep House/20261206-201500-122bpm-F-minor.mp3
+~/Music/Lo-fi/20261206-203000-84bpm-C-major-instrumental.mp3
+#+end_src
+A second tune made in the same second gets =_2=. Its ID3 title is its hook, the line it sings most, or for an instrumental two words of its genre ("Dusty Notebook", "Neon Boulevard"); szzl shows it once the file plays. A file without =-instrumental= at its end counts as sung, whoever made it.
+
+* Troubleshooting
+- =ai: cannot reach http://127.0.0.1:8080= :: =ace-server= is not running, or listens elsewhere: check =ai.url= (=curl http://127.0.0.1:8080/props= answers when it is up).
+- 401 from the server :: it wants a key: put it in a file and set =ai.key_file=.
+- Permission denied saving a tune :: =ai.folder= is outside the places the sandbox lets szzl write ([[file:../development/capabilities.org][capabilities]]); keep it under your home.
+- Sung tunes come out instrumental :: =ai.lm= is false, or the server runs without its language model.
+
+Back to [[file:00_index.org][Usage]].

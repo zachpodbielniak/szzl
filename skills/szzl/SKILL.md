@@ -43,6 +43,7 @@ szzl commands                       # every built-in command with arguments and 
 szzl subscribe track.change track.title   # JSON event lines until the player exits
 szzl ctl mpd.toggle                 # MPD remote control: mpd.next/prev/stop/volume +5/seek +10/random/add URI
 szzl ctl mpd.status                 # MPD's status and song as JSON (mpd.host/port or $MPD_HOST)
+szzl ctl ai.play lofi               # endless AI music made by a local ace-server (ai.url); ai.lyrics on, ai.status, ai.stop, ai.genres
 ```
 Replies are `{"ok": true, "result": "..."}` or `{"ok": false, "error": "..."}`. Raw protocol: one JSON object per line on `$XDG_RUNTIME_DIR/szzl.sock` (`{"cmd": NAME, "args": [...]}`, `{"status": true}`, `{"commands": true}`, `{"subscribe": [...]}`). Media keys and `playerctl` work through MPRIS (`org.mpris.MediaPlayer2.szzl`).
 

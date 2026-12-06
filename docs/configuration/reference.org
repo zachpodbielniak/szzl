@@ -680,6 +680,129 @@ mpd:
   volume_step: 2
 #+end_src
 
+* ai: local AI music
+:PROPERTIES:
+:CUSTOM_ID: ai
+:END:
+The local music model and the tunes it makes ([[file:../usage/ai.org][AI music]]).
+
+*** ai.url
+- Type :: =str=
+- Default :: =http://127.0.0.1:8080=
+- Values :: a URL
+- Since :: 0.2.14
+
+The local music model's server: acestep.cpp's =ace-server= running ACE-Step 1.5. A trailing =/v1= (the OpenAI base a local-AI engine advertises) is ignored.
+
+#+begin_src yaml
+ai:
+  url: http://127.0.0.1:8085
+#+end_src
+
+*** ai.key_file
+- Type :: =str=
+- Default :: empty
+- Values :: a path (=~= is your home)
+- Since :: 0.2.14
+
+A file holding the server's bearer key, sent as =Authorization: Bearer=. Empty: no key. The key is read for each job and never logged.
+
+#+begin_src yaml
+ai:
+  key_file: ~/.config/szzl/ace.key
+#+end_src
+
+*** ai.folder
+- Type :: =str=
+- Default :: =~/Music=
+- Values :: a directory (=~= is your home)
+- Since :: 0.2.14
+
+Where made tunes are kept, in a folder per genre (=~/Music/Deep House=). With the sandbox on it must be somewhere szzl may write ([[file:../development/capabilities.org][capabilities]]): your home, =/tmp=, =/media=, =/mnt= or =/run/media=.
+
+#+begin_src yaml
+ai:
+  folder: ~/Music/szzl
+#+end_src
+
+*** ai.duration
+- Type :: =int=
+- Default :: =180=
+- Values :: an integer, 10 to 600
+- Since :: 0.2.14
+
+A tune's length in seconds. Longer tunes mean fewer breaks between them and less of the model's time per minute of music.
+
+#+begin_src yaml
+ai:
+  duration: 240
+#+end_src
+
+*** ai.ahead
+- Type :: =int=
+- Default :: =2=
+- Values :: an integer
+- Since :: 0.2.14
+
+How many of the flow's tunes wait in the queue behind the one playing, so a skip never waits for the model.
+
+#+begin_src yaml
+ai:
+  ahead: 3
+#+end_src
+
+*** ai.lyrics
+- Type :: =bool=
+- Default :: =false=
+- Values :: =true=, =false=
+- Since :: 0.2.14
+
+Sing the tunes, with lyrics the model writes in =ai.language=. =ai.lyrics= toggles it while szzl runs.
+
+#+begin_src yaml
+ai:
+  lyrics: true
+#+end_src
+
+*** ai.language
+- Type :: =str=
+- Default :: =en=
+- Values :: a language code (=en=, =de=, =pt-BR=, ...)
+- Since :: 0.2.14
+
+The language the lyrics are written and sung in; a regional code is sung in its base language (=pt-BR= in =pt=).
+
+#+begin_src yaml
+ai:
+  language: de
+#+end_src
+
+*** ai.lm
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true=, =false=
+- Since :: 0.2.14
+
+Whether the model writes each song out first with ACE-Step's language model (its tempo, key, lyrics and notes). =false= for an instrumental-only model: tunes are rendered straight from the genre's description and are never sung.
+
+#+begin_src yaml
+ai:
+  lm: false
+#+end_src
+
+*** ai.replay
+- Type :: =bool=
+- Default :: =true=
+- Values :: =true=, =false=
+- Since :: 0.2.14
+
+Play a genre's earlier tunes from its folder, in a new order every time, before making new ones; any MP3 of your own in the folder plays along.
+
+#+begin_src yaml
+ai:
+  replay: false
+#+end_src
+
 * plugins: Lua and Tallow plugins
 :PROPERTIES:
 :CUSTOM_ID: plugins

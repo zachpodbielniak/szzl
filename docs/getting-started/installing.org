@@ -7,7 +7,7 @@
 #+version: 0.2.0
 
 * Overview
-szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.33.1 or newer (built with libtallow-suet), and the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
+szzl is built from Tallow sources with GNU make: =tallow render= turns =src/= into one C file and gcc compiles it against libtallow-rt and the GObject libraries. You need the packages below, a tallow of version 0.33.1 or newer (built with libtallow-suet), the =deps/yaml-glib= submodule (used only to generate the YamlGlib GIR; szzl links the system yaml-glib) and the =deps/ai-glib= submodule (with its own submodules: szzl builds its shared library and links it, unless an installed =ai-glib-1.0= of at least 0.18.0 is found; it carries the local AI music, [[file:../usage/ai.org][AI music]]). =make check-deps= tells you what is missing and =make print-deps= prints the package lists.
 
 * Fedora packages
 These are exactly the lists in =config.mk= (=FEDORA_DEPS_*=). On an image-based system (Silverblue, Immutablue) add them to the image build rather than installing on the host.
@@ -16,11 +16,11 @@ These are exactly the lists in =config.mk= (=FEDORA_DEPS_*=). On an image-based 
 #+begin_src sh
 gcc make pkgconf-pkg-config git gobject-introspection-devel ShellCheck
 #+end_src
-=gobject-introspection-devel= provides =g-ir-scanner=, which builds =YamlGlib-1.0.gir= from the submodule.
+=gobject-introspection-devel= provides =g-ir-scanner=, which builds =YamlGlib-1.0.gir= from the submodule. =libxml2-devel= and =libdex-devel= are for ai-glib (=gstreamer1-plugins-base-devel= gives it =gstreamer-app-1.0=). The music model itself (acestep.cpp's =ace-server=) is not a build dependency: szzl reaches it over HTTP when you ask for AI music.
 
 ** Libraries
 #+begin_src sh
-glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel gstreamer1-plugins-base-devel luajit-devel libyaml-devel libffi-devel gobject-introspection-devel
+glib2-devel json-glib-devel libsoup3-devel gstreamer1-devel gstreamer1-plugins-base-devel luajit-devel libyaml-devel libffi-devel gobject-introspection-devel libxml2-devel libdex-devel
 #+end_src
 =libffi-devel= and =gobject-introspection-devel= (libgirepository) are what tallow needs to build libtallow-suet, the VM Tallow plugins run on; without libffi tallow skips libtallow-suet and szzl does not link.
 =yaml-glib-1.0= itself is not a Fedora package: install it from [[https://gitlab.com/copyleft-games/yaml-glib][yaml-glib]] (=pkg-config yaml-glib-1.0= must succeed).
@@ -51,7 +51,7 @@ When tallow is not installed (=pkg-config tallow-rt-1.0 tallow-suet-1.0= fails),
 #+begin_src sh
 git clone --recurse-submodules https://git.podbielniak.com/zachpodbielniak/szzl
 cd szzl
-git submodule update --init       # if cloned without --recurse-submodules
+git submodule update --init --recursive   # if cloned without --recurse-submodules
 make check-deps
 make -j8                           # build/release/szzl
 make tests                         # the hermetic test suite

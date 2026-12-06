@@ -10,6 +10,8 @@
  */
 module szzl.core.builtin;
 
+import szzl.ai.flow as AIF;
+import szzl.ai.genres as GN;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.commands as CM;
@@ -320,6 +322,36 @@ register(app) {
 		let n = VW.add_location(a, rest(args), true);
 		return "${n}";
 	});
+
+	/* ---- AI music (szzl.ai.flow, docs/usage/ai.org) ---- */
+	add(app, "ai.play", "<genre>", "endless music in a genre, made by the local music model (replaces the queue)", \(a, args) {
+		let id = rest(args);
+		if id.len() == 0 {
+			return "error: ai.play needs a genre (ai.genres lists them)".dup();
+		}
+		let problem = AIF.play(a, id);
+		if problem.len() > 0 {
+			return "error: ${problem}";
+		}
+		return a.ai.genre.dup();
+	});
+	add(app, "ai.stop", "", "stop making tunes (what is queued keeps playing)", \(a, args) {
+		AIF.stop(a);
+		A.notify(a, "ai: stopped");
+		return "off".dup();
+	});
+	add(app, "ai.lyrics", "[on|off]", "sing the AI tunes with lyrics the model writes: on, off or toggle", \(a, args) {
+		let on = switch_arg(args, a.ai.lyrics);
+		AIF.set_lyrics(a, on);
+		if on && !C.get_bool(a.cfg, "ai.lm") {
+			A.notify(a, "ai: lyrics on, but ai.lm is false: the model cannot sing");
+		} else {
+			A.notify(a, "ai: lyrics ${match on { true => "on", false => "off" }}");
+		}
+		return match on { true => "on".dup(), false => "off".dup() };
+	});
+	add(app, "ai.genres", "", "the genres ai.play takes", \(a, args) -> GN.ids().join(" "));
+	add(app, "ai.status", "", "what the AI flow is doing", \(a, args) -> AIF.describe(a));
 
 	/* ---- radio ---- */
 	add(app, "radio.search", "<name>", "search Radio Browser by station name", \(a, args) {
