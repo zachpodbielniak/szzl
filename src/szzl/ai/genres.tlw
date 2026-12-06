@@ -1,0 +1,184 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ai.genres - the genres an AI flow plays, and how a tune of one is
+ * described to the music model and named.
+ *
+ * Each genre has two descriptions (how it sounds as an instrumental, and
+ * as a sung song), nine "turns" (a detail that makes one tune differ from
+ * the last: two are picked for each tune) and the moods and things a
+ * tune nobody sings in is named from ("Dusty Notebook", "Neon
+ * Boulevard"). The descriptions, turns and names come from Flowtunes
+ * (https://github.com/omacom/flowtunes, MIT), which made this kind of
+ * endless local music first.
+ *
+ * Everything here is pure: the random picks are the caller's (the flow
+ * draws them from GLib's generator and passes the numbers in).
+ */
+module szzl.ai.genres;
+
+struct Genre {
+	/* the name commands take: lofi, deephouse, dnb, ... */
+	id: own str,
+	/* the name shown and the music folder's name: "Deep House" */
+	name: own str,
+	/* how it sounds, for an instrumental */
+	sound: own str,
+	/* how it sounds as a sung song */
+	song: own str,
+	turns: own [str],
+	moods: own [str],
+	things: own [str],
+}
+
+pure fn g(id: str, name: str, sound: str, song: str, turns: [str], moods: [str], things: [str]) -> own Genre {
+	var t: [str] = [];
+	for x in turns {
+		t.push(x.dup());
+	}
+	var m: [str] = [];
+	for x in moods {
+		m.push(x.dup());
+	}
+	var th: [str] = [];
+	for x in things {
+		th.push(x.dup());
+	}
+	return Genre { id = id.dup(), name = name.dup(), sound = sound.dup(), song = song.dup(), turns = t, moods = m, things = th };
+}
+
+/* every genre, in the order `ai.genres` lists them */
+pure all :: () -> own [Genre]
+all() {
+	var gs: [Genre] = [];
+	gs.push(g("lofi", "Lo-fi", "lo-fi hip hop, mellow, dusty drums, warm bass, relaxed and nostalgic",
+		"lo-fi hip hop song, soft laid-back vocals, mellow sung hooks, dusty drums, warm keys",
+		["jazzy Rhodes piano chords", "soft vinyl crackle", "muted guitar licks", "rainy evening mood", "tape-warped piano melody",
+			"sleepy saxophone phrases", "slow head-nodding swing", "gentle vibraphone", "late night study session"],
+		["Dusty", "Sleepy", "Rainy", "Faded", "Mellow", "Hazy", "Quiet", "Lazy", "Cozy", "Worn"],
+		["Notebook", "Window", "Cassette", "Sunday", "Balcony", "Streetlight", "Teacup", "Library", "Bus Stop", "Sweater"]));
+	gs.push(g("ambient", "Ambient", "ambient, slow evolving pads, spacious reverb, calm and weightless, no drums",
+		"ambient dream pop song, ethereal airy vocals, slow sung melody, spacious pads",
+		["soft piano notes drifting in", "deep sub drone", "shimmering glassy textures", "distant choir-like synths", "warm analog tape hiss",
+			"gentle field recordings of wind", "slow swelling strings", "granular sparkles", "wide oceanic atmosphere"],
+		["Drifting", "Weightless", "Pale", "Distant", "Still", "Endless", "Silver", "Slow", "Hollow", "Soft"],
+		["Horizon", "Tide", "Fog", "Glacier", "Orbit", "Meadow", "Echo", "Snowfall", "Lantern", "Cloud"]));
+	gs.push(g("synthwave", "Synthwave", "synthwave, retro 80s analog synths, driving bassline, gated reverb drums, neon night drive",
+		"synthwave pop song, 80s style lead vocals, catchy sung chorus, analog synths",
+		["soaring lead synth melody", "arpeggiated sequences", "dreamy pads", "punchy tom fills", "outrun energy", "melancholic chords",
+			"bright polysynth stabs", "slow cruising tempo", "cinematic intro"],
+		["Neon", "Chrome", "Midnight", "Electric", "Velvet", "Burning", "Endless", "Laser", "Crimson", "Lost"],
+		["Boulevard", "Skyline", "Highway", "Arcade", "Sunset", "Coastline", "Palm", "Mirage", "Motel", "Overdrive"]));
+	gs.push(g("deephouse", "Deep House", "deep house, four on the floor, warm sub bass, smooth chords, steady groove, hypnotic",
+		"deep house song, soulful vocals, smooth sung hook, warm bass, four on the floor",
+		["jazzy electric piano stabs", "shuffling hi-hats", "soulful pad swells", "rolling organ bass", "airy plucks", "late night club mood",
+			"sunset rooftop mood", "filtered chord loops", "crisp claps"],
+		["Velvet", "Golden", "Warm", "Late", "Smooth", "Soulful", "Hidden", "Amber", "Slow", "Liquid"],
+		["Rooftop", "Lounge", "Harbor", "Afterglow", "Balcony", "Embrace", "Avenue", "Tide", "Terrace", "Fever"]));
+	gs.push(g("techno", "Techno", "techno, driving four on the floor kick, hypnotic and relentless, dark warehouse energy",
+		"techno track with vocals, hypnotic spoken and sung lines, driving kick, dark synths",
+		["acid bassline", "rumbling low end", "metallic percussion", "dubby chord stabs", "rising filter sweeps", "minimal and stripped back",
+			"pulsing modular sequences", "industrial textures", "melodic synth arpeggios"],
+		["Concrete", "Iron", "Black", "Static", "Hollow", "Steel", "Cold", "Endless", "Pulse", "Dark"],
+		["Warehouse", "Tunnel", "Engine", "Signal", "Grid", "Machine", "Bunker", "Circuit", "Factory", "Current"]));
+	gs.push(g("dnb", "Drum & Bass", "liquid drum and bass, fast rolling breakbeats, deep sub bass, smooth and uplifting",
+		"liquid drum and bass song, soaring female vocals, sung chorus, fast breakbeat, deep sub bass",
+		["lush piano chords", "atmospheric pads", "jazzy Rhodes", "crisp snare rolls", "warm reese bass", "soulful strings",
+			"sparkling arpeggios", "dreamy intro", "energetic drop"],
+		["Liquid", "Rolling", "Bright", "Rushing", "Electric", "Weightless", "Golden", "Racing", "Shining", "Open"],
+		["River", "Skyline", "Rain", "Pulse", "Horizon", "Momentum", "Daylight", "Current", "Flight", "Lights"]));
+	gs.push(g("jazz", "Jazz", "smooth jazz, small combo, brushed drums, upright bass, relaxed swing, intimate club",
+		"vocal jazz song, smooth crooning singer, swing rhythm, piano trio",
+		["warm piano trio", "mellow tenor saxophone lead", "muted trumpet melody", "clean hollow-body guitar", "walking bassline",
+			"late night ballad tempo", "light bossa nova rhythm", "vibraphone solo", "cool modal harmony"],
+		["Blue", "Smoky", "Late", "Velvet", "Mellow", "Cool", "Quiet", "Lonely", "Midnight", "Easy"],
+		["Corner", "Martini", "Alley", "Room", "Avenue", "Hour", "Lounge", "Rain", "Waltz", "Cigarette"]));
+	gs.push(g("classical", "Classical", "classical, expressive and elegant, concert hall acoustics, flowing melody",
+		"classical art song, operatic soprano singing, piano accompaniment, expressive and elegant",
+		["solo piano", "string quartet", "gentle cello lead", "baroque counterpoint", "romantic era harmony", "soft woodwinds",
+			"minimalist repeating patterns", "harp arpeggios", "chamber orchestra"],
+		["Silent", "Gentle", "Autumn", "Pale", "Graceful", "Distant", "Tender", "Winter", "Morning", "Old"],
+		["Garden", "Fountain", "Prelude", "Cathedral", "Promenade", "Letter", "River", "Portrait", "Etude", "Ballroom"]));
+	gs.push(g("downtempo", "Downtempo", "downtempo, laid-back electronic groove, deep bass, organic textures, warm and unhurried",
+		"trip hop song, smoky intimate vocals, sung verses, laid-back groove, deep bass",
+		["trip hop drum break", "dubby echoes", "sitar-like plucks", "smoky electric piano", "hand percussion", "hazy pads",
+			"soft flute melody", "slow rolling bassline", "sunset beach mood"],
+		["Smoky", "Sunlit", "Slow", "Hazy", "Drifting", "Warm", "Low", "Golden", "Faded", "Coastal"],
+		["Bazaar", "Shoreline", "Caravan", "Veranda", "Lagoon", "Dusk", "Courtyard", "Breeze", "Market", "Haze"]));
+	gs.push(g("postrock", "Post-Rock", "post-rock, clean delayed electric guitars, slow build, wide and cinematic, emotional",
+		"post-rock song with vocals, emotional sung verses, delayed guitars, slow build",
+		["tremolo-picked guitar crescendo", "soft piano opening", "swelling strings", "steady driving drums", "shimmering reverb",
+			"quiet reflective passage", "soaring climax", "warm bass guitar", "glockenspiel accents"],
+		["Burning", "Quiet", "Broken", "Endless", "Rising", "Hollow", "Distant", "Last", "Fading", "Open"],
+		["Lighthouse", "Valley", "Bridge", "Signal", "Sky", "Field", "Winter", "Ocean", "Summit", "Coast"]));
+	gs.push(g("acoustic", "Acoustic", "acoustic, fingerstyle guitar, warm and intimate, natural room sound, gentle and bright",
+		"acoustic folk song, warm singer-songwriter vocals, strummed acoustic guitar, intimate",
+		["folk picking patterns", "soft upright bass", "light hand percussion", "mandolin accents", "open tuning harmonics",
+			"slow campfire mood", "sunny morning mood", "nylon string guitar", "gentle piano accompaniment"],
+		["Sunny", "Little", "Simple", "Golden", "Wooden", "Lazy", "Early", "Gentle", "Homeward", "Wild"],
+		["Porch", "Orchard", "Road", "Kitchen", "River", "Morning", "Cabin", "Harvest", "Meadow", "Trail"]));
+	gs.push(g("cinematic", "Cinematic", "cinematic orchestral score, sweeping and atmospheric, slow building, epic yet calm",
+		"cinematic orchestral song, powerful soaring vocals, choir, sweeping strings, epic",
+		["soaring strings", "deep brass swells", "delicate piano motif", "pulsing ostinato", "ethereal pads", "distant taiko drums",
+			"hopeful major key", "mysterious minor key", "wide open landscape mood"],
+		["Rising", "Silent", "Ancient", "Endless", "Fallen", "Hidden", "Eternal", "Distant", "Shattered", "Northern"],
+		["Kingdom", "Horizon", "Voyage", "Empire", "Frontier", "Citadel", "Ocean", "Legacy", "Expanse", "Dawn"]));
+	return gs;
+}
+
+/* a copy of a genre */
+pure copy :: Genre -> own Genre
+copy(x) = g(x.id, x.name, x.sound, x.song, x.turns, x.moods, x.things)
+
+/* the ids of every genre */
+pure ids :: () -> own [str]
+ids() {
+	var out: [str] = [];
+	for x in all() {
+		out.push(x.id.dup());
+	}
+	return out;
+}
+
+/* the genre of an id, or of a display name ("Deep House"), any case */
+pure find :: str -> own ?Genre
+find(id) {
+	let want = id.lower().trim();
+	for x in all() {
+		if x.id == want || x.name.lower() == want {
+			return some copy(x);
+		}
+	}
+	return none;
+}
+
+/* n reduced into 0..len-1 for any n (a random draw may be negative) */
+pure fn pick(n: i64, len: i64) -> i64
+	requires len > 0
+	ensures result >= 0 && result < len
+{
+	let r = n % len;
+	if r < 0 {
+		return r + len;
+	}
+	return r;
+}
+
+/*
+ * caption: what the model is asked for: the genre's sound (sung or not)
+ * and two different turns, picked by the draws `a` and `b`
+ */
+pure caption :: Genre -> i64 -> i64 -> bool -> own str
+caption(x, a, b, sung) {
+	let n = x.turns.len();
+	let first = pick(a, n);
+	/* any turn but the first one again */
+	let second = (first + 1 + pick(b, n - 1)) % n;
+	if sung {
+		return "${x.song}, ${x.turns[first]}, ${x.turns[second]}";
+	}
+	return "${x.sound}, ${x.turns[first]}, ${x.turns[second]}, instrumental";
+}
+
+/* a name of two words of the genre ("Neon Boulevard"), picked by the draws `a` and `b` */
+pure title :: Genre -> i64 -> i64 -> own str
+title(x, a, b) = "${x.moods[pick(a, x.moods.len())]} ${x.things[pick(b, x.things.len())]}"

@@ -23,12 +23,12 @@ The set is deliberately as wide as real use needs and no wider. It does not make
 | Capability | Needed by |
 |------------+-----------|
 | =fs.read("/")= | music, playlists and themes can be anywhere you point szzl at (=queue.add /srv/music=, =/mnt/nas=); GStreamer's plugins and registry, GLib, TLS certificates, LuaJIT modules; plugins with =io= |
-| =fs("~")= | the configuration, data and state directories (config, favourites, trust, the log), the GStreamer registry cache (=~/.cache/gstreamer-1.0=), PulseAudio/PipeWire client files, playlists saved with =queue.save=, plugins with =io= |
+| =fs("~")= | the configuration, data and state directories (config, favourites, trust, the log), the AI tunes in =ai.folder= (=~/Music= by default), the GStreamer registry cache (=~/.cache/gstreamer-1.0=), PulseAudio/PipeWire client files, playlists saved with =queue.save=, plugins with =io= |
 | =fs("/tmp")= | temporary files of GStreamer, Lua plugins (=os.tmpname=), playlists saved there |
 | =fs("/run/user")= | =$XDG_RUNTIME_DIR=: creating and removing the control socket (=szzl.sock=); D-Bus and the audio server live there too |
 | =fs("/run/media")=, =fs("/media")=, =fs("/mnt")= | removable and network drives: saving playlists next to the music |
 | =fs("/dev")= | ALSA devices (=/dev/snd=) when the sink is =alsasink=, =/dev/shm= |
-| =net= | Radio Browser (HTTPS), internet radio streams on any host and port (Icecast and SHOUTcast servers use 8000, 8080, ...), DNS; plugins with =net= (=szzl.http_get=). The control socket, D-Bus and the audio server are Unix sockets, which need no =net= |
+| =net= | Radio Browser (HTTPS), internet radio streams on any host and port (Icecast and SHOUTcast servers use 8000, 8080, ...), DNS, the local music model's server (=ai.url=); plugins with =net= (=szzl.http_get=). The control socket, D-Bus and the audio server are Unix sockets, which need no =net= |
 | =exec= | GStreamer's =gst-plugin-scanner= (run when the plugin registry is out of date), plugins with the =exec= permission (=os.execute=, =io.popen=), D-Bus autolaunch |
 | =env= | =XDG_*= directories, =SZZL_*= overrides, =HOME= (checked at compile time only) |
 | =ffi= | the =inline c= blocks and =src/c= helpers (=szzl-suet.h=: libtallow-suet), GStreamer (an unmapped GIR namespace), the Lua plugin host (checked at compile time only) |

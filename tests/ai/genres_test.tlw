@@ -1,0 +1,52 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ai.genres: the genres: lookup, captions and names */
+import szzl.ai.genres as GN;
+
+
+/* a genre the tests know exists */
+fn must(id: str) -> own GN.Genre {
+	match GN.find(id) {
+		some x => return GN.copy(x),
+		none => panic("no genre ${id}"),
+	}
+}
+
+test "every genre has turns, moods and things to pick from" {
+	let gs = GN.all();
+	assert(gs.len() == 12);
+	for x in gs {
+		assert(x.turns.len() >= 2);
+		assert(x.moods.len() > 0 && x.things.len() > 0);
+	}
+}
+
+test "find takes the id or the shown name in any case" {
+	assert(must("deephouse").name == "Deep House");
+	assert(must("Deep House").id == "deephouse");
+	assert(must(" DNB ").id == "dnb");
+	match GN.find("polka") {
+		some _ => assert(false),
+		none => {}
+	}
+}
+
+test "a caption has two different turns and says instrumental when nobody sings" {
+	let x = must("lofi");
+	for a in 0..30 {
+		for b in -5..12 {
+			let c = GN.caption(x, a, b, false);
+			assert(c.ends_with(", instrumental"));
+			let parts = c.split(", ");
+			let n = parts.len();
+			assert(parts[n - 3] != parts[n - 2]);
+		}
+	}
+	assert(GN.caption(x, 3, 4, true).starts_with(x.song));
+	assert(!GN.caption(x, 3, 4, true).contains("instrumental"));
+}
+
+test "a title is a mood and a thing" {
+	let x = must("synthwave");
+	assert(GN.title(x, 0, 0) == "Neon Boulevard");
+	assert(GN.title(x, -1, 11) == "Lost Skyline");
+}

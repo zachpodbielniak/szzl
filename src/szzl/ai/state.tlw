@@ -1,0 +1,160 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ai.state - an AI flow's state and its rules, all pure.
+ *
+ * A flow is an endless run of tunes in one genre (szzl.ai.flow drives
+ * it). While one is on, szzl keeps `ai.ahead` of its tunes waiting in the
+ * queue behind the one playing, so a skip never waits for the model:
+ * first the genre's tunes from before (from its folder, in a new order
+ * every time), then new ones the model makes. A tune that cannot be made
+ * is tried again after a short pause, then after a long one.
+ */
+module szzl.ai.state;
+
+import szzl.core.units;
+
+/* what the flow does next */
+type Step = Idle
+	| FromLibrary
+	| Compose;
+
+struct AiState {
+	/* the genre's id; "" when no flow is on */
+	genre: own str,
+	/* tunes are sung (with lyrics the model writes) or only played */
+	lyrics: bool,
+	/* which flow this is: answers for an earlier one are dropped */
+	run: i64,
+	/* a tune is being made: "composing", "rendering", or "" */
+	stage: own str,
+	/* the URIs this flow put in the queue */
+	added: own [str],
+	/* the genre's earlier tunes not queued yet, in the order they play */
+	library: own [str],
+	/* tunes that could not be made in a row, and why the last one could not */
+	failures: i64,
+	trouble: own str,
+	/* times in a row the model wrote no words when asked for some */
+	unsung: i64,
+	/* nothing is tried before this (monotonic us) */
+	retry_at: i64<us>,
+	/* tunes the model made in this flow */
+	made: i64,
+}
+
+/* the pause before trying a failed tune again: short once, then long */
+let RETRY_SOON = 3<s>;
+let RETRY_LATER = 30<s>;
+/* how often a song written without words is written again before giving up */
+let LYRICS_TRIES = 6;
+
+/* no flow */
+pure new :: bool -> own AiState
+new(lyrics) = AiState { genre = "".dup(), lyrics = lyrics, run = 0, stage = "".dup(), added = [], library = [], failures = 0,
+	trouble = "".dup(), unsung = 0, retry_at = 0<us>, made = 0 }
+
+/* a placeholder to move the state out of the App with replace() */
+pure vacant :: () -> own AiState
+vacant() = new(false)
+
+/* a new flow of `genre` (or none for ""), its earlier tunes to play first */
+pure started :: own AiState -> str -> own [str] -> own AiState
+	ensures result.run == old(s.run) + 1
+	ensures result.stage == "" && result.failures == 0
+started(s, genre, library) = AiState { genre = genre.dup(), lyrics = s.lyrics, run = s.run + 1, stage = "".dup(), added = [],
+	library = library, failures = 0, trouble = "".dup(), unsung = 0, retry_at = 0<us>, made = 0 }
+
+/* the flow's tunes waiting behind position `pos` of a queue of `uris` */
+pure upcoming :: [str] -> i64 -> [str] -> i64
+	ensures result >= 0 && result <= uris.len()
+upcoming(uris, pos, added) {
+	var n = 0;
+	for i, u in uris {
+		if i <= pos {
+			continue;
+		}
+		for a in added {
+			if a == u {
+				n += 1;
+				break;
+			}
+		}
+	}
+	return n;
+}
+
+/* what the flow does now, with `waiting` of its tunes queued, wanting `ahead`, at `now` */
+pure step :: AiState -> i64 -> i64 -> i64<us> -> Step
+step(s, waiting, ahead, now) {
+	if s.genre.len() == 0 || s.stage.len() > 0 || now < s.retry_at || waiting >= ahead {
+		return Idle;
+	}
+	if s.library.len() > 0 {
+		return FromLibrary;
+	}
+	return Compose;
+}
+
+/* a tune could not be made: try again after a pause, a short one the first time */
+@changes(s)
+pure failed :: AiState -> str -> i64<us> -> ()
+failed(s, why, now) {
+	s.failures += 1;
+	s.trouble = why.dup();
+	s.stage = "".dup();
+	s.unsung = 0;
+	if s.failures < 2 {
+		s.retry_at = now + RETRY_SOON.to<us>();
+	} else {
+		s.retry_at = now + RETRY_LATER.to<us>();
+	}
+}
+
+/*
+ * wordless: the model wrote a song without words when asked for some;
+ * true when it is to be written again, false when that was the last try
+ */
+@changes(s)
+pure wordless :: AiState -> bool
+wordless(s) {
+	s.unsung += 1;
+	s.stage = "".dup();
+	return s.unsung < LYRICS_TRIES;
+}
+
+/* a tune was made and queued as `uri` */
+@changes(s)
+pure made_one :: AiState -> str -> ()
+	ensures s.failures == 0 && s.stage == ""
+made_one(s, uri) {
+	s.failures = 0;
+	s.trouble = "".dup();
+	s.unsung = 0;
+	s.stage = "".dup();
+	s.made += 1;
+	s.added.push(uri.dup());
+}
+
+/* xs in an order drawn from `seed` (Fisher-Yates over a 31-bit LCG, as the queue's shuffle) */
+pure shuffled :: [str] -> i64 -> own [str]
+	ensures result.len() == xs.len()
+shuffled(xs, seed) {
+	var out: [str] = [];
+	for x in xs {
+		out.push(x.dup());
+	}
+	var r = seed % 2147483647;
+	if r <= 0 {
+		r += 2147483646;
+	}
+	var i = out.len() - 1;
+	while i > 0 {
+		r = (r * 48271) % 2147483647;
+		let j = r % (i + 1);
+		let t = out[i].dup();
+		out[i] = out[j].dup();
+		out[j] = t;
+		i -= 1;
+	}
+	return out;
+}

@@ -13,6 +13,7 @@ module szzl.core.run;
 
 import GLib from gir;
 import GLibUnix from gir;
+import szzl.ai.flow as AIF;
 import szzl.config.config as C;
 import szzl.core.app as A;
 import szzl.core.builtin as BLT;
@@ -129,6 +130,8 @@ fn tick(app: A.App) -> bool {
 		MPD.poll(app);
 	}
 	MPD.follow_tick(app, now);
+	/* the AI flow keeps its tunes coming */
+	AIF.pump(app);
 	MPD.sync_tap(app, now);
 	if app.vis != "none" && MPD.bands(app).len() > 0 {
 		app.dirty = true;

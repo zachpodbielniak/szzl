@@ -1,11 +1,11 @@
 # szzl — notes for coding agents
 
-szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, internet radio (Radio Browser, ICY titles) and streams, with YAML configuration, colour themes (Catppuccin Mocha by default), a spectrum visualizer, an equalizer, Lua (LuaJIT) and Tallow (suet) plugins, a JSON control socket and MPRIS. It is written in **Tallow** (`../tallow`): `tallow render` turns `src/` into one C file that gcc builds against libtallow-rt, GStreamer, libsoup, json-glib, yaml-glib, LuaJIT and libtallow-suet (the VM Tallow plugins run on). Docs are org-mode in `docs/`; start at `docs/00_index.org`.
+szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, internet radio (Radio Browser, ICY titles) and streams, with YAML configuration, colour themes (Catppuccin Mocha by default), a spectrum visualizer, an equalizer, Lua (LuaJIT) and Tallow (suet) plugins, a JSON control socket and MPRIS. It is written in **Tallow** (`../tallow`): `tallow render` turns `src/` into one C file that gcc builds against libtallow-rt, GStreamer, libsoup, json-glib, yaml-glib, LuaJIT, libtallow-suet (the VM Tallow plugins run on) and ai-glib (`deps/ai-glib`, local AI music). Docs are org-mode in `docs/`; start at `docs/00_index.org`.
 
 ## Build
 
 ```bash
-git submodule update --init      # deps/yaml-glib (its GIR is generated at build time)
+git submodule update --init --recursive   # deps/yaml-glib (its GIR is generated at build time), deps/ai-glib (built and linked)
 make                             # build/release/szzl
 make DEBUG=1                     # build/debug/szzl, rendered with -g: gdb and tallow dap on .tlw lines
 make DEBUG=1 ASAN=1 UBSAN=1      # the same with sanitizers
@@ -41,6 +41,7 @@ szzl needs tallow >= `TALLOW_MIN` (config.mk; 0.36.0: the terminal layer is tall
 - `src/szzl/radio/` — Radio Browser client and stations/favourites
 - `src/szzl/ui/` — `term`, `screen`, `input`, `text`, `keymap`, `state`, `views`, `render`, `controller`, `widgets/`, `overlays/`, `vis/` (the visualizers and their pure motion, `VIS.step` over `app.visfx`)
 - `src/szzl/plugin/` — language-neutral `host` (loading, dispatch, registration), `registry`, `permissions`, `trust`, `api`; `runtime` (the switch over plugin languages); `lua/` (`host`: prelude and entry points, `sandbox`, `bindings`: the `@lua` functions); `suet/` (Tallow plugins on libtallow-suet: `host`, pure `sandbox` and `codec`, `bindings`: the host functions). A new plugin language is a `runtime` variant plus its own directory (docs/architecture/plugin-host.org)
+- `src/szzl/ai/` — local AI music (docs/usage/ai.org): pure `genres` (descriptions and names), `tune` (file names, lyrics, the model's plan), `state` (the flow's state and its step rule); `flow` (the App's side: `ai.play`, the pump the frame timer calls, compose and render through `src/c/szzl-ai.h` on ai-glib's `AiAcestepClient`, the `deps/ai-glib` submodule)
 - `src/szzl/mpd/` — MPD remote control: pure `protocol`, `client` (GIO connection, requests, refresh), `mpd` (the App's side, following MPD on the main screen); the panel is the `mpd` overlay (`M`, docs/usage/mpd.org)
 - `src/szzl/ipc/`, `src/szzl/mpris/` — control socket, MPRIS; `src/c/` — the C helpers they use, and `szzl-suet.h` (a Tallow plugin's VM and the host-function trampoline)
 - `data/themes/*.yaml`, `data/config.example.yaml`, `data/plugin-api/szzl.tlw` (the module Tallow plugins import), `plugins/examples/*.lua`, `*.tlw`

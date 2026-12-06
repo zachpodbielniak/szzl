@@ -41,6 +41,18 @@ $(YAMLGLIB_DIR)/Makefile:
 	@echo "deps/yaml-glib is missing: run 'git submodule update --init'" >&2
 	@exit 1
 
+# ai-glib's shared library, from the submodule (with its own submodules);
+# nothing when an installed ai-glib-1.0 is used (config.mk)
+ifneq ($(AIGLIB_LIB),)
+$(AIGLIB_LIB): | $(AIGLIB_DIR)/Makefile
+	@echo "  AI-GLIB $@"
+	$(Q)$(MAKE) -s -C $(AIGLIB_DIR) HAVE_ONNXRUNTIME=0 build/release/config.h build/release/ai-version.h shared >/dev/null
+endif
+
+$(AIGLIB_DIR)/Makefile:
+	@echo "deps/ai-glib is missing: run 'git submodule update --init --recursive'" >&2
+	@exit 1
+
 # ── Program ──────────────────────────────────────────────────────────
 # the sources use what tallow TALLOW_MIN brought (pure state threading,
 # the borrow checker, capabilities): an older tallow stops here with the
@@ -60,7 +72,7 @@ $(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR) | check-tallow
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
 
-$(OUTDIR)/szzl: $(OUTDIR)/szzl.c $(C_HELPERS)
+$(OUTDIR)/szzl: $(OUTDIR)/szzl.c $(C_HELPERS) $(AIGLIB_LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
@@ -73,7 +85,7 @@ $(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGL
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render --test $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
 
-$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS)
+$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS) $(AIGLIB_LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 

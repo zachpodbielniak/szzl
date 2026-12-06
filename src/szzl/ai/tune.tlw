@@ -1,0 +1,291 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/*
+ * szzl.ai.tune - the rules for one AI-made tune, all pure: what its file
+ * is called (and what that name says back: tempo, key, sung or not), how
+ * many lines of a written-out song are words to sing, what a sung tune
+ * is named for (its hook, the line it sings most), and the fields of the
+ * plan the model's language model writes.
+ *
+ * A tune's file is named for when it was made, then its tempo and key
+ * when the model said them, and ends in `-instrumental` when nobody
+ * sings in it: 20261206-201500-88bpm-C-minor.mp3,
+ * 20261206-201800-instrumental.mp3. A file without that ending, made by
+ * szzl or not, counts as sung. The convention is Flowtunes' (MIT), so a
+ * folder of its tunes plays here as it does there.
+ */
+module szzl.ai.tune;
+
+import szzl.core.json as J;
+
+/* what the model's plan said about a song */
+struct Plan {
+	caption: own str,
+	lyrics: own str,
+	bpm: i64,
+	keyscale: own str,
+}
+
+/* c is an ASCII letter or digit */
+pure fn alnum(c: u8) -> bool = (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+
+/*
+ * key_part: a key as the model says it ("F# minor") with nothing a file
+ * name cannot hold: every run of other characters becomes one "-"
+ */
+pure key_part :: str -> own str
+	ensures !result.contains(" ") && !result.contains("/")
+key_part(key) {
+	let b = key.bytes();
+	var out = buf_new();
+	var gap = false;
+	for i in 0..b.len() {
+		let c = b[i];
+		if alnum(c) || c == 35 {
+			if gap && out.len() > 0 {
+				out.push("-");
+			}
+			gap = false;
+			out.push_byte(c);
+		} else {
+			gap = true;
+		}
+	}
+	return out.take();
+}
+
+/*
+ * file_name: a tune's file name from when it was made (stamp, as
+ * yyyyMMdd-HHmmss), its tempo and key (0 and "" when unknown) and
+ * whether it is sung
+ */
+pure file_name :: str -> i64 -> str -> bool -> own str
+	ensures result.ends_with(".mp3")
+	ensures sung || result.ends_with("-instrumental.mp3")
+file_name(stamp, bpm, key, sung) {
+	var out = buf_new();
+	out.push(stamp);
+	if bpm > 0 {
+		out.push("-${bpm}bpm");
+	}
+	let k = key_part(key);
+	if k.len() > 0 {
+		out.push("-");
+		out.push(k);
+	}
+	if !sung {
+		out.push("-instrumental");
+	}
+	out.push(".mp3");
+	return out.take();
+}
+
+/* the name with "_n" before its extension, for a name already taken (n >= 2) */
+pure numbered :: str -> i64 -> own str
+	ensures result.ends_with(".mp3") || !name.ends_with(".mp3")
+numbered(name, n) {
+	match name.rfind(".") {
+		some i => return "${name[0..i]}_${n}${name[i..]}",
+		none => return "${name}_${n}",
+	}
+}
+
+/* the name without a "_n" copy number or the .mp3 */
+pure fn stem(name: str) -> own str {
+	var s = name.dup();
+	if s.ends_with(".mp3") {
+		s = s[0..s.len() - 4];
+	}
+	match s.rfind("_") {
+		some i => {
+			match s[i + 1..].parse_i64() {
+				some _ => {
+					s = s[0..i];
+				}
+				none => {}
+			}
+		}
+		none => {}
+	}
+	return s;
+}
+
+/* whether a tune's file name says it is sung (no -instrumental at its end) */
+pure sung_of :: str -> bool
+sung_of(name) = !stem(name).ends_with("-instrumental")
+
+/* the parts of a name after its date and time: ["88bpm", "C", "minor"] */
+pure fn tail(name: str) -> own [str] {
+	var out: [str] = [];
+	let parts = stem(name).split("-");
+	if parts.len() < 2 || parts[0].len() != 8 || parts[1].len() != 6 {
+		return out;
+	}
+	match parts[0].parse_i64() {
+		some _ => {}
+		none => return out,
+	}
+	for i, p in parts {
+		if i >= 2 && p != "instrumental" {
+			out.push(p.dup());
+		}
+	}
+	return out;
+}
+
+/* the tempo a file name says, 0 when it says none */
+pure bpm_of :: str -> i64
+	ensures result >= 0
+bpm_of(name) {
+	let t = tail(name);
+	if t.len() > 0 && t[0].ends_with("bpm") {
+		match t[0][0..t[0].len() - 3].parse_i64() {
+			some n => {
+				if n > 0 {
+					return n;
+				}
+			}
+			none => {}
+		}
+	}
+	return 0;
+}
+
+/* the key a file name says ("C minor", "F# major"), "" when it says none */
+pure key_of :: str -> own str
+key_of(name) {
+	let t = tail(name);
+	var parts: [str] = [];
+	for i, p in t {
+		if i == 0 && p.ends_with("bpm") {
+			continue;
+		}
+		parts.push(p.dup());
+	}
+	/* a key starts with its note, A to G */
+	if parts.len() == 0 {
+		return "".dup();
+	}
+	let first = parts[0].bytes();
+	if first.len() == 0 || first[0] < 65 || first[0] > 71 {
+		return "".dup();
+	}
+	return parts.join(" ");
+}
+
+/* a line names a part of the song ("[Chorus]") rather than words to sing */
+pure fn is_part(line: str) -> bool = line.trim().starts_with("[")
+
+/* how many lines of a written-out song are words to sing */
+pure sung_lines :: str -> i64
+	ensures result >= 0
+sung_lines(lyrics) {
+	var n = 0;
+	for line in lyrics.split("\n") {
+		if line.trim().len() > 0 && !is_part(line) {
+			n += 1;
+		}
+	}
+	return n;
+}
+
+/* c is a quote, bracket, space or punctuation that does not belong to a line's words */
+pure fn loose(c: u8, at_end: bool) -> bool {
+	if c == 32 || c == 9 || c == 13 || c == 34 || c == 39 || c == 40 {
+		return true;
+	}
+	return at_end && (c == 41 || c == 44 || c == 46 || c == 59 || c == 58 || c == 33 || c == 63 || c == 45);
+}
+
+/* a line without the quotes and punctuation around its words */
+pure fn words(line: str) -> own str {
+	let b = line.bytes();
+	var i = 0;
+	var j = b.len();
+	while i < j && loose(b[i], false) {
+		i += 1;
+	}
+	while j > i && loose(b[j - 1], true) {
+		j -= 1;
+	}
+	return bytes_slice(b, i, j);
+}
+
+/* the longest a title is */
+let TITLE_MAX = 40;
+
+/* s cut to at most TITLE_MAX bytes, between words where it has them, on a character boundary */
+pure fn cut(s: str) -> own str
+	ensures result.len() <= TITLE_MAX
+{
+	if s.len() <= TITLE_MAX {
+		return s.dup();
+	}
+	let b = s.bytes();
+	var end = TITLE_MAX;
+	/* never in the middle of a UTF-8 sequence */
+	while end > 0 && (b[end] & 192) == 128 {
+		end -= 1;
+	}
+	var space = end;
+	while space > 0 && b[space] != 32 {
+		space -= 1;
+	}
+	if space > TITLE_MAX / 3 {
+		end = space;
+	}
+	return words(bytes_slice(b, 0, end));
+}
+
+/*
+ * hook_of: a sung tune's name: the line its lyrics sing most (the first
+ * of them on a tie), cut to a title's length; "" when nothing is sung
+ */
+pure hook_of :: str -> own str
+	ensures result.len() <= TITLE_MAX
+hook_of(lyrics) {
+	var sung: [str] = [];
+	var times: {str: i64} = {};
+	for line in lyrics.split("\n") {
+		let w = words(line);
+		if w.len() == 0 || is_part(line) {
+			continue;
+		}
+		let k = w.lower();
+		times[k] = (times[k] ?? 0) + 1;
+		sung.push(w);
+	}
+	var hook = "".dup();
+	var best = 0;
+	for w in sung {
+		let n = times[w.lower()] ?? 0;
+		if n > best {
+			best = n;
+			hook = w.dup();
+		}
+	}
+	return cut(hook);
+}
+
+/* a length in seconds the model takes (10 s to 10 min) */
+pure seconds_of :: i64 -> i64
+	ensures result >= 10 && result <= 600
+seconds_of(n) {
+	if n < 10 {
+		return 10;
+	}
+	if n > 600 {
+		return 600;
+	}
+	return n;
+}
+
+/* the plan in a compose answer: its caption, lyrics, tempo and key */
+pure plan_of :: str -> own Plan ! GError
+plan_of(text) {
+	let j = J.parse(text)?;
+	if !J.is_object(j) {
+		fail("the plan is not a JSON object");
+	}
+	return Plan { caption = J.str_or(j, "caption", ""), lyrics = J.str_or(j, "lyrics", ""), bpm = J.int_or(j, "bpm", 0),
+		keyscale = J.str_or(j, "keyscale", "") };
+}

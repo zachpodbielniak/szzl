@@ -29,6 +29,8 @@ test: $(TEST_BINS) $(OUTDIR)/szzl
 	done; exit $$fail
 	@echo "  TEST    the process sandbox and sandbox.enabled"
 	$(Q)bash tests/support/sandbox-test.sh $(OUTDIR)/szzl
+	@echo "  TEST    the AI flow against a fake ace-server"
+	$(Q)bash tests/support/ai-test.sh $(OUTDIR)/szzl
 	@echo "  TEST    docs, config reference and data"
 	$(Q)bash tests/support/check-docs.sh
 	@echo "  TEST    shellcheck"
@@ -66,6 +68,10 @@ check-deps:
 	fi; \
 	command -v g-ir-scanner >/dev/null || { echo "missing: g-ir-scanner (gobject-introspection-devel)"; ok=0; }; \
 	[ -f $(YAMLGLIB_DIR)/Makefile ] || { echo "missing: deps/yaml-glib (git submodule update --init)"; ok=0; }; \
+	[ -f $(AIGLIB_DIR)/Makefile ] || { echo "missing: deps/ai-glib (git submodule update --init --recursive)"; ok=0; }; \
+	for p in $(AIGLIB_DEPS); do \
+		pkg-config --exists $$p || { echo "missing: pkg-config $$p (for ai-glib)"; ok=0; }; \
+	done; \
 	if [ $$ok = 1 ]; then echo "all dependencies found"; else \
 		echo "Fedora packages: $(FEDORA_DEPS_TOOLS) $(FEDORA_DEPS_REQUIRED)"; exit 1; fi
 

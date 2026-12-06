@@ -1,0 +1,54 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ai.flow: the AI flow's requests, folder listing and commands */
+import szzl.ai.flow as AIF;
+import szzl.config.config as C;
+import szzl.core.app as A;
+import szzl.core.builtin as BLT;
+import szzl.core.commands as CM;
+import szzl.core.json as J;
+
+
+fn app() -> own A.App {
+	let a = A.new(C.defaults());
+	BLT.register(a);
+	return a;
+}
+
+test "the /lm request asks for words or none, in the language's base" {
+	let b = AIF.lm_body("lo-fi", true, 180, "pt-BR");
+	assert(b.contains("\"lyrics\":\"\""));
+	assert(b.contains("\"vocal_language\":\"pt\""));
+	assert(b.contains("\"duration\":180"));
+	assert(AIF.lm_body("lo-fi", false, 60, "").contains("\"lyrics\":\"[Instrumental]\""));
+	assert(AIF.lm_body("lo-fi", false, 60, "").contains("\"vocal_language\":\"en\""));
+	match J.parse(AIF.lm_body("say \"hi\"", true, 30, "en")) {
+		ok j => assert(J.str_or(j, "caption", "") == "say \"hi\""),
+		err _ => assert(false),
+	}
+	assert(AIF.synth_body("x", 30) == "{\"caption\":\"x\",\"duration\":30}");
+}
+
+test "a folder's tunes are the MP3s of the kind played" {
+	let names = ["sub/".dup(), "20261206-201500-88bpm-C-minor.mp3".dup(), "20261206-201800-instrumental.mp3".dup(),
+		"cover.jpg".dup(), "mine.MP3".dup()];
+	let s = AIF.tunes_of(names, true);
+	assert(s.len() == 2);
+	assert(s[0] == "20261206-201500-88bpm-C-minor.mp3");
+	assert(s[1] == "mine.MP3");
+	let i = AIF.tunes_of(names, false);
+	assert(i.len() == 1);
+	assert(i[0] == "20261206-201800-instrumental.mp3");
+}
+
+test "the ai commands: genres, status, an unknown genre, stop" {
+	let a = app();
+	assert(A.run_line(a, "ai.genres").starts_with("lofi ambient synthwave"));
+	assert(A.run_line(a, "ai.status") == "off");
+	assert(CM.failed(A.run_line(a, "ai.play")));
+	assert(CM.failed(A.run_line(a, "ai.play polka")));
+	assert(A.run_line(a, "ai.lyrics on") == "on");
+	assert(a.ai.lyrics);
+	assert(A.run_line(a, "ai.lyrics") == "off");
+	assert(A.run_line(a, "ai.stop") == "off");
+	assert(a.ai.genre == "");
+}

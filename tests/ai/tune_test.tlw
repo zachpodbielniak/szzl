@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* tests of szzl.ai.tune: tune file names, lyrics, hooks and the model's plan */
+import szzl.ai.tune as TU;
+
+
+test "a file name says its tempo, key and whether it is sung" {
+	let n = TU.file_name("20261206-201500", 88, "C minor", true);
+	assert(n == "20261206-201500-88bpm-C-minor.mp3");
+	assert(TU.bpm_of(n) == 88);
+	assert(TU.key_of(n) == "C minor");
+	assert(TU.sung_of(n));
+	let i = TU.file_name("20261206-201800", 0, "", false);
+	assert(i == "20261206-201800-instrumental.mp3");
+	assert(TU.bpm_of(i) == 0);
+	assert(TU.key_of(i) == "");
+	assert(!TU.sung_of(i));
+	let s = TU.file_name("20261206-201900", 120, "F# major", false);
+	assert(s == "20261206-201900-120bpm-F#-major-instrumental.mp3");
+	assert(TU.key_of(s) == "F# major");
+	assert(TU.key_of(TU.numbered(s, 2)) == "F# major");
+	assert(!TU.sung_of(TU.numbered(s, 2)));
+	assert(TU.numbered(s, 2).ends_with("-instrumental_2.mp3"));
+}
+
+test "a name that is not a tune's says nothing and counts as sung" {
+	assert(TU.bpm_of("my song.mp3") == 0);
+	assert(TU.key_of("my song.mp3") == "");
+	assert(TU.sung_of("my song.mp3"));
+	assert(TU.key_part("  weird / key!! ") == "weird-key");
+}
+
+test "only words count as sung lines" {
+	assert(TU.sung_lines("[Verse]\nLa la la\n\n  [Chorus]\nOh la la") == 2);
+	assert(TU.sung_lines("[Instrumental]") == 0);
+	assert(TU.sung_lines("") == 0);
+}
+
+test "the hook is the line sung most" {
+	assert(TU.hook_of("[Verse]\nWalking home\n\"Hold on, tonight!\"\n[Chorus]\nhold on, tonight\nOther line") == "Hold on, tonight");
+	assert(TU.hook_of("[Verse]\nOne\nTwo") == "One");
+	assert(TU.hook_of("[Instrumental]") == "");
+	let long = TU.hook_of("this is a very long line that goes on and on past any sensible title");
+	assert(long.len() <= 40);
+	assert(long == "this is a very long line that goes on");
+}
+
+test "the plan's fields are read from the model's answer" {
+	match TU.plan_of("{\"caption\":\"c\",\"lyrics\":\"[Verse]\\nLa\",\"bpm\":88,\"keyscale\":\"C minor\",\"audio_codes\":\"1,2\"}") {
+		ok p => {
+			assert(p.bpm == 88);
+			assert(p.keyscale == "C minor");
+			assert(TU.sung_lines(p.lyrics) == 1);
+		}
+		err _ => assert(false),
+	}
+	match TU.plan_of("[1]") {
+		ok _ => assert(false),
+		err _ => {}
+	}
+}
+
+test "a length stays within what the model makes" {
+	assert(TU.seconds_of(0) == 10);
+	assert(TU.seconds_of(180) == 180);
+	assert(TU.seconds_of(9999) == 600);
+}
