@@ -389,6 +389,9 @@ test "the file prompt: tab completes, C-n highlights, enter goes into a director
 	assert(MB.completed("~/Music/J", items, -1) == "~/Music/Ja");
 	assert(MB.completed("~/Music/J", items, 1) == "~/Music/Jam.mp3");
 	assert(MB.completed("~/Music/Jaz", ["Jazz/".dup()], -1) == "~/Music/Jazz/");
+	/* a list that does not go on from the input (older than it) never takes typing back */
+	assert(MB.completed("a", ["".dup()], -1) == "a");
+	assert(MB.completed("~/Music/Ro", items, -1) == "~/Music/Ro");
 	assert(choice(MB.chosen("~/Music/J", items, 0)) == "~/Music/Jazz/ true");
 	assert(choice(MB.chosen("~/Music/J", items, 1)) == "~/Music/Jam.mp3 false");
 	assert(choice(MB.chosen(" ~/x.m3u ", items, -1)) == "~/x.m3u false");

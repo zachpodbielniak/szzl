@@ -68,11 +68,13 @@ completed(input, items, cursor) {
 			if cursor >= 0 && cursor < items.len() {
 				return "${dir}${items[cursor]}";
 			}
-			if items.len() == 1 {
-				return "${dir}${items[0]}";
+			/* only entries that go on from what is typed, so tab never takes typing back (a list older than the input) */
+			let ms = matches(items, base);
+			if ms.len() == 1 {
+				return "${dir}${ms[0]}";
 			}
-			if items.len() > 1 {
-				let common = common_start(items);
+			if ms.len() > 1 {
+				let common = common_start(ms);
 				if common.len() > base.len() {
 					return "${dir}${common}";
 				}
