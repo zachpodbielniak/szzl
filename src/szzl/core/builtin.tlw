@@ -80,7 +80,7 @@ fn move_cursor(app: A.App, delta: i64, absolute: bool) -> own str {
 		}
 		app.ui.item_cursor = c;
 		if app.ui.overlay == "themes" && n > 0 {
-			A.set_theme(app, app.ui.items[c]);
+			A.set_theme(app, app.ui.items[c].dup());
 		}
 		return "".dup();
 	}
@@ -792,7 +792,7 @@ register(app) {
 		return C.get(a.cfg, args[0]);
 	});
 	add(app, "config.reload", "", "read config.yaml again (theme, keys, settings)", \(a, args) {
-		match C.load(a.cfg.path) {
+		match C.load(a.cfg.path.dup()) {
 			ok cfg => {
 				let w = cfg.warnings.len();
 				a.cfg = cfg;

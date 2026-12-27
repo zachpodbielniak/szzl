@@ -100,7 +100,8 @@ ms_of_text(text) {
 			if x != x || x > 1000000000.0 || x < -1000000000.0 {
 				return none;
 			}
-			return some ms_of_fs(x as f64<s>);
+			let t = x as f64<s>;
+			return some ms_of_fs(t);
 		}
 		none => return none,
 	}

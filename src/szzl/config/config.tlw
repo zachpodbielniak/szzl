@@ -18,6 +18,8 @@ module szzl.config.config;
 import szzl.config.schema as S;
 import szzl.config.yaml as Y;
 
+/* counted: config.reload may replace the App's while a call still reads the old one */
+@gtype(boxed, refcounted)
 struct Config {
 	/* every key, defaults merged with overrides */
 	values: own {str: str},

@@ -242,7 +242,8 @@ select(app) {
 			if view == "queue" {
 				A.play_index(app, i);
 			} else if view == "radio" {
-				let s = app.radio.results[i];
+				/* a copy: the events of enqueue and play_index may replace the results */
+				let s = RS.copy(app.radio.results[i]);
 				let idx = A.enqueue(app, RS.to_track(s), false);
 				A.play_index(app, idx);
 				RB.click(app, s.uuid);

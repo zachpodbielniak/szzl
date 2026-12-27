@@ -142,6 +142,14 @@ new(cfg) {
 	var scr = SC.new(80, 24);
 	scr.unicode = C.get_bool(cfg, "ui.unicode");
 	let ai_lyrics = C.get_bool(cfg, "ai.lyrics");
+	/* copies: logging runs code that may change the config */
+	var notes: [str] = [];
+	for w in cfg.warnings {
+		notes.push(w.dup());
+	}
+	for w in notes {
+		LOG.warning(w);
+	}
 	let app = App { cfg = cfg, theme = theme, queue = q, player = none, reg = CM.new(), keymap = {},
 		ui = US.new(), screen = scr, radio = RS.new(), plugins = [], plugin_depth = 0, plugin_pending = [], ipc = IPC.new(), mpris = MP.new(),
 		session = session, loop_ = GLib.MainLoop.new(none, false), tui = false, quitting = false, dirty = true,
@@ -149,9 +157,6 @@ new(cfg) {
 		position_ms = -1<ms>, duration_ms = 0<ms>, sandbox = SB.off(), ai = AS.new(ai_lyrics) };
 	for p in problems {
 		warn(app, p);
-	}
-	for w in app.cfg.warnings {
-		LOG.warning(w);
 	}
 	return app;
 }
@@ -241,8 +246,9 @@ play_index(app, i) {
 		return;
 	}
 	Q.jump(app.queue, i);
-	let t = app.queue.tracks[i];
-	t.now = "".dup();
+	app.queue.tracks[i].now = "".dup();
+	/* a copy: playing and the events below may change the queue */
+	let t = TR.copy(app.queue.tracks[i]);
 	match app.player {
 		some p => {
 			PE.play_uri(p, t.uri);
@@ -552,10 +558,9 @@ quit(app) {
 		none => {}
 	}
 	IPC.stop(app);
-	match app.mpd_tap {
+	match take(app.mpd_tap) {
 		some t => TAP.stop(t),
 		none => {}
 	}
-	app.mpd_tap = none;
 	app.loop_.quit();
 }

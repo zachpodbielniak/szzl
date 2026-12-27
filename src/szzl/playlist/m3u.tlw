@@ -19,7 +19,7 @@ import szzl.core.units;
 pure parse :: str -> str -> own [TR.Track]
 parse(text, base) {
 	var out: [TR.Track] = [];
-	var info_secs = -1;
+	var info_secs = -1<s>;
 	var info_title = "".dup();
 	for raw in text.lines() {
 		let line = raw.trim();
@@ -29,7 +29,7 @@ parse(text, base) {
 		if line.starts_with("#EXTINF:") {
 			let rest = line[8..];
 			let comma = rest.find(",") ?? rest.len();
-			info_secs = rest[0..comma].trim().parse_i64() ?? -1;
+			info_secs = (rest[0..comma].trim().parse_i64() ?? -1) as i64<s>;
 			if comma < rest.len() {
 				info_title = rest[comma + 1..].trim();
 			}
@@ -50,11 +50,11 @@ parse(text, base) {
 				}
 			}
 		}
-		if info_secs > 0 {
-			t.duration_ms = (info_secs as i64<s>).to<ms>();
+		if info_secs > 0<s> {
+			t.duration_ms = info_secs.to<ms>();
 		}
 		out.push(t);
-		info_secs = -1;
+		info_secs = -1<s>;
 		info_title = "".dup();
 	}
 	return out;
@@ -69,15 +69,15 @@ write(tracks) {
 	let b = buf_new();
 	b.push("#EXTM3U\n");
 	for t in tracks {
-		var secs = -1;
+		var secs = -1<s>;
 		if t.duration_ms > 0<ms> {
-			secs = s_of_ms(t.duration_ms) as i64;
+			secs = s_of_ms(t.duration_ms);
 		}
 		var name = t.title.dup();
 		if t.artist.len() > 0 {
 			name = "${t.artist} - ${t.title}";
 		}
-		b.push("#EXTINF:${secs},${TR.one_line(name)}\n${TR.uri_line(t.uri)}\n");
+		b.push("#EXTINF:${secs as i64},${TR.one_line(name)}\n${TR.uri_line(t.uri)}\n");
 	}
 	return b.take();
 }

@@ -166,7 +166,12 @@ broadcast(app, name, fields) {
 	}
 	let line = PR.event_line(name, fields);
 	var gone: [i64] = [];
+	/* the ids first: a failed send drops the client, which may end its subscription */
+	var ids: [i64] = [];
 	for id in app.ipc.subs.keys() {
+		ids.push(id);
+	}
+	for id in ids {
 		let want = app.ipc.subs[id] ?? "";
 		var match_ = want.len() == 0;
 		for w in want.split(",") {

@@ -138,11 +138,10 @@ bands(app) {
 /* close the tap on MPD's fifo, if open */
 stop_tap :: A.App -> ()
 stop_tap(app) {
-	match app.mpd_tap {
+	match take(app.mpd_tap) {
 		some t => TAP.stop(t),
 		none => {}
 	}
-	app.mpd_tap = none;
 }
 
 /* one message of the tap's bus: keep spectrum frames; an error closes the tap */

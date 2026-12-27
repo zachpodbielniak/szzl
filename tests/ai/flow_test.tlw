@@ -7,6 +7,7 @@ import szzl.core.app as A;
 import szzl.core.builtin as BLT;
 import szzl.core.commands as CM;
 import szzl.core.json as J;
+import szzl.core.units;
 
 
 fn app() -> own A.App {
@@ -16,17 +17,17 @@ fn app() -> own A.App {
 }
 
 test "the /lm request asks for words or none, in the language's base" {
-	let b = AIF.lm_body("lo-fi", true, 180, "pt-BR");
+	let b = AIF.lm_body("lo-fi", true, 180<s>, "pt-BR");
 	assert(b.contains("\"lyrics\":\"\""));
 	assert(b.contains("\"vocal_language\":\"pt\""));
 	assert(b.contains("\"duration\":180"));
-	assert(AIF.lm_body("lo-fi", false, 60, "").contains("\"lyrics\":\"[Instrumental]\""));
-	assert(AIF.lm_body("lo-fi", false, 60, "").contains("\"vocal_language\":\"en\""));
-	match J.parse(AIF.lm_body("say \"hi\"", true, 30, "en")) {
+	assert(AIF.lm_body("lo-fi", false, 60<s>, "").contains("\"lyrics\":\"[Instrumental]\""));
+	assert(AIF.lm_body("lo-fi", false, 60<s>, "").contains("\"vocal_language\":\"en\""));
+	match J.parse(AIF.lm_body("say \"hi\"", true, 30<s>, "en")) {
 		ok j => assert(J.str_or(j, "caption", "") == "say \"hi\""),
 		err _ => assert(false),
 	}
-	assert(AIF.synth_body("x", 30) == "{\"caption\":\"x\",\"duration\":30}");
+	assert(AIF.synth_body("x", 30<s>) == "{\"caption\":\"x\",\"duration\":30}");
 }
 
 test "a folder's tunes are the MP3s of the kind played" {

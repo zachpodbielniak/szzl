@@ -280,12 +280,12 @@ test "the light tints the background on a beat and leaves it alone at rest or tr
 }
 
 /* a steady track: a kick every half second over a busy floor, for `secs` seconds; how many shockwaves were born and frames shaken in the last half */
-fn steady(secs: i64) -> (i64, i64) {
+fn steady(secs: i64<s>) -> (i64, i64) {
 	var fx = VIS.new();
 	fx.aspect = 0.4;
 	var born = 0;
 	var shaken = 0;
-	let frames = secs * 60;
+	let frames = secs as i64 * 60;
 	for i in 0..frames {
 		let k = match i % 30 < 3 { true => 0.75, false => 0.45 };
 		let before = fx.waves.len();
@@ -303,7 +303,7 @@ fn steady(secs: i64) -> (i64, i64) {
 }
 
 test "shockwaves and the shake keep coming on a steady track, not only at its start" {
-	match steady(20) {
+	match steady(20<s>) {
 		(born, shaken) => {
 			/* 10 s of kicks every half second: most of the 20 send a ring, and some frames shake */
 			assert(born >= 12);
@@ -318,11 +318,11 @@ test "shockwaves and the shake keep coming on a steady track, not only at its st
  * every half second lifts it only to about 0.55. How many beats land in
  * each of the `secs` seconds' last quarter.
  */
-fn loud_track_beats(secs: i64) -> i64 {
+fn loud_track_beats(secs: i64<s>) -> i64 {
 	var fx = VIS.new();
 	fx.aspect = 0.4;
 	var beats = 0;
-	let frames = secs * 60;
+	let frames = secs as i64 * 60;
 	let kick = [0.5, 0.56, 0.55, 0.52];
 	for i in 0..frames {
 		let ph = i % 30;
@@ -340,7 +340,7 @@ fn loud_track_beats(secs: i64) -> i64 {
 
 test "a loud, compressed track keeps beating all the way through, not only while the average warms up" {
 	/* 15 s of kicks every half second at the end of a minute: nearly all 30 are beats */
-	let beats = loud_track_beats(60);
+	let beats = loud_track_beats(60<s>);
 	assert(beats >= 25);
 	assert(beats <= 35);
 }

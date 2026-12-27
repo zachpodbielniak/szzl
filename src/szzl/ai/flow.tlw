@@ -69,7 +69,7 @@ drain_jobs(ms) = inline c (ms) -> bool {
 /* ---- pure pieces ---- */
 
 /* the /lm request: a JSON object */
-pure lm_body :: str -> bool -> i64 -> str -> own str
+pure lm_body :: str -> bool -> i64<s> -> str -> own str
 lm_body(caption, sung, seconds, language) {
 	var lyrics = "[Instrumental]";
 	if sung {
@@ -81,12 +81,12 @@ lm_body(caption, sung, seconds, language) {
 	if parts.len() > 0 && parts[0].len() > 0 {
 		lang = parts[0].dup();
 	}
-	return "{\"caption\":${J.quote(caption)},\"lyrics\":${J.quote(lyrics)},\"duration\":${seconds},\"vocal_language\":${J.quote(lang)}}";
+	return "{\"caption\":${J.quote(caption)},\"lyrics\":${J.quote(lyrics)},\"duration\":${seconds as i64},\"vocal_language\":${J.quote(lang)}}";
 }
 
 /* the /synth request for a model without a language model: the caption and length */
-pure synth_body :: str -> i64 -> own str
-synth_body(caption, seconds) = "{\"caption\":${J.quote(caption)},\"duration\":${seconds}}"
+pure synth_body :: str -> i64<s> -> own str
+synth_body(caption, seconds) = "{\"caption\":${J.quote(caption)},\"duration\":${seconds as i64}}"
 
 /* the tunes of a folder listing (file names, directories end in /) of the kind wanted */
 pure tunes_of :: [str] -> bool -> own [str]
@@ -332,7 +332,7 @@ fn composed(app: A.App, error: str, text: str) {
 fn make(app: A.App, g: GN.Genre) {
 	let is_sung = AV.sung(app);
 	let caption = GN.caption(g, GLib.random_int() as i64, GLib.random_int() as i64, is_sung);
-	let seconds = TU.seconds_of(C.get_int(app.cfg, "ai.duration"));
+	let seconds = TU.seconds_of(C.get_int(app.cfg, "ai.duration")) as i64<s>;
 	if !C.get_bool(app.cfg, "ai.lm") {
 		/* an instrumental-only model: no song to write out first */
 		render(app, g, synth_body(caption, seconds), 0, "", GN.title(g, GLib.random_int() as i64, GLib.random_int() as i64), false);

@@ -157,7 +157,8 @@ fn outcome(app: A.App, plugin: str, problem: str) {
 
 /* load one plugin: start its runtime, record it, run its file; the error, or "" */
 fn load_one(app: A.App, f: RG.Found) -> own str {
-	let rt = match RT.start(f.lang, f.name, f.path, f.perms, app.cfg, BI.PLUGIN_API_VERSION, BI.VERSION) {
+	let cfg = app.cfg.ref();
+	let rt = match RT.start(f.lang, f.name, f.path, f.perms, cfg, BI.PLUGIN_API_VERSION, BI.VERSION) {
 		ok r => r,
 		err e => return "start: ${e.message}",
 	};
@@ -170,7 +171,8 @@ fn load_one(app: A.App, f: RG.Found) -> own str {
 		visualizers = [], sources = [], events = [], failures = 0 });
 	let idx = app.plugins.len() - 1;
 	enter(app);
-	let problem = match RT.run_file(app.plugins[idx].rt, f.path) {
+	let p = app.plugins[idx].ref();
+	let problem = match RT.run_file(p.rt, f.path) {
 		ok _ => "".dup(),
 		err e => e.message.dup(),
 	};
@@ -191,7 +193,8 @@ load_all(app) {
 		return;
 	}
 	var untrusted: [str] = [];
-	for f in survey(app.cfg) {
+	let cfg = app.cfg.ref();
+	for f in survey(cfg) {
 		if f.status == "untrusted" {
 			untrusted.push(f.name.dup());
 			continue;
@@ -275,7 +278,8 @@ dispatch(app, event, fields) {
 			continue;
 		}
 		enter(app);
-		let problem = match RT.dispatch(app.plugins[i].rt, event, fields) {
+		let p = app.plugins[i].ref();
+		let problem = match RT.dispatch(p.rt, event, fields) {
 			ok _ => "".dup(),
 			err e => e.message.dup(),
 		};
@@ -293,7 +297,8 @@ run_command(app, plugin, name, args) {
 	}
 	enter(app);
 	var problem = "".dup();
-	let r = match RT.run_command(app.plugins[i].rt, name, args) {
+	let p = app.plugins[i].ref();
+	let r = match RT.run_command(p.rt, name, args) {
 		ok r => r,
 		err e => {
 			problem = e.message.dup();
@@ -315,7 +320,8 @@ visualize(app, vis, w, h, bands) {
 	let owner = app.plugins[i].name.dup();
 	enter(app);
 	var problem = "".dup();
-	let rows = match RT.visualize(app.plugins[i].rt, vis, w, h, bands) {
+	let p = app.plugins[i].ref();
+	let rows = match RT.visualize(p.rt, vis, w, h, bands) {
 		ok r => r,
 		err e => {
 			problem = e.message.dup();
@@ -341,7 +347,8 @@ search_source(app, source, q) {
 	let owner = app.plugins[i].name.dup();
 	enter(app);
 	var problem = "".dup();
-	let items = match RT.search(app.plugins[i].rt, source, q) {
+	let p = app.plugins[i].ref();
+	let items = match RT.search(p.rt, source, q) {
 		ok r => r,
 		err e => {
 			problem = e.message.dup();
@@ -368,7 +375,8 @@ http_done(app, plugin, id, status, body) {
 		return;
 	}
 	enter(app);
-	let problem = match RT.http_done(app.plugins[i].rt, id, status, body) {
+	let p = app.plugins[i].ref();
+	let problem = match RT.http_done(p.rt, id, status, body) {
 		ok _ => "".dup(),
 		err e => e.message.dup(),
 	};
