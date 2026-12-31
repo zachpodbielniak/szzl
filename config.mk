@@ -101,10 +101,27 @@ endif
 TALLOW_RT_CFLAGS := $(shell $(TALLOW_PKG_CONFIG) --cflags tallow-rt-1.0 tallow-suet-1.0 2>/dev/null)
 TALLOW_RT_LIBS   := $(shell $(TALLOW_PKG_CONFIG) --libs tallow-rt-1.0 tallow-suet-1.0 2>/dev/null)
 
-# yaml-glib ships no GIR, so build/gir/YamlGlib-1.0.gir is generated from
-# the deps/yaml-glib submodule; the program links the system library.
+# yaml-glib is the deps/yaml-glib submodule, never a system copy: its GIR
+# (build/gir/YamlGlib-1.0.gir), its headers and its static library come
+# from the same commit, so what tallow checks is what szzl runs. ai-glib's
+# shared library carries and exports a yaml-glib of its own; the archive is
+# linked whole and before ai-glib (LDLIBS), so every yaml_* symbol in the
+# process resolves to this copy and each GType is registered once.
 YAMLGLIB_DIR := deps/yaml-glib
+YAMLGLIB_OUT := $(abspath $(YAMLGLIB_DIR))/build/release
+YAMLGLIB_LIB := $(YAMLGLIB_OUT)/libyaml-glib-1.0.a
 YAMLGLIB_GIR := $(GIRDIR)/YamlGlib-1.0.gir
+# the sources both are built from (yaml-version.h is generated there)
+YAMLGLIB_SRCS := $(filter-out %/yaml-version.h,$(wildcard $(YAMLGLIB_DIR)/src/*.[ch]))
+# the packages yaml-glib's headers and library need
+YAMLGLIB_DEPS := yaml-0.1 json-glib-1.0 gio-2.0
+YAMLGLIB_CFLAGS := -I$(abspath $(YAMLGLIB_DIR))/src $(shell pkg-config --cflags $(YAMLGLIB_DEPS) 2>/dev/null)
+YAMLGLIB_LIBS := -Wl,--whole-archive $(YAMLGLIB_LIB) -Wl,--no-whole-archive \
+	$(shell pkg-config --libs $(YAMLGLIB_DEPS) 2>/dev/null)
+# a yaml-glib-1.0 package naming the submodule, for `tallow fuzz`, which
+# finds libraries through the modules' `uses pkg` lines (rules.mk)
+YAMLGLIB_PC_DIR := $(abspath build/pkgconfig)
+YAMLGLIB_PC := $(YAMLGLIB_PC_DIR)/yaml-glib-1.0.pc
 export TALLOW_GIR_PATH := $(abspath $(GIRDIR))
 
 # ai-glib (the AI layer: local music generation through AiAcestepClient,
@@ -159,13 +176,13 @@ SAN += -fsanitize=undefined
 endif
 
 DEPS_REQUIRED := glib-2.0 gobject-2.0 gio-2.0 gio-unix-2.0 json-glib-1.0 libsoup-3.0 \
-	gstreamer-1.0 yaml-glib-1.0 luajit
+	gstreamer-1.0 yaml-0.1 luajit
 CFLAGS_DEPS  := $(shell pkg-config --cflags $(DEPS_REQUIRED) 2>/dev/null)
 LDFLAGS_DEPS := $(shell pkg-config --libs $(DEPS_REQUIRED) 2>/dev/null)
 
-CFLAGS  := $(CSTD) $(WARNINGS) $(OPT) $(SAN) -Isrc/c $(TALLOW_RT_CFLAGS) $(CFLAGS_DEPS) $(AIGLIB_CFLAGS) -DG_LOG_DOMAIN=\"szzl\"
+CFLAGS  := $(CSTD) $(WARNINGS) $(OPT) $(SAN) -Isrc/c $(YAMLGLIB_CFLAGS) $(TALLOW_RT_CFLAGS) $(CFLAGS_DEPS) $(AIGLIB_CFLAGS) -DG_LOG_DOMAIN=\"szzl\"
 LDFLAGS := $(SAN)
-LDLIBS  := $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) $(AIGLIB_LIBS) -lm
+LDLIBS  := $(YAMLGLIB_LIBS) $(TALLOW_RT_LIBS) $(LDFLAGS_DEPS) $(AIGLIB_LIBS) -lm
 
 # ── Sources ──────────────────────────────────────────────────────────
 TLW_SRCS    := $(shell find src -name '*.tlw' 2>/dev/null) $(GENDIR)/szzl/core/build_info.tlw \
@@ -218,7 +235,8 @@ show-config:
 	@echo "TALLOW_RT:   $(TALLOW_RT_LIBS) (installed: $(TALLOW_INSTALLED))"
 	@echo "GIR path:    $(TALLOW_GIR_PATH)"
 	@echo "DEPS:        $(DEPS_REQUIRED)"
-	@echo "AI_GLIB:     $(if $(filter yes,$(AIGLIB_INSTALLED)),installed ai-glib-1.0,$(AIGLIB_DIR) (built into $(AIGLIB_OUT)))"
+	@echo "YAML_GLIB:   $(YAMLGLIB_LIB) (static)"
+	@echo "AI_GLIB:$(if $(filter yes,$(AIGLIB_INSTALLED)),installed ai-glib-1.0,$(AIGLIB_DIR) (built into $(AIGLIB_OUT)))"
 
 print-deps:
 	@echo "Fedora build tools: $(FEDORA_DEPS_TOOLS)"

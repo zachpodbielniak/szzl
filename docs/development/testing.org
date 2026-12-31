@@ -98,7 +98,7 @@ Some rules cannot be fuzzed directly: tallow fuzz generates ints, floats, UTF-8 
 | =units_fuzz.tlw= | the truncating conversions of =szzl.core.units= on any count (since tallow 0.35.2 =make fuzz= also fuzzes =core/units.tlw= directly; this file keeps the two-step properties); truncating in two steps is truncating once; going up exactly and down again is the identity |
 | =cli_fuzz.tlw= | =O.parse= on argv from a vocabulary of options; =CM.split_line= reads quoted words back; =C.verdict= on every schema key with values from a vocabulary |
 
-A =tallow fuzz FILE= has no =tallow.yaml=, so =rules.mk= hands gcc the C helpers' directory with =--c-include src/c= (tallow 0.32.3); the libraries come from the modules' own =uses pkg= lines (=src/szzl/plugin/suet/host.tlw= names =tallow-suet-1.0=, =src/szzl/config/yaml.tlw= =yaml-glib-1.0=), and from an uninstalled tallow pkg-config finds libtallow-suet through =PKG_CONFIG_PATH= ([[file:building.org][building]]).
+A =tallow fuzz FILE= has no =tallow.yaml=, so =rules.mk= hands gcc the C helpers' directory with =--c-include src/c= (tallow 0.32.3); the libraries come from the modules' own =uses pkg= lines (=src/szzl/plugin/suet/host.tlw= names =tallow-suet-1.0=, =src/szzl/config/yaml.tlw= =yaml-glib-1.0=, which =build/pkgconfig/yaml-glib-1.0.pc= resolves to the =deps/yaml-glib= submodule's static library), and from an uninstalled tallow pkg-config finds libtallow-suet through =PKG_CONFIG_PATH= ([[file:building.org][building]]).
 
 To reproduce a failure by hand, use the =reproduce:= command from the report (it repeats =--c-include=) with the same environment:
 

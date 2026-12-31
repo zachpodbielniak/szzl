@@ -5,7 +5,7 @@ szzl (**Sound-Zone Zen Loader**) is a terminal music player for local files, int
 ## Build
 
 ```bash
-git submodule update --init --recursive   # deps/yaml-glib (its GIR is generated at build time), deps/ai-glib (built and linked)
+git submodule update --init --recursive   # deps/yaml-glib (GIR generated, static library linked; never the system copy), deps/ai-glib (built and linked)
 make                             # build/release/szzl
 make DEBUG=1                     # build/debug/szzl, rendered with -g: gdb and tallow dap on .tlw lines
 make DEBUG=1 ASAN=1 UBSAN=1      # the same with sanitizers
