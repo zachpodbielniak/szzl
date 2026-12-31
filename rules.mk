@@ -29,13 +29,25 @@ $(GENDIR)/szzl/plugin/suet/api_source.tlw: $(PLUGIN_API_TLW) rules.mk
 		printf '".dup()\n'; } > $@.tmp
 	$(Q)if cmp -s $@.tmp $@; then rm -f $@.tmp; else mv $@.tmp $@; fi
 
-# the YamlGlib GIR, from the submodule (its library build is a side effect;
-# szzl links the system yaml-glib-1.0)
-$(YAMLGLIB_GIR): | $(YAMLGLIB_DIR)/Makefile
+# yaml-glib from the submodule: the static library szzl links and the GIR
+# tallow reads, made by one sub-make (a grouped target, so make -j never
+# runs two in the same tree). DEBUG and the sanitizers are turned off for
+# it: both always come from the submodule's build/release. The touch keeps
+# them newer than the sources when the sub-make had nothing to do.
+$(YAMLGLIB_LIB) $(YAMLGLIB_GIR) &: $(YAMLGLIB_SRCS) | $(YAMLGLIB_DIR)/Makefile
 	@mkdir -p $(GIRDIR)
-	@echo "  GIR     $@"
-	$(Q)$(MAKE) -s -C $(YAMLGLIB_DIR) BUILD_GIR=1 gir >/dev/null
-	$(Q)cp $(YAMLGLIB_DIR)/build/release/YamlGlib-1.0.gir $@
+	@echo "  YAML-GLIB $(YAMLGLIB_LIB)"
+	$(Q)$(MAKE) -s -C $(YAMLGLIB_DIR) DEBUG=0 ASAN=0 UBSAN=0 BUILD_GIR=1 lib gir >/dev/null
+	$(Q)cp $(YAMLGLIB_OUT)/YamlGlib-1.0.gir $(YAMLGLIB_GIR)
+	$(Q)touch $(YAMLGLIB_LIB) $(YAMLGLIB_GIR)
+
+# the yaml-glib-1.0 package of the submodule (config.mk, YAMLGLIB_PC)
+$(YAMLGLIB_PC): config.mk rules.mk
+	@mkdir -p $(dir $@)
+	$(Q)printf '%s\n' 'Name: yaml-glib' 'Description: the deps/yaml-glib submodule, static' \
+		"Version: $$(awk '/^VERSION_(MAJOR|MINOR|MICRO) :=/ { v = v s $$3; s = "." } END { print v }' $(YAMLGLIB_DIR)/config.mk)" \
+		'Requires: glib-2.0 gobject-2.0 $(YAMLGLIB_DEPS)' \
+		'Libs: $(YAMLGLIB_LIB)' 'Cflags: -I$(abspath $(YAMLGLIB_DIR))/src' > $@
 
 $(YAMLGLIB_DIR)/Makefile:
 	@echo "deps/yaml-glib is missing: run 'git submodule update --init'" >&2
@@ -72,7 +84,7 @@ $(OUTDIR)/szzl.c: $(TLW_SRCS) $(YAMLGLIB_GIR) | check-tallow
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) src/main.tlw -o $@
 
-$(OUTDIR)/szzl: $(OUTDIR)/szzl.c $(C_HELPERS) $(AIGLIB_LIB)
+$(OUTDIR)/szzl: $(OUTDIR)/szzl.c $(C_HELPERS) $(YAMLGLIB_LIB) $(AIGLIB_LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
@@ -85,7 +97,7 @@ $(OUTDIR)/tests/%.c: tests/%.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(YAMLGL
 	@echo "  TALLOW  $@"
 	$(Q)$(TALLOW) render --test $(TALLOW_RENDER_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) $< -o $@
 
-$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS) $(AIGLIB_LIB)
+$(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS) $(YAMLGLIB_LIB) $(AIGLIB_LIB)
 	@echo "  CC      $@"
 	$(Q)$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) $(LDLIBS)
 
@@ -100,16 +112,15 @@ $(OUTDIR)/tests/%: $(OUTDIR)/tests/%.c $(C_HELPERS) $(AIGLIB_LIB)
 # same --c-include); the log is written only when the root passed, so
 # make runs a failed root again.
 FUZZ_C_FLAGS := --c-include $(abspath src/c)
-FUZZ_ENV :=
-ifeq ($(TALLOW_INSTALLED),no)
-FUZZ_ENV += PKG_CONFIG_PATH=$(TALLOW_PC_DIR)$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH}
-endif
+# yaml-glib-1.0 is the submodule's here too, never a system one
+FUZZ_PC_DIRS := $(YAMLGLIB_PC_DIR)$(if $(filter no,$(TALLOW_INSTALLED)),:$(TALLOW_PC_DIR))
+FUZZ_ENV := PKG_CONFIG_PATH=$(FUZZ_PC_DIRS)$${PKG_CONFIG_PATH:+:$$PKG_CONFIG_PATH}
 FUZZ_SEED_FLAG := $(if $(filter random,$(FUZZ_SEED)),,--seed $(FUZZ_SEED))
 
 $(OUTDIR)/fuzz/%.log: %.tlw $(filter-out src/main.tlw,$(TLW_SRCS)) $(wildcard tests/fuzz/*.tlw) $(C_HELPERS) \
-		$(YAMLGLIB_GIR) | check-tallow
+		$(YAMLGLIB_GIR) $(YAMLGLIB_LIB) $(YAMLGLIB_PC) | check-tallow
 	@mkdir -p $(dir $@)
-	@echo "  FUZZ    $<"
+	@echo "  FUZZ   $<"
 	$(Q)if $(FUZZ_ENV) $(TALLOW) fuzz $(FUZZ_SEED_FLAG) --runs $(FUZZ_RUNS) $(FUZZ_C_FLAGS) $(TALLOW_FLAGS) -I $(GENDIR) -I tests/fuzz \
 		$< > $@.out 2>&1; then mv $@.out $@; else cat $@.out; exit 1; fi
 
